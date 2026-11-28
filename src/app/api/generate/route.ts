@@ -18,7 +18,8 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { checkInk, recordInkUsage } from "@/lib/ink";
 import { MODELS } from "@/lib/claude-lite";
 import { loadVoiceDialsBlock } from "@/lib/voice-dials-store";
-import { projectSourceText, hasOtherSpeakers, keyPointForPrompt, OTHER_SPEAKERS_RULE, speakerWritingBlock, otherSpeakerNames } from "@/lib/speakers";
+import { projectSourceText, hasOtherSpeakers, keyPointForPrompt, keyPointContext, interviewRuleBlock, OTHER_SPEAKERS_RULE, speakerWritingBlock, otherSpeakerNames } from "@/lib/speakers";
+import { guardInterviewMentions, mentionOptionsFor } from "@/lib/interview-guard";
 
 // Full chapters can take 60-180s to stream from Claude. On the 60s cap the
 // Vercel function was killed before the save block ran, leaving blank chapters
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
     await Promise.all([
       supabase.from("projects").select("*").eq("id", chapter.project_id).single(),
       // Segments + labels for [Author] / [Name] tags (needs migration 031; unlabeled = plain text, as before).
-      supabase.from("transcripts").select("full_text, segments, speaker_map").eq("project_id", chapter.project_id),
+      supabase.from("transcripts").select("id, full_text, segments, speaker_map").eq("project_id", chapter.project_id),
       supabase.from("key_points").select("*").in("id", chapter.key_point_ids || []),
       supabase.from("enrichments").select("*").eq("chapter_id", chapter_id),
       supabase.from("chapters").select("title, summary").eq("project_id", chapter.project_id)
@@ -167,6 +168,11 @@ export async function POST(req: NextRequest) {
   // Tagged [Author] / [Name] where the author labeled speakers; plain text otherwise.
   const fullText = projectSourceText(transcripts);
   const otherSpeakers = transcripts.some(hasOtherSpeakers);
+  // A T.H.E.O. brainstorm in the material: his questions are tagged [Question],
+  // stored attributions to him are dropped, and the chapter gets the
+  // no-interview rule plus the guard below. False = everything as before.
+  const kpCtx = keyPointContext(transcripts);
+  const interviewer = kpCtx.hasInterviewer;
   const excerpts = extractExcerptsForChapter(fullText, keyPoints.map((kp) => kp.supporting_quotes || []));
 
   const tracker = project.narrative_tracker;
@@ -188,7 +194,7 @@ export async function POST(req: NextRequest) {
     chapterTitle: chapter.title,
     chapterSummary: chapter.summary,
     transcriptExcerpts: excerpts,
-    keyPoints: keyPoints.map((kp) => keyPointForPrompt(kp)).map((kp) => ({ title: kp.title, summary: kp.summary })),
+    keyPoints: keyPoints.map((kp) => keyPointForPrompt(kp, kpCtx)).map((kp) => ({ title: kp.title, summary: kp.summary })),
     enrichments,
     previousChapters,
     coveredPoints,
@@ -197,7 +203,7 @@ export async function POST(req: NextRequest) {
     targetWords: chapter.target_word_count,
     audience: project.audience,
     freedomInstruction,
-  }) + speakerWritingBlock(otherSpeakerNames(transcripts));
+  }) + speakerWritingBlock(otherSpeakerNames(transcripts)) + (interviewer ? interviewRuleBlock({ questionLines: true }) : "");
 
   // Stream from Anthropic API. Abortable: when the client walks away we stop
   // paying for tokens nobody will read (see the ReadableStream cancel below).
@@ -292,10 +298,19 @@ export async function POST(req: NextRequest) {
         // (An error event or early stream end used to produce a blank chapter
         // marked "generated" with word_count 1 — the exact failure the
         // maxDuration comment describes.)
-        const content = sanitizeGenerated(fullContent);
-        if (!content.trim()) {
+        const sanitized = sanitizeGenerated(fullContent);
+        if (!sanitized.trim()) {
           throw new Error("Generation produced no content — chapter not saved. Try again.");
         }
+        // Interview guard BEFORE the save. The client never shows streamed
+        // chunks (generate/page.tsx discards them and refetches the saved
+        // chapter after "done"), so the repaired text is what the author sees.
+        const content = interviewer
+          ? await guardInterviewMentions(sanitized, {
+              ...mentionOptionsFor(transcripts),
+              log: { route: "/api/generate", userId: user.id, projectId: chapter.project_id, chapterId: chapter_id, step: "generate" },
+            })
+          : sanitized;
         const wordCount = content.trim().split(/\s+/).length;
 
         const { data: existing } = await supabase.from("chapter_contents").select("version")

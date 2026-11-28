@@ -13,10 +13,11 @@ import fs from "fs";
 import path from "path";
 import { fakeDb, filterValue, type FakeQuery, type TableHandler } from "./helpers/fake-db";
 import {
-  PLAIN_TRANSCRIPT, PASTOR_TRANSCRIPT, DAN_TRANSCRIPT,
-  PLAIN_KEY_POINTS, PASTOR_KEY_POINTS, DAN_KEY_POINTS,
+  PLAIN_TRANSCRIPT, PASTOR_TRANSCRIPT, DAN_TRANSCRIPT, BRAINSTORM_LEGACY,
+  PLAIN_KEY_POINTS, PASTOR_KEY_POINTS, DAN_KEY_POINTS, THEO_KEY_POINTS, BAD_PARAGRAPHS,
   PROJECT, CHAPTER, type FixtureTranscript, type FixtureKeyPoint,
 } from "./helpers/theo-fixtures";
+import { NO_INTERVIEW_MENTIONS_RULE, QUESTION_LINES_RULE, OTHER_SPEAKERS_RULE } from "@/lib/speakers";
 
 const state = vi.hoisted(() => ({
   handlers: {} as Record<string, (q: unknown) => unknown>,
@@ -239,4 +240,124 @@ describe("golden prompts: projects with no T.H.E.O. transcript are unchanged", (
       expect(state.fastCalls).toHaveLength(0);
     });
   }
+});
+
+// ── T.H.E.O. projects: the rule, the [Question] tag and the guard ────────────
+
+const cleanEach = (_system: string, user: string) => {
+  const { paragraphs } = JSON.parse(user.slice(user.indexOf("{"))) as { paragraphs: { id: string }[] };
+  return JSON.stringify({ paragraphs: paragraphs.map((p) => ({ id: p.id, text: `Clean ${p.id}.` })) });
+};
+
+type Write = { table: string; op: string; payload: { content?: string; generation_params?: Record<string, unknown> } };
+const contentInserts = () => (state.writes as Write[]).filter((w) => w.table === "chapter_contents" && w.op === "insert");
+
+describe("legacy /api/generate with a T.H.E.O. brainstorm", () => {
+  it("tags his questions, drops his attributions and ends the prompt with the rule", async () => {
+    setup({ transcripts: [BRAINSTORM_LEGACY], keyPoints: THEO_KEY_POINTS });
+    const out = await runLegacy("I remember the drive to Tulsa.");
+    expect(out.prompt.endsWith(NO_INTERVIEW_MENTIONS_RULE)).toBe(true);
+    expect(out.prompt).toContain(QUESTION_LINES_RULE);
+    expect(out.prompt).toContain("[Question]: ");
+    expect(out.prompt).not.toMatch(/\b(AUTHOR|INTERVIEWER):/);
+    expect(out.prompt).not.toContain("This comes from T.H.E.O.");
+    expect(out.prompt).not.toContain("Draws on the author and another speaker");
+    expect(out.prompt).not.toContain("WHO SAID WHAT");
+    expect(out.system).not.toContain(OTHER_SPEAKERS_RULE);
+  });
+
+  it("repairs mentions before the server saves; the rest of the chapter is byte-identical; no extra Ink", async () => {
+    setup({ transcripts: [BRAINSTORM_LEGACY], keyPoints: THEO_KEY_POINTS });
+    state.fastReply = cleanEach;
+    const out = await runLegacy(`I remember the drive to Tulsa.\n\n${BAD_PARAGRAPHS[1]}\n\nThe rain kept falling, and Theology was my first love.`);
+    expect(out.saved).toBe("I remember the drive to Tulsa.\n\nClean P1.\n\nThe rain kept falling, and Theology was my first love.");
+    expect(state.fastCalls).toHaveLength(1);
+    expect(state.fastCalls[0].user).not.toContain("drive to Tulsa");
+    // Only the chapter itself is billed, at the streamed usage.
+    expect(state.ink).toHaveLength(1);
+    expect(state.ink[0]).toEqual(["u1", "p1", "generate", "quality", { input_tokens: 100, output_tokens: 50 }]);
+    expect(out.events.some((e) => e.includes('"done":true'))).toBe(true);
+  });
+
+  it("THEO plus Pastor Mike: only Pastor Mike is credited, and [Question] is not a speaker", async () => {
+    setup({ transcripts: [BRAINSTORM_LEGACY, PASTOR_TRANSCRIPT], keyPoints: [...THEO_KEY_POINTS, ...PASTOR_KEY_POINTS] });
+    const out = await runLegacy("I remember.");
+    const who = out.prompt.slice(out.prompt.indexOf("WHO SAID WHAT"), out.prompt.indexOf("QUESTION LINES IN THE SOURCE"));
+    expect(who).toContain("Pastor Mike");
+    expect(who).not.toMatch(/T\.H\.E\.O|\[Question\]|interviewer/i);
+    expect(out.system).toContain(OTHER_SPEAKERS_RULE);
+    expect(out.prompt).toContain("This comes from Pastor Mike, not the author.");
+    expect(out.prompt).toContain("[Question] is not a speaker's name");
+    expect(out.prompt.endsWith(NO_INTERVIEW_MENTIONS_RULE)).toBe(true);
+  });
+
+  it("a project with no brainstorm is never scanned (saved verbatim, no repair call)", async () => {
+    setup({ transcripts: [PLAIN_TRANSCRIPT], keyPoints: PLAIN_KEY_POINTS });
+    const out = await runLegacy(BAD_PARAGRAPHS[1]);
+    expect(out.saved).toBe(BAD_PARAGRAPHS[1]);
+    expect(state.fastCalls).toHaveLength(0);
+  });
+});
+
+describe("Publisher-Ready with a T.H.E.O. brainstorm", () => {
+  it("draft, revise and final end with the rule; beats and editor know [Question]", async () => {
+    setup({ transcripts: [BRAINSTORM_LEGACY], keyPoints: THEO_KEY_POINTS, latest: DRAFT_TEXT, craftNotes: [{ id: "n1", span: "a tapestry", problem: "cliche", fix: "plain words" }] });
+    const calls = await runPublisherReady();
+    const by = Object.fromEntries(calls.map((c) => [c.kind, c]));
+    expect(by.beats.user).toContain(QUESTION_LINES_RULE);
+    expect(by.draft.user).toContain(QUESTION_LINES_RULE);
+    expect(by.draft.user.endsWith(NO_INTERVIEW_MENTIONS_RULE)).toBe(true);
+    expect(by.edit.system).toContain("QUESTION LINES: lines tagged [Question]");
+    expect(by.revise.user.endsWith(NO_INTERVIEW_MENTIONS_RULE)).toBe(true);
+    expect(by.final.user.endsWith(NO_INTERVIEW_MENTIONS_RULE)).toBe(true);
+    for (const c of calls) {
+      expect(c.user).not.toMatch(/\b(AUTHOR|INTERVIEWER):/);
+      expect(c.user).not.toContain("This comes from T.H.E.O.");
+      expect(c.system).not.toContain(OTHER_SPEAKERS_RULE);
+    }
+  });
+
+  it("the draft is repaired before it is saved, and the repair is never billed", async () => {
+    setup({ transcripts: [BRAINSTORM_LEGACY], keyPoints: THEO_KEY_POINTS });
+    state.fastReply = cleanEach;
+    state.draftText = `I remember the drive.\n\n${BAD_PARAGRAPHS[0]}\n\nWe kept the pecans.`;
+    const pipeline = await import("@/lib/publisher-ready/pipeline");
+    await pipeline.stepDraft({ userId: "u1", runId: "run1", chapterId: CHAPTER.id });
+    const [saved] = contentInserts();
+    expect(saved.payload.content).toBe("I remember the drive.\n\nClean P1.\n\nWe kept the pecans.");
+    expect(saved.payload.generation_params).toMatchObject({ step: "draft", interview_guard: true });
+    expect((state.ink as unknown[][]).map((c) => c[2])).toEqual(["pr_draft", "pr_draft"]); // beats + draft only
+  });
+
+  it("final cleans an older chapter even when the checker finds nothing to fix", async () => {
+    setup({ transcripts: [BRAINSTORM_LEGACY], keyPoints: THEO_KEY_POINTS, latest: `I remember the drive.\n\n${BAD_PARAGRAPHS[2]}` });
+    state.fastReply = cleanEach;
+    const pipeline = await import("@/lib/publisher-ready/pipeline");
+    const res = await pipeline.stepFinal({ userId: "u1", runId: "run1", chapterId: CHAPTER.id });
+    expect(state.calls.filter((c) => c.kind === "final")).toHaveLength(0); // the line editor had nothing to do
+    const [saved] = contentInserts();
+    expect(saved.payload.content).toBe("I remember the drive.\n\nClean P1.");
+    expect(saved.payload.generation_params).toMatchObject({ step: "final", interview_guard: true });
+    expect(res.version).toBe(2);
+    expect(state.ink).toHaveLength(0);
+  });
+});
+
+describe("Publisher-Ready interview answers (no brainstorm)", () => {
+  it("revise gets the rule for its Q&A, without the [Question] rule, and the result is guarded", async () => {
+    setup({
+      transcripts: [PLAIN_TRANSCRIPT], keyPoints: PLAIN_KEY_POINTS, latest: DRAFT_TEXT,
+      questions: [{ id: "q1", question: "What did the farm smell like?", status: "answered" }],
+      answers: [{ question_id: "q1", transcript: "Like wet hay after rain." }],
+    });
+    state.fastReply = cleanEach;
+    state.reviseText = `It smelled like wet hay.\n\n${BAD_PARAGRAPHS[1]}`;
+    const pipeline = await import("@/lib/publisher-ready/pipeline");
+    await pipeline.stepRevise({ userId: "u1", runId: "run1", chapterId: CHAPTER.id });
+    const revise = state.calls.find((c) => c.kind === "revise")!;
+    expect(revise.user).toContain("Q: What did the farm smell like?\nA: Like wet hay after rain.");
+    expect(revise.user.endsWith(NO_INTERVIEW_MENTIONS_RULE)).toBe(true);
+    expect(revise.user).not.toContain(QUESTION_LINES_RULE);
+    expect(contentInserts()[0].payload.content).toBe("It smelled like wet hay.\n\nClean P1.");
+  });
 });

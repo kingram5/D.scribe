@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import type { Transcript } from "@/types";
 import { SPEAKER_COLORS } from "@/lib/constants";
+import { effectiveLabel } from "@/lib/speakers";
 
-type Draft = { role: "author" | "other" | ""; name: string; relationship: string; sameAs: string };
+type Draft = { role: "author" | "other" | "interviewer" | ""; name: string; relationship: string; sameAs: string };
 
 interface Props {
   transcript: Transcript;
@@ -36,7 +37,8 @@ export default function SpeakerLabelPanel({ transcript, onSaved }: Props) {
   const initial = useMemo(() => {
     const d: Record<string, Draft> = {};
     for (const s of speakers) {
-      const l = transcript.speaker_map?.[s.speaker];
+      // T.H.E.O. reads as the interviewer whether his entry predates the role or not.
+      const l = effectiveLabel(s.speaker, transcript.speaker_map?.[s.speaker]);
       d[s.speaker] = {
         // One speaker and nothing saved yet: default to the author (one tap to confirm).
         role: l?.role ?? (speakers.length === 1 ? "author" : ""),
@@ -59,7 +61,7 @@ export default function SpeakerLabelPanel({ transcript, onSaved }: Props) {
     const d = draft[s.speaker];
     if (!d) return false;
     if (d.sameAs) return true;
-    return d.role === "author" || (d.role === "other" && d.name.trim().length > 0);
+    return d.role === "author" || d.role === "interviewer" || (d.role === "other" && d.name.trim().length > 0);
   });
 
   const save = async () => {
@@ -74,7 +76,10 @@ export default function SpeakerLabelPanel({ transcript, onSaved }: Props) {
           (transcript.segments ?? []).forEach((seg, i) => { if (seg.speaker === s.speaker) reassign.push({ index: i, speaker: d.sameAs }); });
           continue;
         }
-        map[s.speaker] = d.role === "author" ? { role: "author" } : { role: "other", name: d.name.trim(), relationship: d.relationship.trim() };
+        // The server keeps T.H.E.O.'s stored entry for "interviewer".
+        map[s.speaker] = d.role === "author" ? { role: "author" }
+          : d.role === "interviewer" ? { role: "interviewer" }
+          : { role: "other", name: d.name.trim(), relationship: d.relationship.trim() };
       }
       const res = await fetch("/api/transcript-speakers", {
         method: "POST",
@@ -117,7 +122,20 @@ export default function SpeakerLabelPanel({ transcript, onSaved }: Props) {
       {speakers.map((s, idx) => {
         const d = draft[s.speaker];
         if (!d) return null;
-        const others = speakers.filter((o) => o.speaker !== s.speaker && !draft[o.speaker]?.sameAs);
+        const others = speakers.filter((o) => o.speaker !== s.speaker && !draft[o.speaker]?.sameAs && draft[o.speaker]?.role !== "interviewer");
+        if (d.role === "interviewer") {
+          return (
+            <div key={s.speaker} style={{ background: "var(--ds-input-bg)", border: "1px solid var(--ds-card-border)", borderRadius: 10, padding: 12, display: "grid", gap: 4 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ width: 10, height: 10, borderRadius: "50%", background: SPEAKER_COLORS[idx % SPEAKER_COLORS.length] }} />
+                <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>{s.speaker} · {s.pct}% of the words</span>
+              </div>
+              <div style={{ fontSize: 13, color: "var(--text-primary)", lineHeight: 1.5 }}>
+                T.H.E.O., your interviewer. His questions guide the writer and never appear in your book.
+              </div>
+            </div>
+          );
+        }
         return (
           <div key={s.speaker} style={{ background: "var(--ds-input-bg)", border: "1px solid var(--ds-card-border)", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

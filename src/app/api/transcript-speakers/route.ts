@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { createServerClient } from "@/lib/supabase";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { allSpeakersLabeled, speakersIn, type SpeakerMap } from "@/lib/speakers";
+import { allSpeakersLabeled, isTheoInterviewer, speakersIn, type SpeakerMap } from "@/lib/speakers";
 import type { TranscriptSegment } from "@/types";
 
 // POST /api/transcript-speakers
@@ -32,9 +32,18 @@ export async function POST(req: NextRequest) {
 
   // Validate the map: known roles only, short strings, names required for others.
   const raw = (body.speaker_map ?? {}) as Record<string, { role?: string; name?: string; relationship?: string }>;
+  const stored = (tx.speaker_map ?? {}) as SpeakerMap;
   const map: SpeakerMap = {};
   for (const [speaker, label] of Object.entries(raw)) {
     if (typeof speaker !== "string" || speaker.length > 40 || !label) continue;
+    // T.H.E.O. on a brainstorm transcript keeps his stored entry unless the
+    // author claims those lines as their own. Without this, a re-save (or a
+    // paragraph move, which posts the map back) would drop the interviewer
+    // role and leave his questions unlabeled, i.e. read as the author's words.
+    if (isTheoInterviewer(speaker, stored[speaker]) && label.role !== "author") {
+      map[speaker] = stored[speaker];
+      continue;
+    }
     if (label.role === "author") map[speaker] = { role: "author" };
     else if (label.role === "other") {
       const name = String(label.name ?? "").trim().slice(0, 60);

@@ -22,7 +22,7 @@ function stub(rewrite: (id: string, text: string) => string): FastAsk & { calls:
     calls.push({ system, user });
     const { paragraphs } = JSON.parse(user.slice(user.indexOf("{"))) as { paragraphs: { id: string; text: string }[] };
     return { text: JSON.stringify({ paragraphs: paragraphs.map((p) => ({ id: p.id, text: rewrite(p.id, p.text) })) }), usage: { input_tokens: 100, output_tokens: 40 } };
-  }) as FastAsk & { calls: typeof calls };
+  }) as unknown as FastAsk & { calls: typeof calls };
   fn.calls = calls;
   return fn;
 }

@@ -44,11 +44,16 @@ const TITLE_THEO = /\bTheo\b/g;
 
 /**
  * Paragraphs and the separators between them: paragraphs at even indexes,
- * blank-line separators at odd ones, so join("") is the original text.
+ * line-break separators at odd ones, so join("") is the original text. Every
+ * line counts as its own unit (headings, single-newline prose), which keeps
+ * what goes to the repair model small.
  */
 export function splitParagraphs(text: string): string[] {
-  return text.split(/(\n\s*\n)/);
+  return text.split(/(\n\s*)/);
 }
+
+/** A flagged unit longer than this is not sent for repair (logged as left over). */
+const MAX_UNIT_CHARS = 4000;
 
 function matchesIn(paragraph: string, opts: MentionOptions): string[] {
   const out: string[] = [];
@@ -77,8 +82,9 @@ export function findInterviewMentions(text: string, opts: MentionOptions): Flagg
  * Theo"). Those don't mean a real Theo is in the story, so they don't switch
  * off title-case flagging.
  */
+// Greeting words only: a bare ", Theo" is also how an author names a real
+// person ("my son, Theo, was born in March"), so it always counts.
 const ADDRESS: RegExp[] = [
-  /,\s*Theo(?=\s*(?:[.!?,;]|$))/gm,
   /\b(?:hey|hi|hello|thanks|thank you|okay|ok|sorry|bye)\s*,?\s+Theo\b/gi,
 ];
 
@@ -170,7 +176,7 @@ export async function repairInterviewMentions(
   let attempts = 0;
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const flagged = flaggedIn(parts, opts).filter((f) => !removed.has(f.index));
+    const flagged = flaggedIn(parts, opts).filter((f) => !removed.has(f.index) && f.text.length <= MAX_UNIT_CHARS);
     if (!flagged.length) break;
     const payload = flagged.map((f, i) => ({ id: `P${i + 1}`, text: f.text.trim() }));
     const chars = payload.reduce((n, p) => n + p.text.length, 0);
@@ -225,20 +231,31 @@ export interface GuardLog {
 }
 
 /**
+ * The repair sits between a fully generated (and billed) chapter and its
+ * save, so it gets a hard ceiling: past this the original text is saved.
+ */
+export const GUARD_TIMEOUT_MS = 30_000;
+
+/**
  * Scan a finished chapter and repair any interview mentions. Returns the text
  * to save: unchanged when nothing is flagged, the repaired text otherwise
  * (even if a mention survives the retry, which logs a warning), and the
- * original text if the repair errors or would leave the chapter empty.
+ * original text if the repair errors, times out or would leave the chapter
+ * empty.
  */
 export async function guardInterviewMentions(
   text: string,
-  opts: MentionOptions & { log: GuardLog; ask?: FastAsk },
+  opts: MentionOptions & { log: GuardLog; ask?: FastAsk; timeoutMs?: number },
 ): Promise<string> {
   const flagged = findInterviewMentions(text, opts);
   if (!flagged.length) return text;
   const where = { route: opts.log.route, userId: opts.log.userId };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`interview-guard repair timed out after ${opts.timeoutMs ?? GUARD_TIMEOUT_MS} ms`)), opts.timeoutMs ?? GUARD_TIMEOUT_MS);
+  });
   try {
-    const r = await repairInterviewMentions(text, opts);
+    const r = await Promise.race([repairInterviewMentions(text, opts), deadline]);
     const usd = (r.usage.input_tokens * FAST_USD_PER_MTOK.in + r.usage.output_tokens * FAST_USD_PER_MTOK.out) / 1_000_000;
     const meta = {
       projectId: opts.log.projectId, chapterId: opts.log.chapterId, step: opts.log.step,
@@ -256,5 +273,7 @@ export async function guardInterviewMentions(
   } catch (err) {
     logger.error("interview-guard: repair failed; keeping the original text", { ...where, error: err, meta: { chapterId: opts.log.chapterId, step: opts.log.step } });
     return text;
+  } finally {
+    clearTimeout(timer);
   }
 }

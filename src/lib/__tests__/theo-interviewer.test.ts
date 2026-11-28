@@ -187,6 +187,13 @@ describe("the no-interview rule", () => {
     expect(NO_INTERVIEW_MENTIONS_RULE).toMatch(/Never invent/);
   });
 
+  it("is scoped to how the book was gathered, so real interviewers, a real Theo and AI as a subject stay", () => {
+    expect(NO_INTERVIEW_MENTIONS_RULE).toContain("This is only about how this book was gathered");
+    for (const w of ["a job interview the author went through", "a host or reporter who interviewed them", "a real person called Theo", "AI as something the author talks about"]) {
+      expect(NO_INTERVIEW_MENTIONS_RULE).toContain(w);
+    }
+  });
+
   it("says [Question] is not a speaker", () => {
     expect(QUESTION_LINES_RULE).toContain(`${QUESTION_TAG} is not a speaker's name`);
   });

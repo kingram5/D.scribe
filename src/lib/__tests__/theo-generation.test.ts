@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   fastCalls: [] as { system: string; user: string }[],
   fastReply: null as null | ((system: string, user: string) => string),
   streamedText: "",
+  forewordText: "",
   draftText: "",
   reviseText: "",
   ink: [] as unknown[],
@@ -82,6 +83,11 @@ vi.mock("@/lib/claude-lite", async (importOriginal) => {
   return {
     ...real,
     askClaudeWithUsage: async (system: string, user: string) => {
+      // The legacy foreword is written with this helper too (quality tier).
+      if (system.startsWith("You are a skilled book ghostwriter. Write a compelling foreword")) {
+        state.calls.push({ kind: "foreword", system, user });
+        return { text: state.forewordText, usage: { input_tokens: 30, output_tokens: 60 } };
+      }
       state.fastCalls.push({ system, user });
       if (!state.fastReply) throw new Error("unexpected fast-model call");
       return { text: state.fastReply(system, user), usage: { input_tokens: 5, output_tokens: 7 } };
@@ -126,6 +132,7 @@ function setup(s: Setup) {
   const chapter = { ...CHAPTER, key_point_ids: s.keyPoints.map((k) => k.id) };
   state.handlers = {
     chapters: (q: FakeQuery) => {
+      if (q.op === "insert") return { id: "fw1" }; // the foreword row
       if (q.op !== "select") return null;
       if (filterValue(q, "id") === chapter.id && q.single) return chapter;
       return [];
@@ -183,6 +190,19 @@ async function runLegacy(streamed: string): Promise<{ system: string; prompt: st
   }
 }
 
+async function runForeword(text: string): Promise<{ system: string; prompt: string; saved: string | null }> {
+  state.forewordText = text;
+  const { POST } = await import("@/app/api/generate/route");
+  const req = new Request("http://localhost/api/generate", {
+    method: "POST",
+    body: JSON.stringify({ type: "foreword", project_id: PROJECT.id, creative_freedom: 50, regenerate: true, chapters: [{ title: "The Drive", summary: "Leaving the farm and what it taught me." }] }),
+  });
+  await POST(req as never);
+  const call = state.calls.find((c) => c.kind === "foreword")!;
+  const insert = (state.writes as { table: string; op: string; payload: { content?: string } }[]).find((w) => w.table === "chapter_contents" && w.op === "insert");
+  return { system: call.system, prompt: call.user, saved: insert?.payload.content ?? null };
+}
+
 // ── Publisher-Ready driver ───────────────────────────────────────────────────
 
 const DRAFT_TEXT = "I remember the drive to Tulsa.\n\nThe rain was a tapestry on the windshield, and I wanted to delve into why it mattered.";
@@ -229,6 +249,14 @@ describe("golden prompts: projects with no T.H.E.O. transcript are unchanged", (
       const out = await runLegacy("I remember the drive to Tulsa.\n\nThe rain kept falling.");
       golden(`legacy-${name}`, { system: out.system, prompt: out.prompt });
       expect(out.saved).toBe("I remember the drive to Tulsa.\n\nThe rain kept falling.");
+      expect(state.fastCalls).toHaveLength(0);
+    });
+
+    it(`legacy foreword: ${name}`, async () => {
+      setup({ transcripts, keyPoints });
+      const out = await runForeword("Welcome to the book.");
+      golden(`foreword-${name}`, { system: out.system, prompt: out.prompt });
+      expect(out.saved).toBe("Welcome to the book.");
       expect(state.fastCalls).toHaveLength(0);
     });
 
@@ -359,5 +387,31 @@ describe("Publisher-Ready interview answers (no brainstorm)", () => {
     expect(revise.user.endsWith(NO_INTERVIEW_MENTIONS_RULE)).toBe(true);
     expect(revise.user).not.toContain(QUESTION_LINES_RULE);
     expect(contentInserts()[0].payload.content).toBe("It smelled like wet hay.\n\nClean P1.");
+  });
+});
+
+describe("legacy foreword with a T.H.E.O. brainstorm", () => {
+  it("gets the rule and is repaired before it is saved; only the foreword is billed", async () => {
+    setup({ transcripts: [BRAINSTORM_LEGACY], keyPoints: THEO_KEY_POINTS });
+    state.fastReply = cleanEach;
+    const out = await runForeword(`Welcome.\n\n${BAD_PARAGRAPHS[2]}\n\nTurn the page.`);
+    expect(out.prompt.endsWith(NO_INTERVIEW_MENTIONS_RULE)).toBe(true);
+    expect(out.saved).toBe("Welcome.\n\nClean P1.\n\nTurn the page.");
+    expect((state.ink as unknown[][]).map((c) => c[2])).toEqual(["foreword"]);
+  });
+});
+
+describe("a real human interviewer next to a T.H.E.O. brainstorm", () => {
+  it("Dan stays credited, and the rule says it is only about how the book was gathered", async () => {
+    setup({ transcripts: [BRAINSTORM_LEGACY, DAN_TRANSCRIPT], keyPoints: [...THEO_KEY_POINTS, ...DAN_KEY_POINTS] });
+    const out = await runLegacy("I remember.");
+    const who = out.prompt.slice(out.prompt.indexOf("WHO SAID WHAT"), out.prompt.indexOf("QUESTION LINES IN THE SOURCE"));
+    expect(who).toContain("Dan");
+    expect(who).not.toMatch(/T\.H\.E\.O/);
+    expect(out.prompt).toContain("[Dan, my podcast host]: So tell me about the restaurant.");
+    expect(out.prompt).toContain("This is only about how this book was gathered");
+    expect(out.prompt).toContain("a host or reporter who interviewed them and is named in the source");
+    // Dan's mixed point keeps its note: its transcript has no T.H.E.O. in it.
+    expect(out.prompt).toContain("The restaurant started in a gas station. (Draws on the author and another speaker; keep who said what straight.)");
   });
 });

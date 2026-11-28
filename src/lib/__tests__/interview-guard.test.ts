@@ -81,6 +81,16 @@ describe("findInterviewMentions", () => {
     expect(sourceMentionsTheo([asks])).toBe(false);
     expect(sourceMentionsTheo([BRAINSTORM_LEGACY], ["My grandson Theo plays the drums."])).toBe(true);
   });
+
+  it("a real Theo named between commas still counts (brainstorm line and interview answer)", () => {
+    const son = brainstormTranscript("tx", [
+      { role: "assistant", content: "Who matters most?" },
+      { role: "user", content: "My son, Theo, was born in March." },
+    ], BRAINSTORM_SPEAKER_MAP);
+    expect(sourceMentionsTheo([son])).toBe(true);
+    expect(sourceMentionsTheo([BRAINSTORM_LEGACY], ["I love my grandson, Theo."])).toBe(true);
+    expect(mentionOptionsFor([son]).flagTitleCaseTheo).toBe(false);
+  });
 });
 
 describe("repairInterviewMentions", () => {
@@ -129,6 +139,22 @@ describe("repairInterviewMentions", () => {
     const r = await repairInterviewMentions(BAD_PARAGRAPHS[1], { ...STRICT, ask });
     expect(r).toMatchObject({ text: "Clean.", attempts: 2, remaining: 0 });
   });
+
+  it("a chapter with single line breaks still sends only the flagged line", async () => {
+    const ask = stub(() => "I knew where to begin.");
+    const text = `## The Drive\nI remember the drive.\n${BAD_PARAGRAPHS[1]}\nWe kept the pecans.`;
+    const r = await repairInterviewMentions(text, { ...STRICT, ask });
+    expect(r.text).toBe("## The Drive\nI remember the drive.\nI knew where to begin.\nWe kept the pecans.");
+    expect(ask.calls[0].user).not.toContain("pecans");
+  });
+
+  it("never sends an oversized unit (left over and reported instead)", async () => {
+    const big = `When T.H.E.O. asked me, ${"word ".repeat(1000)}`;
+    const ask = stub(() => "x");
+    const r = await repairInterviewMentions(big, { ...STRICT, ask });
+    expect(ask.calls).toHaveLength(0);
+    expect(r).toMatchObject({ text: big, remaining: 1, attempts: 0 });
+  });
 });
 
 describe("guardInterviewMentions", () => {
@@ -159,6 +185,13 @@ describe("guardInterviewMentions", () => {
     const ask = (async () => { throw new Error("overloaded"); }) as FastAsk;
     expect(await guardInterviewMentions(BAD_PARAGRAPHS[1], { ...STRICT, log: where, ask })).toBe(BAD_PARAGRAPHS[1]);
     expect(log.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the original text when the repair hangs past the time limit", async () => {
+    const ask = (() => new Promise(() => {})) as unknown as FastAsk;
+    expect(await guardInterviewMentions(BAD_PARAGRAPHS[1], { ...STRICT, log: where, ask, timeoutMs: 20 })).toBe(BAD_PARAGRAPHS[1]);
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(String(log.error.mock.calls[0][1].error)).toContain("timed out");
   });
 
   it("never returns an empty chapter", async () => {

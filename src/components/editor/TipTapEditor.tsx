@@ -47,7 +47,7 @@ function inlineHtml(text: string): string {
 // ** and * emphasis. The editor parses them into rich nodes here and
 // serializes them back in htmlToText, so formatting finally SURVIVES a
 // reload instead of being flattened to plain text.
-function textToHtml(text: string): string {
+export function textToHtml(text: string): string {
   if (!text) return "<p></p>";
   const out: string[] = [];
   let quoteBuf: string[] = [];

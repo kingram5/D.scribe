@@ -7,7 +7,7 @@ import Link from "next/link";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
-import TipTapEditor, { TipTapSelection, TipTapEditorHandle } from "@/components/editor/TipTapEditor";
+import TipTapEditor, { TipTapSelection, TipTapEditorHandle, textToHtml } from "@/components/editor/TipTapEditor";
 import MagicEditBubble from "@/components/editor/MagicEditBubble";
 import RewritePromptBar from "@/components/editor/RewritePromptBar";
 import VoiceMatchBadge from "@/components/editor/VoiceMatchBadge";
@@ -161,6 +161,13 @@ export default function EditorPage() {
       version,
       edits: { holdSaves, releaseSaves, replaceFromServer },
       onLatest: (id, latest) => {
+        // Swap the editor text outside the undo history, so Ctrl+Z / Undo can't
+        // bring the pre-restore text back as an unsaved draft. (The earlier
+        // undo steps map onto a fully replaced document and drop out.)
+        editorRef.current?.getEditor()?.chain()
+          .setMeta("addToHistory", false)
+          .setContent(textToHtml(latest.content), { emitUpdate: false })
+          .run();
         // latest_content drives the v{N} chip, the Voice-Match badge (keyed on
         // version) and what a chapter switch loads.
         setChapters((prev) => prev.map((ch) => ch.id === id ? { ...ch, latest_content: latest, status: "edited" as const } : ch));

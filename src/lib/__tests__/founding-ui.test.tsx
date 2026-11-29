@@ -117,6 +117,18 @@ describe("foundingOfferForPage", () => {
     const { foundingOfferForPage } = await import("@/lib/founding");
     expect(await foundingOfferForPage()).toEqual({ ...ON, remaining: 1 });
   });
+
+  it("adjusts seats left down by 3 at midnight CST and hides the offer at 0", async () => {
+    env({ promo: promo({ max_redemptions: 100, times_redeemed: 27 }) });
+    vi.stubEnv("FOUNDING_COUNTDOWN_START", "2026-11-29");
+    const { foundingOfferForPage } = await import("@/lib/founding");
+
+    expect(await foundingOfferForPage(Date.parse("2026-11-30T05:59:59Z"))).toEqual({ ...ON, remaining: 73 });
+    expect(await foundingOfferForPage(Date.parse("2026-11-30T06:00:00Z"))).toEqual({ ...ON, remaining: 70 });
+    expect(await foundingOfferForPage(Date.parse("2026-12-01T06:00:00Z"))).toEqual({ ...ON, remaining: 67 });
+    // 25 nights * 3 = 75 dropped + 27 redeemed = 102 -> 0 remaining -> offer hidden
+    expect(await foundingOfferForPage(Date.parse("2026-12-24T06:00:00Z"))).toBeNull();
+  });
 });
 
 describe("top bar", () => {

@@ -7,7 +7,7 @@ import Link from "next/link";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
-import TipTapEditor, { TipTapSelection, TipTapEditorHandle } from "@/components/editor/TipTapEditor";
+import TipTapEditor, { TipTapSelection, TipTapEditorHandle, textToHtml } from "@/components/editor/TipTapEditor";
 import MagicEditBubble from "@/components/editor/MagicEditBubble";
 import RewritePromptBar from "@/components/editor/RewritePromptBar";
 import VoiceMatchBadge from "@/components/editor/VoiceMatchBadge";
@@ -16,6 +16,9 @@ import { useInkGuard } from "@/hooks/useInkGuard";
 import { usePrStepRunner, type PrStep } from "@/hooks/usePrStepRunner";
 import { useChapterEdits } from "@/hooks/useChapterEdits";
 import { setGenerationBusy, setUnsavedEdits } from "@/lib/generation-guard";
+import VersionHistoryPanel from "@/components/editor/VersionHistoryPanel";
+import { hasKeepableEdits, restoreBlockedReason } from "@/lib/version-history";
+import { restoreChapterVersion } from "@/lib/version-restore";
 
 export default function EditorPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -38,8 +41,10 @@ export default function EditorPage() {
     setChapters((prev) => prev.map((ch) => ch.id === chapterId
       ? { ...ch, latest_content: data, status: "edited" as const } : ch));
   }, []);
-  const { content, saved, saving, saveError, dirty, loadChapter, handleContentChange, refreshChapter, saveContent } = useChapterEdits(onSaved);
+  const { content, saved, saving, saveError, dirty, loadChapter, handleContentChange, refreshChapter, saveContent, holdSaves, releaseSaves, replaceFromServer } = useChapterEdits(onSaved);
   const wordCount = content.split(/\s+/).filter(Boolean).length;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [magicEditing, setMagicEditing] = useState(false);
 
   const fetchChapters = useCallback(async () => {
     try {
@@ -141,6 +146,38 @@ export default function EditorPage() {
     return () => setUnsavedEdits(null);
   }, [dirty]);
 
+  // Version history: restore runs only when nothing in this tab can save over
+  // it; the server separately refuses while a generation or a Publisher-Ready
+  // step is writing this chapter.
+  const historyBlockedReason = restoreBlockedReason({
+    saving,
+    rewriting: isRewriting,
+    magicEditing,
+    revisionRunning: !!pr.running || (!!revision && revision.stage !== "done" && !pr.error),
+  });
+  const restoreVersion = useCallback(async (chapterId: string, version: number) => {
+    const result = await restoreChapterVersion({
+      chapterId,
+      version,
+      edits: { holdSaves, releaseSaves, replaceFromServer },
+      onLatest: (id, latest) => {
+        // Swap the editor text outside the undo history, so Ctrl+Z / Undo can't
+        // bring the pre-restore text back as an unsaved draft. (The earlier
+        // undo steps map onto a fully replaced document and drop out.)
+        editorRef.current?.getEditor()?.chain()
+          .setMeta("addToHistory", false)
+          .setContent(textToHtml(latest.content), { emitUpdate: false })
+          .run();
+        // latest_content drives the v{N} chip, the Voice-Match badge (keyed on
+        // version) and what a chapter switch loads.
+        setChapters((prev) => prev.map((ch) => ch.id === id ? { ...ch, latest_content: latest, status: "edited" as const } : ch));
+        setRevisedReady((r) => (r === id ? null : r));
+        setSelection(null);
+      },
+    });
+    return result;
+  }, [holdSaves, releaseSaves, replaceFromServer]);
+
   function switchChapter(idx: number) {
     const ch = chapters[idx];
     if (!ch || isRewriting) return;
@@ -192,6 +229,17 @@ export default function EditorPage() {
   return (
     <PageShell projectId={projectId} currentStep="editor">
       {showUpgrade && <InkUpgradeModal onClose={() => setShowUpgrade(false)} />}
+      {historyOpen && activeChapter && (
+        <VersionHistoryPanel
+          key={activeChapter.id}
+          chapter={activeChapter}
+          onClose={() => setHistoryOpen(false)}
+          unsaved={hasKeepableEdits(saved, content)}
+          blockedReason={historyBlockedReason}
+          onSaveEdits={saveContent}
+          onRestore={(version) => restoreVersion(activeChapter.id, version)}
+        />
+      )}
       {/* Final Draft: the revision landing chapter by chapter after the interview. */}
       {revision && (revision.stage !== "done" || pr.error) && (
         <div role="status" style={{
@@ -702,15 +750,45 @@ export default function EditorPage() {
             zIndex: 20,
           }}>
             <div style={{
-              padding: "12px 16px 8px",
-              fontSize: 9,
-              fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: "0.14em",
-              color: "var(--text-tertiary)",
-              fontFamily: "var(--font-manrope), sans-serif",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              padding: "6px 12px 4px 16px",
             }}>
-              Chapters
+              <span style={{
+                fontSize: 9,
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.14em",
+                color: "var(--text-tertiary)",
+                fontFamily: "var(--font-manrope), sans-serif",
+              }}>
+                Chapters
+              </span>
+              {/* Phone entry to Version history: the floating toolbar is hidden here. */}
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                disabled={!activeChapter}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "0 14px",
+                  borderRadius: 9999,
+                  border: "1px solid var(--ds-card-border)",
+                  background: "var(--ds-card-bg)",
+                  color: "var(--text-secondary)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  fontFamily: "var(--font-manrope), sans-serif",
+                  cursor: "pointer",
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" /><polyline points="3 3 3 8 8 8" /><polyline points="12 7 12 12 15.5 14" /></svg>
+                Version history
+              </button>
             </div>
             <div style={{
               display: "flex",
@@ -1056,6 +1134,16 @@ export default function EditorPage() {
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.13-9.36L23 10" /></svg>
             </button>
+            {/* Version history */}
+            <button style={{ width: 36, height: 36, borderRadius: 8, border: "none", background: historyOpen ? "var(--ds-card-border)" : "transparent", color: historyOpen ? "var(--text-primary)" : "var(--text-secondary)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.15s ease" }}
+              title="Version history"
+              aria-label="Version history"
+              onClick={() => setHistoryOpen(true)}
+              onMouseEnter={(e) => { e.currentTarget.style.background = "var(--ds-card-border)"; e.currentTarget.style.color = "var(--text-primary)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--text-secondary)"; }}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" /><polyline points="3 3 3 8 8 8" /><polyline points="12 7 12 12 15.5 14" /></svg>
+            </button>
             {/* Divider */}
             <div style={{ width: 20, height: 1, background: "var(--ds-card-border)", margin: "4px 0" }} />
             {/* AI Sparkle */}
@@ -1180,6 +1268,7 @@ export default function EditorPage() {
                     editor={editorRef.current?.getEditor() ?? null}
                     selection={selection}
                     chapterId={activeChapter?.id || ""}
+                    onBusyChange={setMagicEditing}
                     onRewritten={() => {
                       const editor = editorRef.current?.getEditor();
                       if (editor) {

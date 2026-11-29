@@ -17,7 +17,8 @@ import type { ClaudeUsage } from "@/lib/claude-lite";
 import type { Beat } from "./prompts";
 import { lintStructure } from "./structural-lint";
 import { loadVoiceDialsBlock } from "@/lib/voice-dials-store";
-import { projectSourceText, hasOtherSpeakers, keyPointForPrompt, otherSpeakerNames, type LabeledTranscript } from "@/lib/speakers";
+import { projectSourceText, hasOtherSpeakers, keyPointForPrompt, keyPointContext, otherSpeakerNames, type LabeledTranscript } from "@/lib/speakers";
+import { guardInterviewMentions, mentionOptionsFor } from "@/lib/interview-guard";
 import {
   DEFAULT_MIX, coreDraft, coreEdit, coreRevise, coreFinal,
   type ChapterInput, type Spend, type StepKey,
@@ -58,6 +59,8 @@ export interface ChapterContext {
   projectId: string;
   input: ChapterInput;
   latest: { content: string; version: number } | null;
+  /** The project's transcripts, for the interview guard's "is there a real Theo?" check. */
+  transcripts: LabeledTranscript[];
 }
 
 /** Load a chapter the user owns, with its source excerpts, voice and latest text. */
@@ -68,7 +71,7 @@ export async function loadChapterContext(db: Db, userId: string, chapterId: stri
   if (!project) throw new StepError("Project not found", 404);
 
   const [transcripts, keyPoints, prev, latest, memory] = await Promise.all([
-    db.from("transcripts").select("full_text, segments, speaker_map").eq("project_id", chapter.project_id),
+    db.from("transcripts").select("id, full_text, segments, speaker_map").eq("project_id", chapter.project_id),
     db.from("key_points").select("*").in("id", chapter.key_point_ids || []),
     db.from("chapters").select("title, summary").eq("project_id", chapter.project_id)
       .lt("chapter_number", chapter.chapter_number).gt("chapter_number", 0).order("chapter_number"),
@@ -76,12 +79,14 @@ export async function loadChapterContext(db: Db, userId: string, chapterId: stri
       .order("version", { ascending: false }).limit(1).maybeSingle(),
     loadStyleMemory(userId),
   ]);
-  const txs = (transcripts.data || []) as LabeledTranscript[];
+  const txs = (transcripts.data || []) as (LabeledTranscript & { id?: string })[];
   const fullText = projectSourceText(txs);
   const kps = keyPoints.data || [];
+  const kpCtx = keyPointContext(txs);
   return {
     projectId: project.id,
     latest: latest.data ? { content: latest.data.content, version: latest.data.version } : null,
+    transcripts: txs,
     input: {
       projectTitle: project.title,
       audience: project.audience,
@@ -92,9 +97,11 @@ export async function loadChapterContext(db: Db, userId: string, chapterId: stri
       chapterNumber: chapter.chapter_number,
       chapterTitle: chapter.title,
       chapterSummary: chapter.summary,
-      keyPoints: kps.map((kp) => keyPointForPrompt(kp)).map((kp) => ({ title: kp.title, summary: kp.summary })),
+      keyPoints: kps.map((kp) => keyPointForPrompt(kp, kpCtx)).map((kp) => ({ title: kp.title, summary: kp.summary })),
       otherSpeakers: txs.some(hasOtherSpeakers),
       otherSpeakerNames: otherSpeakerNames(txs),
+      // Only set when true, so a project without a brainstorm builds the same input as before.
+      ...(kpCtx.hasInterviewer ? { interviewer: true } : {}),
       previousChapters: prev.data || [],
       excerpts: extractExcerptsForChapter(fullText, kps.map((kp) => kp.supporting_quotes || [])),
       targetWords: chapter.target_word_count,
@@ -133,6 +140,32 @@ async function otherChapterTexts(db: Db, projectId: string, excludeId: string): 
   return out;
 }
 
+/**
+ * The interview guard on a chapter about to be saved, when T.H.E.O. was part
+ * of its material (a brainstorm transcript, or answered interview questions).
+ * Never billed and never throws; see interview-guard.ts.
+ */
+async function guardChapter(
+  text: string,
+  ctx: ChapterContext,
+  opts: { userId: string; chapterId: string; step: string; theoInvolved: boolean; answers?: string[] }
+): Promise<string> {
+  if (!opts.theoInvolved || !text.trim()) return text;
+  return guardInterviewMentions(text, {
+    ...mentionOptionsFor(ctx.transcripts, opts.answers ?? []),
+    log: { route: "/api/publisher-ready/step", userId: opts.userId, projectId: ctx.projectId, chapterId: opts.chapterId, step: opts.step },
+  });
+}
+
+/** Every interview answer the author has given for this chapter, across runs. */
+async function chapterAnswerTexts(db: Db, userId: string, chapterId: string): Promise<string[]> {
+  const { data: qs } = await db.from("pr_questions").select("id").eq("chapter_id", chapterId).eq("user_id", userId).eq("status", "answered");
+  const ids = (qs || []).map((q: { id: string }) => q.id);
+  if (!ids.length) return [];
+  const { data: answers } = await db.from("pr_answers").select("transcript").in("question_id", ids);
+  return (answers || []).map((a: { transcript: string | null }) => a.transcript || "").filter(Boolean);
+}
+
 // ─── Step 1: beat plan + draft ───────────────────────────────────────────────
 
 export async function stepDraft(opts: { userId: string; runId: string; chapterId: string; creativeFreedom?: number; onText?: (t: string) => void }) {
@@ -144,13 +177,16 @@ export async function stepDraft(opts: { userId: string; runId: string; chapterId
     const out = await coreDraft(ctx.input, STEP_MODELS, { creativeFreedom: opts.creativeFreedom, onText: opts.onText });
     await bill(opts.userId, ctx.projectId, out.spend);
     if (!out.text.trim()) throw new StepError("Draft came back empty. Try again.", 502);
-    const version = await saveVersion(db, opts.chapterId, out.text, { pipeline: "publisher_ready", step: "draft", model: out.servedBy });
+    const text = await guardChapter(out.text, ctx, { userId: opts.userId, chapterId: opts.chapterId, step: "draft", theoInvolved: !!ctx.input.interviewer });
+    const version = await saveVersion(db, opts.chapterId, text, {
+      pipeline: "publisher_ready", step: "draft", model: out.servedBy, ...(text !== out.text ? { interview_guard: true } : {}),
+    });
     await db.from("chapters").update({ status: "generated" }).eq("id", opts.chapterId);
     await recordPass(db, {
       run_id: opts.runId, chapter_id: opts.chapterId, user_id: opts.userId, step: "draft",
       version_in: ctx.latest?.version ?? null, version_out: version, beat_plan: out.beats, usage: { ...totalUsage(out.spend), elapsed_ms: Date.now() - t0 },
     });
-    return { version, wordCount: out.text.trim().split(/\s+/).length, beats: out.beats.length };
+    return { version, wordCount: text.trim().split(/\s+/).length, beats: out.beats.length };
   } catch (err) {
     await db.from("chapters").update({ status: ctx.latest ? "generated" : "outlined" }).eq("id", opts.chapterId);
     throw err;
@@ -228,7 +264,14 @@ export async function stepRevise(opts: { userId: string; runId: string; chapterI
   await bill(opts.userId, ctx.projectId, out.spend);
   if (!out.text.trim()) throw new StepError("Revision came back empty. Try again.", 502);
 
-  const version = await saveVersion(db, opts.chapterId, out.text, { pipeline: "publisher_ready", step: "revise", model: out.servedBy });
+  const answerTexts = [...answerText.values()];
+  const text = await guardChapter(out.text, ctx, {
+    userId: opts.userId, chapterId: opts.chapterId, step: "revise",
+    theoInvolved: !!ctx.input.interviewer || qRows.some((q) => answerText.get(q.id)), answers: answerTexts,
+  });
+  const version = await saveVersion(db, opts.chapterId, text, {
+    pipeline: "publisher_ready", step: "revise", model: out.servedBy, ...(text !== out.text ? { interview_guard: true } : {}),
+  });
   const byRef = new Map(out.changeLog.map((c) => [c.ref, c]));
   for (const n of noteRows) {
     const entry = byRef.get(n.ref);
@@ -252,12 +295,20 @@ export async function stepFinal(opts: { userId: string; runId: string; chapterId
   if (!ctx.latest) throw new StepError("Nothing to check yet.");
 
   const t0 = Date.now();
-  const out = await coreFinal(ctx.latest.content, await otherChapterTexts(db, ctx.projectId, opts.chapterId), STEP_MODELS);
+  const answers = await chapterAnswerTexts(db, opts.userId, opts.chapterId);
+  const theoInvolved = !!ctx.input.interviewer || answers.length > 0;
+  const out = await coreFinal(ctx.latest.content, await otherChapterTexts(db, ctx.projectId, opts.chapterId), STEP_MODELS, { interviewRules: theoInvolved });
   await bill(opts.userId, ctx.projectId, out.spend);
 
-  const after = lintStructure(out.text);
+  // The guard scans even when the checker found nothing (coreFinal returns
+  // early then), so a chapter drafted before this fix gets cleaned here too.
+  const text = await guardChapter(out.text, ctx, { userId: opts.userId, chapterId: opts.chapterId, step: "final", theoInvolved, answers });
+  const guardChanged = text !== out.text;
+  const after = lintStructure(text);
   let version = ctx.latest.version;
-  if (out.applied > 0) version = await saveVersion(db, opts.chapterId, out.text, { pipeline: "publisher_ready", step: "final" });
+  if (out.applied > 0 || guardChanged) {
+    version = await saveVersion(db, opts.chapterId, text, { pipeline: "publisher_ready", step: "final", ...(guardChanged ? { interview_guard: true } : {}) });
+  }
   await recordPass(db, {
     run_id: opts.runId, chapter_id: opts.chapterId, user_id: opts.userId, step: "final",
     version_in: ctx.latest.version, version_out: version,

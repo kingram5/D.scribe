@@ -23,6 +23,34 @@ function Runs({ runs }: { runs: Run[] }) {
 }
 
 /**
+ * The reader's chapter body: stored text (with its ## / > / ** markers) parsed
+ * into blocks and rendered as React elements, never injected as HTML. Shared
+ * with the editor's Version history preview so both read the same way.
+ */
+export function ChapterBlocks({ text }: { text: string }) {
+  const blocks = parseBlocks(text);
+  return (
+    <div style={{ fontFamily: "var(--font-lora), serif", fontSize: 17, lineHeight: 1.75, color: "var(--text-primary)" }}>
+      {blocks.map((b, i) => {
+        if (b.kind === "break") return <div key={i} style={{ textAlign: "center", margin: "24px 0", color: "var(--text-tertiary)" }}>* * *</div>;
+        if (b.kind === "heading") {
+          const H = b.level === 2 ? "h3" : "h4";
+          return <H key={i} style={{ fontSize: b.level === 2 ? 20 : 17, fontWeight: 600, margin: "26px 0 10px" }}><Runs runs={b.runs} /></H>;
+        }
+        if (b.kind === "quote") {
+          return (
+            <blockquote key={i} style={{ margin: "18px 0", padding: "0 2em", fontStyle: "italic", color: "var(--text-secondary)" }}>
+              {b.paragraphs.map((p, j) => <p key={j} style={{ margin: "0 0 10px" }}><Runs runs={p} /></p>)}
+            </blockquote>
+          );
+        }
+        return <p key={i} style={{ margin: "0 0 16px" }}><Runs runs={b.runs} /></p>;
+      })}
+    </div>
+  );
+}
+
+/**
  * Side pane for reading finished chapters on the draft pages (flow v2, Kyle
  * 9/28: "once a chapter has been generated, it's readable on a side pane").
  * Desktop: a right-hand panel that leaves the page usable. Phone: full-screen
@@ -116,23 +144,7 @@ export default function ChapterReader({
         ) : !blocks.length ? (
           <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>Nothing written for this chapter yet.</p>
         ) : (
-          <div style={{ fontFamily: "var(--font-lora), serif", fontSize: 17, lineHeight: 1.75, color: "var(--text-primary)" }}>
-            {blocks.map((b, i) => {
-              if (b.kind === "break") return <div key={i} style={{ textAlign: "center", margin: "24px 0", color: "var(--text-tertiary)" }}>* * *</div>;
-              if (b.kind === "heading") {
-                const H = b.level === 2 ? "h3" : "h4";
-                return <H key={i} style={{ fontSize: b.level === 2 ? 20 : 17, fontWeight: 600, margin: "26px 0 10px" }}><Runs runs={b.runs} /></H>;
-              }
-              if (b.kind === "quote") {
-                return (
-                  <blockquote key={i} style={{ margin: "18px 0", padding: "0 2em", fontStyle: "italic", color: "var(--text-secondary)" }}>
-                    {b.paragraphs.map((p, j) => <p key={j} style={{ margin: "0 0 10px" }}><Runs runs={p} /></p>)}
-                  </blockquote>
-                );
-              }
-              return <p key={i} style={{ margin: "0 0 16px" }}><Runs runs={b.runs} /></p>;
-            })}
-          </div>
+          <ChapterBlocks text={content.text} />
         )}
       </div>
     </aside>,

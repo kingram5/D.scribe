@@ -5,6 +5,9 @@ import { CreatorCodeBox } from "@/components/partners/CreatorCodeBox";
 import { PLANS, PLAN_99, PLAN_99_TIER, plan99, plansV2, INK_PER_PUBLISHER_READY_BOOK } from "@/lib/tiers";
 import Plan99Note from "@/components/pricing/Plan99Note";
 import FoundingBanner from "@/components/pricing/FoundingBanner";
+import FoundingBar from "@/components/founding/FoundingBar";
+import { foundingOfferForPage } from "@/lib/founding";
+import type { FoundingOffer } from "@/lib/founding-offer";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
 import { SITE_URL } from "@/lib/site";
 import { GHOSTWRITER_COST, GHOSTWRITER_COST_SENTENCE } from "@/lib/ghostwriter-cost";
@@ -136,10 +139,21 @@ function bonusInkPct(ink: number, price: number): number {
   return Math.round(((ink / price) / base - 1) * 100);
 }
 
-export default function PricingPage() {
+// Founding 100 (src/lib/founding.ts): read on the server, so the bar, the offer
+// box and the card's founding price are all in the first paint. Off (the
+// default until launch) = null, and the page renders exactly as it did before;
+// foundingOfferForPage returns before touching the cache, so the page stays
+// fully static.
+export default async function PricingPage() {
+  const founding = ONE ? await foundingOfferForPage() : null;
+  return <PricingContent founding={founding} />;
+}
+
+function PricingContent({ founding }: { founding: FoundingOffer | null }) {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd(pageGraph)} />
+      <FoundingBar offer={founding} />
     <div
       style={{
         minHeight: "100vh",
@@ -349,7 +363,7 @@ export default function PricingPage() {
         </div>
 
         {/* Founding 100 (src/lib/founding.ts): renders only while the offer is on with seats left. */}
-        {ONE ? <FoundingBanner /> : null}
+        {ONE && founding ? <FoundingBanner info={founding} /> : null}
 
         <div
           className="pricing-tiers"
@@ -361,7 +375,10 @@ export default function PricingPage() {
             alignItems: "start",
           }}
         >
-          {TIERS.map((tier, i) => (
+          {TIERS.map((tier, i) => {
+            // The founding price shows only on the $99 card, only while the offer is on.
+            const f = ONE && founding && tier.key === PLAN_99_TIER ? founding : null;
+            return (
             <div
               key={tier.name}
               style={{
@@ -410,6 +427,21 @@ export default function PricingPage() {
                 }}
               >
                 {tier.name}
+                {f ? (
+                  <span
+                    style={{
+                      marginLeft: 8,
+                      padding: "2px 8px",
+                      borderRadius: 999,
+                      background: "rgba(193,122,71,0.18)",
+                      color: "#E8A06A",
+                      fontSize: "0.8em",
+                      letterSpacing: "0.06em",
+                    }}
+                  >
+                    FOUNDING PRICE
+                  </span>
+                ) : null}
               </div>
 
               <div
@@ -422,7 +454,26 @@ export default function PricingPage() {
                   marginBottom: 4,
                 }}
               >
-                ${tier.price}
+                {f ? (
+                  <>
+                    <span
+                      style={{
+                        fontSize: "0.42em",
+                        color: "#A89F94",
+                        textDecoration: "line-through",
+                        marginRight: 10,
+                        verticalAlign: "middle",
+                      }}
+                    >
+                      <span className="sr-only">Regular price </span>
+                      ${f.regular}
+                    </span>
+                    <span className="sr-only">Founding price </span>
+                    ${f.price}
+                  </>
+                ) : (
+                  <>${tier.price}</>
+                )}
                 <span
                   style={{
                     fontSize: 16,
@@ -551,7 +602,7 @@ export default function PricingPage() {
 
               {/* Plan-aware: checkout for new customers, an in-place switch for
                   subscribers (a second checkout would open a second subscription). */}
-              <PlanButton tier={tier.key} highlight={tier.highlight} />
+              <PlanButton tier={tier.key} highlight={tier.highlight} startLabel={f ? "Claim founding price" : undefined} />
               {ONE ? <Plan99Note /> : null}
 
               {/* HeyCatch item 5: payment trust marks under every tier CTA */}
@@ -585,7 +636,8 @@ export default function PricingPage() {
                 </span>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Subscribers only: cancel here, or step into Stripe for card details. */}

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
+import type { FoundingOffer } from "@/lib/founding-offer";
 
 /**
  * Server-fetched facts the landing page needs (founder headshot, live usage
@@ -16,6 +17,11 @@ export type LandingData = {
    * the environment has no Supabase credentials (local builds).
    */
   booksGenerated: number | null;
+  /**
+   * The live Founding 100 offer (src/lib/founding.ts), or null/absent while it
+   * is off. Public numbers only; never the Stripe promotion code id.
+   */
+  founding?: FoundingOffer | null;
 };
 
 export const EMPTY_LANDING_DATA: LandingData = {

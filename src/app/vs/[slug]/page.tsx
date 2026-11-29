@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VS_PAGES, SOURCED_NOTE, getVsPage } from "@/lib/vs-pages";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
+import FoundingBar from "@/components/founding/FoundingBar";
+import { foundingOfferForPage } from "@/lib/founding";
 import { SITE_URL } from "@/lib/site";
 import { DEFAULT_OG_IMAGE, fitDescription, sentences } from "@/lib/seo";
 
@@ -92,7 +94,12 @@ export default async function VsPage({ params }: { params: Promise<{ slug: strin
     ],
   };
 
+  // Founding 100 top bar (src/lib/founding.ts): null while the offer is off.
+  const founding = await foundingOfferForPage();
+
   return (
+    <>
+    <FoundingBar offer={founding} />
     <main
       style={{
         background: COLORS.bg,
@@ -228,5 +235,6 @@ export default async function VsPage({ params }: { params: Promise<{ slug: strin
         </nav>
       </div>
     </main>
+    </>
   );
 }

@@ -16,11 +16,13 @@
 // Stripe counts a seat when a checkout completes and never gives it back on a
 // cancel, so "first 100" means the first 100 people who actually subscribed.
 
+import { unstable_cache } from "next/cache";
 import { logger } from "@/lib/logger";
 import { stripe } from "@/lib/stripe";
+import { PLAN_99, plan99 } from "@/lib/tiers";
+import { FOUNDING_MONTHLY, type FoundingOffer } from "@/lib/founding-offer";
 
-/** What founding members pay per month ($99 plan minus the $50-off coupon). */
-export const FOUNDING_MONTHLY = 49;
+export { FOUNDING_MONTHLY, type FoundingOffer } from "@/lib/founding-offer";
 
 export function foundingOn(): boolean {
   return (process.env.FOUNDING_OFFER ?? "").trim().toLowerCase() === "true";
@@ -60,6 +62,21 @@ export function resetFoundingCache() {
   cache = null;
 }
 
+/** One uncached read of the capped promotion code. Any failure = null (no offer). */
+async function lookupFoundingStatus(code: string): Promise<FoundingStatus | null> {
+  try {
+    const list = await stripe.promotionCodes.list({ code, active: true, limit: 1 });
+    return seatsFrom(list.data[0] as unknown as PromoLike | undefined);
+  } catch (err) {
+    logger.warn("Founding offer lookup failed; banner hidden, checkout unchanged", {
+      route: "founding",
+      meta: { code },
+      error: err,
+    });
+    return null;
+  }
+}
+
 /**
  * Live seat count, cached for a minute per server instance. Any failure
  * returns null, which hides the banner and leaves checkout exactly as it was:
@@ -71,18 +88,50 @@ export async function foundingStatus(now: number = Date.now()): Promise<Founding
   if (!code) return null;
   if (cache && cache.key === code && now - cache.at < CACHE_MS) return cache.value;
 
-  let value: FoundingStatus | null = null;
-  try {
-    const list = await stripe.promotionCodes.list({ code, active: true, limit: 1 });
-    value = seatsFrom(list.data[0] as unknown as PromoLike | undefined);
-  } catch (err) {
-    logger.warn("Founding offer lookup failed; banner hidden, checkout unchanged", {
-      route: "founding",
-      meta: { code },
-      error: err,
-    });
-    value = null;
-  }
+  const value = await lookupFoundingStatus(code);
   cache = { at: now, key: code, value };
   return value;
+}
+
+/**
+ * The public offer from a seat count: on only with the $99 plan live and seats
+ * left. This is the one definition of "on" for every page and /api/founding.
+ * The promotion code id stays server-side (checkout reads foundingStatus).
+ */
+export function foundingOfferFrom(status: FoundingStatus | null): FoundingOffer | null {
+  if (!plan99() || !status || status.total <= 0 || status.remaining <= 0) return null;
+  return { price: FOUNDING_MONTHLY, regular: PLAN_99.price, total: status.total, remaining: status.remaining };
+}
+
+/** How stale a page's seat count may get, in seconds (pages regenerate this often while the offer is on). */
+export const FOUNDING_PAGE_REVALIDATE = 60;
+
+// Next's data cache, so a static or hourly page that shows the offer
+// regenerates every FOUNDING_PAGE_REVALIDATE seconds instead of freezing the
+// seat count it was built with. The code is an argument, so it is in the key.
+const cachedPageOffer = unstable_cache(
+  async (code: string): Promise<FoundingOffer | null> => foundingOfferFrom(await lookupFoundingStatus(code)),
+  ["founding-100-offer"],
+  { revalidate: FOUNDING_PAGE_REVALIDATE },
+);
+
+/**
+ * The offer for a server-rendered public page, or null.
+ *
+ * Off (no $99 plan, FOUNDING_OFFER not "true", or no promotion code) returns
+ * before touching the cache or Stripe, so the page keeps its own static or
+ * hourly schedule and renders exactly as it did before this existed. Both env
+ * switches are server variables: on Vercel they take effect on the next
+ * deploy, which is also when the pages pick up the 60-second schedule.
+ */
+export async function foundingOfferForPage(): Promise<FoundingOffer | null> {
+  if (!plan99() || !foundingOn()) return null;
+  const code = foundingCode();
+  if (!code) return null;
+  try {
+    return await cachedPageOffer(code);
+  } catch (err) {
+    logger.warn("Founding offer cache read failed; offer hidden", { route: "founding", error: err });
+    return null;
+  }
 }

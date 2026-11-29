@@ -185,6 +185,7 @@ describe("checkout", () => {
   });
 
   // ── Founding 100 (src/lib/founding.ts) ──
+  const FOUNDING_NOTE = { submit: { message: "Founding 100: your $49 a month is locked in for as long as you stay subscribed." } };
   const founding = (times_redeemed: number) => {
     vi.stubEnv("FOUNDING_OFFER", "true");
     vi.stubEnv("STRIPE_FOUNDING_PROMO_CODE", "FOUNDING100");
@@ -205,6 +206,7 @@ describe("checkout", () => {
     const args = create.mock.calls[0][0];
     expect(args).toMatchObject({ line_items: [{ price: P99, quantity: 1 }], discounts: [{ promotion_code: "promo_founding" }] });
     expect(args.allow_promotion_codes).toBeUndefined();
+    expect(args.custom_text).toEqual(FOUNDING_NOTE);
     expect(h.partners.referralFor).toHaveBeenCalled();
   });
 
@@ -217,6 +219,8 @@ describe("checkout", () => {
     }));
     const { create } = await checkout({ tier: "premium" });
     expect(create.mock.calls[0][0]).toMatchObject({ discounts: [{ promotion_code: "promo_creator" }] });
+    // a creator's code is not the founding price: no "locked in at $49" line
+    expect(create.mock.calls[0][0].custom_text).toBeUndefined();
   });
 
   it("founding on: someone who subscribed before gets the code box, not the founding price", async () => {
@@ -227,6 +231,7 @@ describe("checkout", () => {
     const args = create.mock.calls[0][0];
     expect(args.discounts).toBeUndefined();
     expect(args.allow_promotion_codes).toBe(true);
+    expect(args.custom_text).toBeUndefined();
   });
 
   it("founding switch on but plan 99 off: never applied to the old plans", async () => {
@@ -234,6 +239,7 @@ describe("checkout", () => {
     founding(10);
     const { create } = await checkout({ tier: "premium" });
     expect(create.mock.calls[0][0].discounts).toBeUndefined();
+    expect(create.mock.calls[0][0].custom_text).toBeUndefined();
   });
 
   it("founding lookup failing never blocks the sale", async () => {
@@ -244,6 +250,33 @@ describe("checkout", () => {
     const { res, create } = await checkout({ tier: "premium" });
     expect(res.status).toBe(200);
     expect(create.mock.calls[0][0]).toMatchObject({ line_items: [{ price: P99, quantity: 1 }], allow_promotion_codes: true });
+    expect(create.mock.calls[0][0].custom_text).toBeUndefined();
+  });
+
+  it("founding code rejected by Stripe: the fallback session has the code box and no founding line", async () => {
+    setup({ plan99: true });
+    founding(37);
+    const create = vi.fn(async (args: Record<string, unknown>) => {
+      if (args.discounts) throw new Error("promotion code inactive");
+      return { url: "https://checkout.stripe.test/fallback" };
+    });
+    h.stripe.checkout = { sessions: { create } };
+    h.stripe.customers = { create: vi.fn(async () => ({ id: "cus_new" })) };
+    const { POST } = await import("@/app/api/stripe/checkout/route");
+    const res = await POST(post("/api/stripe/checkout", { tier: "premium" }));
+    expect(res.status).toBe(200);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[0][0]).toMatchObject({ discounts: [{ promotion_code: "promo_founding" }], custom_text: FOUNDING_NOTE });
+    expect(create.mock.calls[1][0]).toMatchObject({ allow_promotion_codes: true });
+    expect(create.mock.calls[1][0].discounts).toBeUndefined();
+    expect(create.mock.calls[1][0].custom_text).toBeUndefined();
+  });
+
+  it("founding off: a plain $99 checkout carries no founding line", async () => {
+    setup({ plan99: true });
+    const { create } = await checkout({ tier: "premium" });
+    expect(create.mock.calls[0][0].custom_text).toBeUndefined();
+    expect(create.mock.calls[0][0].discounts).toBeUndefined();
   });
 
   it.each([true, false])("Ink refill packs are untouched with the flag %s", async (on) => {

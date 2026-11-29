@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createServerClient } from "@/lib/supabase";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
+import FoundingBar from "@/components/founding/FoundingBar";
+import { foundingOfferForPage } from "@/lib/founding";
 import { SITE_URL } from "@/lib/site";
 import { articleNode, breadcrumbNode, graph, jsonLd } from "@/lib/structured-data";
 
@@ -83,8 +85,12 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
     ]),
   );
 
+  // Founding 100 top bar (src/lib/founding.ts): null while the offer is off.
+  const founding = await foundingOfferForPage();
+
   return (
     <div style={{ minHeight: "100vh", backgroundColor: "#2C2419", color: "#F9F7F2" }}>
+      <FoundingBar offer={founding} />
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd(pageGraph)} />
       <div style={{ position: "fixed", top: "10%", right: "5%", width: "30vw", height: "30vw", background: "rgba(193,122,71,0.06)", borderRadius: "50%", filter: "blur(100px)", pointerEvents: "none" }} />
 

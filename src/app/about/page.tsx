@@ -3,6 +3,8 @@ import Link from "next/link";
 import { FOUNDER_STORY } from "@/lib/founder";
 import { FAQ_ITEMS } from "@/components/landing/faq";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
+import FoundingBar from "@/components/founding/FoundingBar";
+import { foundingOfferForPage } from "@/lib/founding";
 import { SITE_URL } from "@/lib/site";
 import { DEFAULT_OG_IMAGE } from "@/lib/seo";
 import { DEFINITION, DISAMBIGUATION, ORG_ID, graph, jsonLd, webPageNode } from "@/lib/structured-data";
@@ -92,10 +94,13 @@ const pageGraph = graph(
   }),
 );
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  // Founding 100 top bar (src/lib/founding.ts): null while the offer is off.
+  const founding = await foundingOfferForPage();
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd(pageGraph)} />
+      <FoundingBar offer={founding} />
       <div style={{ minHeight: "100vh", backgroundColor: COLORS.bg, color: COLORS.ink, position: "relative", overflow: "hidden" }}>
         <div
           style={{

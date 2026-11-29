@@ -74,7 +74,9 @@ async function snapshot(plansV2: boolean): Promise<Record<string, string>> {
       WHO_USES: about.WHO_USES,
     }),
     pricingMetadata: JSON.stringify(pricing.metadata),
-    pricingHtml: renderToStaticMarkup(<PricingPage />),
+    // The page is async (it reads the Founding 100 offer); with the offer off it
+    // resolves to the same markup this fixture recorded.
+    pricingHtml: renderToStaticMarkup(await PricingPage()),
     ogImage: JSON.stringify({ alt: og.alt, card: og.default() }),
     modalInk: renderToStaticMarkup(<InkUpgradeModal onClose={() => {}} reason="ink" />),
     modalTts: renderToStaticMarkup(<InkUpgradeModal onClose={() => {}} reason="tts" />),

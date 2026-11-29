@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createServerClient } from "@/lib/supabase";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
+import FoundingBar from "@/components/founding/FoundingBar";
+import { foundingOfferForPage } from "@/lib/founding";
 import { SITE_URL } from "@/lib/site";
 import { DEFAULT_OG_IMAGE } from "@/lib/seo";
 import { ORG_ID } from "@/lib/structured-data";
@@ -61,11 +63,13 @@ function formatDate(iso: string) {
 }
 
 export default async function BlogIndexPage() {
-  const posts = await getPosts();
+  // Founding 100 top bar (src/lib/founding.ts): null while the offer is off.
+  const [posts, founding] = await Promise.all([getPosts(), foundingOfferForPage()]);
 
   return (
     <>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(blogSchema) }} />
+    <FoundingBar offer={founding} />
     <div style={{ minHeight: "100vh", backgroundColor: "#2C2419", color: "#F9F7F2" }}>
       {/* Ambient glow */}
       <div style={{ position: "fixed", top: "15%", left: "5%", width: "35vw", height: "35vw", background: "rgba(193,122,71,0.07)", borderRadius: "50%", filter: "blur(120px)", pointerEvents: "none" }} />

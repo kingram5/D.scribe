@@ -8,6 +8,8 @@ import { FAQ_ITEMS } from "@/components/landing/faq";
 // FOUNDER import removed (Kyle 2026-09-19): the footer no longer carries his name.
 import "../cinematic-landing.css";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
+import HeroPriceLink from "@/components/landing/HeroPriceLink";
+import { FOUNDING_BAR_HEIGHT } from "@/lib/founding-offer";
 
 function MicIcon({ className, size = 20 }: { className?: string; size?: number }) {
   return (
@@ -1042,7 +1044,9 @@ function FadeSection({ children, className = "", delay = 0, style = {} }: { chil
 export default function LandingV2() {
   const [scrolled, setScrolled] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const { booksGenerated } = useLandingData();
+  // founding: the live Founding 100 offer, or null/absent while it is off (then
+  // every line below that reads it renders exactly what it did before).
+  const { booksGenerated, founding } = useLandingData();
 
   // HeyCatch item 3: one hero stat is a real number from Supabase. Below 100
   // books the honest framing is the "first 100 authors" invitation; at 100 and
@@ -1114,11 +1118,11 @@ export default function LandingV2() {
   }, []);
 
   return (
-    <div className="landing-v2" style={{ background: "#2C2419", color: "#F9F7F2", minHeight: "100vh" }}>
+    <div className={founding ? "landing-v2 lv2-founding-on" : "landing-v2"} style={{ background: "#2C2419", color: "#F9F7F2", minHeight: "100vh" }}>
 
-      {/* ─── Navbar ─── */}
+      {/* ─── Navbar ─── (sits under the fixed Founding 100 bar while the offer is on) */}
       <nav style={{
-        position: "fixed", top: 0, left: 0, right: 0, zIndex: 100,
+        position: "fixed", top: founding ? FOUNDING_BAR_HEIGHT : 0, left: 0, right: 0, zIndex: 100,
         padding: "0 60px", height: 80,
         display: "flex", alignItems: "center", justifyContent: "space-between",
         transition: "background 0.3s ease",
@@ -1214,7 +1218,7 @@ export default function LandingV2() {
           >
             See how it works
           </a>
-          <Link href="/pricing" className="lv2-price-link lv2-hero-price">See pricing &rarr;</Link>
+          <HeroPriceLink founding={founding} />
         </div>
 
       </section>
@@ -1236,7 +1240,7 @@ export default function LandingV2() {
         </div>
 
       {/* ─── Pipeline Section ─── */}
-      <section id="how-it-works" className="lv2-section" style={{ padding: "80px 40px", maxWidth: 1600, margin: "0 auto", scrollMarginTop: 80 }}>
+      <section id="how-it-works" className="lv2-section" style={{ padding: "80px 40px", maxWidth: 1600, margin: "0 auto", scrollMarginTop: founding ? 80 + FOUNDING_BAR_HEIGHT : 80 }}>
         <FadeSection>
           <div style={{ textAlign: "center", marginBottom: 64 }}>
             <h2 style={{

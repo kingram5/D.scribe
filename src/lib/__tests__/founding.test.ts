@@ -77,7 +77,7 @@ describe("Founding 100", () => {
   });
 
   it("banner seat line reads naturally", () => {
-    expect(foundingSeatsLine({ on: true, remaining: 63, total: 100, price: 49, regular: 99 })).toBe("63 seats left of 100");
-    expect(foundingSeatsLine({ on: true, remaining: 1, total: 100, price: 49, regular: 99 })).toBe("1 seat left of 100");
+    expect(foundingSeatsLine({ remaining: 63, total: 100 })).toBe("63 seats left of 100");
+    expect(foundingSeatsLine({ remaining: 1, total: 100 })).toBe("1 seat left of 100");
   });
 });

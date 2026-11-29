@@ -1,33 +1,17 @@
-"use client";
+import type { FoundingOffer } from "@/lib/founding-offer";
 
-import { useEffect, useState } from "react";
-
-// Founding 100 banner above the $99 card (src/lib/founding.ts). Renders
-// nothing until /api/founding confirms the offer is on with seats left, so a
+// Founding 100 offer box above the $99 card (src/lib/founding.ts). The pricing
+// page reads the offer on the server and passes it in, so the box is in the
+// first paint (no pop-in). Renders nothing without a live offer, so a
 // switched-off offer, a Stripe hiccup or a sold-out cap never shows a number.
 
-export type FoundingInfo = { on: true; remaining: number; total: number; price: number; regular: number };
-
-export function foundingSeatsLine(info: FoundingInfo): string {
+export function foundingSeatsLine(info: Pick<FoundingOffer, "remaining" | "total">): string {
   const seats = info.remaining === 1 ? "1 seat" : `${info.remaining} seats`;
   return `${seats} left of ${info.total}`;
 }
 
-export default function FoundingBanner() {
-  const [info, setInfo] = useState<FoundingInfo | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/founding")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (alive && d?.on === true && Number(d.remaining) > 0 && Number(d.total) > 0) setInfo(d as FoundingInfo);
-      })
-      .catch(() => null);
-    return () => { alive = false; };
-  }, []);
-
-  if (!info) return null;
+export default function FoundingBanner({ info }: { info: FoundingOffer | null }) {
+  if (!info || !(info.remaining > 0) || !(info.total > 0)) return null;
   return (
     <div
       role="note"

@@ -88,7 +88,7 @@ vi.mock("@/lib/supabase", () => ({
   }),
 }));
 
-import { versionLabel, parseVersion, restoreBlockedReason, FALLBACK_LABEL } from "@/lib/version-history";
+import { versionLabel, parseVersion, restoreBlockedReason, hasKeepableEdits, FALLBACK_LABEL } from "@/lib/version-history";
 import { chapterBusyReason, isRecent, BUSY_WINDOW_MS } from "@/lib/version-history-server";
 import { createServerClient } from "@/lib/supabase";
 import { GET as listVersions } from "../../app/api/chapter-content/[chapterId]/versions/route";
@@ -177,6 +177,14 @@ describe("version labels", () => {
     for (const bad of [0, -1, 1.5, "1.5", "abc", "", null, undefined, {}, "9999999999", 2_147_483_648]) {
       expect(parseVersion(bad)).toBeNull();
     }
+  });
+
+  it("offers 'Save my edits first' only for unsaved text that can actually be saved", () => {
+    expect(hasKeepableEdits(false, "A real unsaved sentence")).toBe(true);
+    expect(hasKeepableEdits(true, "Saved text")).toBe(false);
+    // An emptied page can't be saved (PATCH refuses empty), so it must not block a restore.
+    expect(hasKeepableEdits(false, "")).toBe(false);
+    expect(hasKeepableEdits(false, "  \n\n ")).toBe(false);
   });
 
   it("names why a restore has to wait in this tab, revision first", () => {

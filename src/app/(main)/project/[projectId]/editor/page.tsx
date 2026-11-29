@@ -17,7 +17,7 @@ import { usePrStepRunner, type PrStep } from "@/hooks/usePrStepRunner";
 import { useChapterEdits } from "@/hooks/useChapterEdits";
 import { setGenerationBusy, setUnsavedEdits } from "@/lib/generation-guard";
 import VersionHistoryPanel from "@/components/editor/VersionHistoryPanel";
-import { restoreBlockedReason } from "@/lib/version-history";
+import { hasKeepableEdits, restoreBlockedReason } from "@/lib/version-history";
 import { restoreChapterVersion } from "@/lib/version-restore";
 
 export default function EditorPage() {
@@ -227,7 +227,7 @@ export default function EditorPage() {
           key={activeChapter.id}
           chapter={activeChapter}
           onClose={() => setHistoryOpen(false)}
-          unsaved={!saved}
+          unsaved={hasKeepableEdits(saved, content)}
           blockedReason={historyBlockedReason}
           onSaveEdits={saveContent}
           onRestore={(version) => restoreVersion(activeChapter.id, version)}

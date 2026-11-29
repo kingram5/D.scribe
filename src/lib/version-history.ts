@@ -66,6 +66,15 @@ export function parseVersion(raw: unknown): number | null {
 }
 
 /**
+ * Whether the editor holds unsaved text worth offering to save before a
+ * restore. An emptied page has nothing to keep (and a save of empty text is
+ * refused), so it must not trap the author behind "Save my edits first".
+ */
+export function hasKeepableEdits(saved: boolean, content: string): boolean {
+  return !saved && content.trim().length > 0;
+}
+
+/**
  * Client-side gate for the Restore button. The server re-checks what it can see
  * (generation, Publisher-Ready step), but a rewrite, a Magic Edit or a save in
  * flight only exist in this tab, so the editor must hold them here.

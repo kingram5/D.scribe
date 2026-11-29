@@ -138,6 +138,21 @@ describe("restore with unsaved edits on screen", () => {
     expect(await edits.saveContent()).toBe(true);
   });
 
+  it("restores over an emptied page and leaves nothing unsaved behind", async () => {
+    const fetcher = router({});
+    vi.stubGlobal("fetch", fetcher);
+    const useTestHook = () => useChapterEdits(vi.fn());
+    const edits = render(useTestHook);
+    edits.loadChapter("one", "Saved text v6");
+    edits.handleContentChange("");
+    expect(await edits.saveContent()).toBe(false); // empty text is never saved
+
+    expect((await restoreChapterVersion({ chapterId: "one", version: 3, edits, onLatest: vi.fn(), fetcher })).ok).toBe(true);
+    expect(render(useTestHook).content).toBe(restoredRow.content);
+    expect(render(useTestHook).saved).toBe(true);
+    expect(render(useTestHook).dirty).toBe(false);
+  });
+
   it("keeps another chapter's unsaved draft when restoring this one", async () => {
     const fetcher = router({});
     vi.stubGlobal("fetch", fetcher);

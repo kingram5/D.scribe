@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ChapterBlocks } from "@/components/draft/ChapterReader";
 import type { VersionDetail, VersionSummary } from "@/lib/version-history";
@@ -43,6 +43,11 @@ export function formatVersionTime(iso: string, now = new Date()): string {
 }
 
 const listMessage = (err: unknown) => (err instanceof Error ? err.message : "Couldn't load this chapter's versions.");
+// True only in the browser after hydration: a portal must never be part of the
+// server render, or mounting the panel during hydration would mismatch.
+const noSubscribe = () => () => {};
+const useIsClient = () => useSyncExternalStore(noSubscribe, () => true, () => false);
+
 const words = (n: number) => `${n.toLocaleString()} ${n === 1 ? "word" : "words"}`;
 
 type RestoreOutcome = { ok: true; latest: { version: number } } | { ok: false; error: string };
@@ -80,6 +85,7 @@ export default function VersionHistoryPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const paneRef = useRef<HTMLElement>(null);
   const titleId = `ds-history-title-${chapter.id}`;
+  const isClient = useIsClient();
 
   const loadList = useCallback(async () => {
     setListError(null);
@@ -112,6 +118,7 @@ export default function VersionHistoryPanel({
   // Dialog behaviour: focus in on open, Escape closes (never mid-restore), the
   // page behind stays put, focus returns to the button that opened it.
   useEffect(() => {
+    if (!isClient) return;
     const opener = document.activeElement as HTMLElement | null;
     paneRef.current?.focus();
     const prevOverflow = document.body.style.overflow;
@@ -120,7 +127,7 @@ export default function VersionHistoryPanel({
       document.body.style.overflow = prevOverflow;
       opener?.focus?.();
     };
-  }, []);
+  }, [isClient]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
     window.addEventListener("keydown", onKey);
@@ -155,7 +162,7 @@ export default function VersionHistoryPanel({
     await loadList();
   };
 
-  if (typeof document === "undefined") return null;
+  if (!isClient) return null;
 
   const isCurrent = selected !== null && selected === current;
   const summary = selected !== null ? versions?.find((v) => v.version === selected) : undefined;
@@ -321,7 +328,7 @@ const HISTORY_CSS = `
   }
   .ds-history-ghost:hover:not(:disabled) { background: var(--ds-input-bg); color: var(--text-primary); }
   .ds-history-ghost:disabled { opacity: 0.45; cursor: default; }
-  .ds-history-ghost--bordered { border: 1px solid var(--ds-card-border); border-radius: 9999px; padding: 0 18px; height: 44px; }
+  .ds-history-ghost--bordered { border: 1px solid var(--ds-card-border); border-radius: 9999px; padding: 0 18px; height: 48px; }
   .ds-history-scroll { flex: 1; overflow-y: auto; padding: 28px clamp(18px, 4vw, 36px) 40px; }
   .ds-history-title {
     font-family: var(--font-lora), serif; font-size: 26px; font-weight: 500; line-height: 1.25;
@@ -369,6 +376,7 @@ const HISTORY_CSS = `
     background: var(--ds-paper, #F4F1E8); display: grid; gap: 10px;
   }
   .ds-history-footnote { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
+  .ds-history-foot > .ds-history-primary { justify-self: start; }
   .ds-history-primary {
     height: 48px; border-radius: 9999px; border: none; padding: 0 26px;
     background: linear-gradient(135deg, #C17A47 0%, #A86230 100%); color: #F9F7F2;

@@ -7,7 +7,7 @@ vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: 
 import { FOUNDING_MONTHLY, foundingOn, foundingStatus, resetFoundingCache, seatsFrom } from "@/lib/founding";
 import { foundingSeatsLine } from "@/components/pricing/FoundingBanner";
 
-const promo = (over: Partial<{ id: string; active: boolean; max_redemptions: number | null; times_redeemed: number }> = {}) => ({
+const promo = (over: Partial<{ id: string; active: boolean; max_redemptions: number | null; times_redeemed: number; metadata: Record<string, string> }> = {}) => ({
   id: "promo_123",
   active: true,
   max_redemptions: 100,
@@ -55,6 +55,21 @@ describe("Founding 100", () => {
     expect(await foundingStatus()).toBeNull();
     expect(seatsFrom(promo({ active: false }))).toBeNull();
     expect(seatsFrom(promo({ max_redemptions: null }))).toBeNull();
+  });
+
+  it("uses the manual seats_taken count when it is higher than Stripe's", () => {
+    expect(seatsFrom(promo({ times_redeemed: 2, metadata: { seats_taken: "11" } }))?.remaining).toBe(89);
+  });
+
+  it("never shows more seats than Stripe has left, even with a lower manual count", () => {
+    expect(seatsFrom(promo({ times_redeemed: 20, metadata: { seats_taken: "5" } }))?.remaining).toBe(80);
+  });
+
+  it("ignores a missing, blank, negative or non-numeric manual count", () => {
+    for (const v of ["", "  ", "-4", "abc", "3.5"]) {
+      expect(seatsFrom(promo({ times_redeemed: 7, metadata: { seats_taken: v } }))?.remaining).toBe(93);
+    }
+    expect(seatsFrom(promo({ times_redeemed: 7 }))?.remaining).toBe(93);
   });
 
   it("never reports fewer than zero seats", () => {

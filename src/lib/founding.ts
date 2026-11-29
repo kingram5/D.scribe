@@ -43,14 +43,31 @@ type PromoLike = {
   active: boolean;
   max_redemptions: number | null;
   times_redeemed: number;
+  metadata?: Record<string, string> | null;
 };
+
+/**
+ * Manual seat count (Kyle 2026-11-29): the promotion code's metadata key
+ * `seats_taken` holds the number of founding members Kyle reports, edited in
+ * the Stripe dashboard (no redeploy). The page uses whichever is higher, that
+ * number or Stripe's own redemption count, so it can count members who joined
+ * outside checkout but can never show more seats than Stripe really has left.
+ * A missing, non-numeric or negative value is ignored.
+ */
+export function manualSeatsTaken(promo: Pick<PromoLike, "metadata"> | null | undefined): number {
+  const raw = promo?.metadata?.seats_taken;
+  if (raw == null || String(raw).trim() === "") return 0;
+  const n = Number(String(raw).trim());
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
 
 /** Seats from a Stripe promotion code. No cap or inactive = not a founding offer. */
 export function seatsFrom(promo: PromoLike | undefined | null): FoundingStatus | null {
   if (!promo || !promo.active) return null;
   const total = promo.max_redemptions;
   if (!total || total <= 0) return null;
-  const remaining = Math.max(0, total - (promo.times_redeemed ?? 0));
+  const taken = Math.max(promo.times_redeemed ?? 0, manualSeatsTaken(promo));
+  const remaining = Math.max(0, total - taken);
   return { promoId: promo.id, total, remaining };
 }
 

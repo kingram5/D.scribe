@@ -10,6 +10,8 @@ interface MagicEditBubbleProps {
   selection: TipTapSelection | null;
   chapterId: string;
   onRewritten: (newText: string) => void;
+  /** Told when a rewrite request starts and ends (the editor holds restores meanwhile). */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 export default function MagicEditBubble({
@@ -17,6 +19,7 @@ export default function MagicEditBubble({
   selection,
   chapterId,
   onRewritten,
+  onBusyChange,
 }: MagicEditBubbleProps) {
   const [expanded, setExpanded] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -26,6 +29,10 @@ export default function MagicEditBubble({
   const inputRef = useRef<HTMLInputElement>(null);
   // Persist selection so it survives focus changes
   const lastSelectionRef = useRef<TipTapSelection | null>(null);
+
+  useEffect(() => {
+    onBusyChange?.(loading);
+  }, [loading, onBusyChange]);
 
   // Position the bubble near the selection
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);

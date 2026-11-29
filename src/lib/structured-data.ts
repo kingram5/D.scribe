@@ -30,9 +30,19 @@ export const APP_ID = `${SITE_URL}/#software`;
 
 export const BRAND = "D.scribe";
 
-/** One-sentence definition, shared by the Organization, the app and llms.txt. */
+/**
+ * The identity sentence, shared by the Organization, the app, /about and
+ * llms.txt. Kyle 2026-11-29: answer engines were mixing D.scribe up with other
+ * "Scribe" products (Perplexity called d-scribe.app a video-understanding API,
+ * and separately described scribehow.com's screen-recording guide tool), so the
+ * definition now names the domain and says plainly what the product makes.
+ */
 export const DEFINITION =
-  "D.scribe is voice-to-manuscript software that turns the talks, sermons, and coaching sessions you have already recorded into a finished book, for speakers, pastors, and coaches.";
+  "D.scribe (d-scribe.app) turns your spoken words into a finished book: upload sermons, talks, podcast episodes or voice recordings, and it drafts the manuscript in your voice.";
+
+/** Says what D.scribe is not; follows DEFINITION wherever it appears. schema.org disambiguatingDescription. */
+export const DISAMBIGUATION =
+  "It is a book-writing tool, not a video-analysis API and not Scribe (scribehow.com), the screen-recording guide tool.";
 
 /**
  * Brand-owned public profiles, each checked 2026-11-14:
@@ -68,6 +78,7 @@ export function organizationNode(): Json {
       height: 700,
     },
     description: DEFINITION,
+    disambiguatingDescription: DISAMBIGUATION,
     foundingDate: "2025",
     founder: { "@type": "Person", name: FOUNDER_NAME },
     foundingLocation: { "@type": "Place", name: BASED_IN },
@@ -140,8 +151,8 @@ export function softwareApplicationNode(): Json {
     "@id": APP_ID,
     name: BRAND,
     url: SITE_URL,
-    description:
-      "Upload sermons, talks, coaching calls, podcast episodes or a YouTube link, or get interviewed by T.H.E.O, the built-in AI interviewer. D.scribe transcribes the audio, builds a voice profile from how you talk, drafts a structured manuscript chapter by chapter, and exports it to PDF or DOCX.",
+    description: `${DEFINITION} Coaching calls and YouTube links work too, or you can get interviewed by T.H.E.O, the built-in AI interviewer. D.scribe transcribes the audio, builds a voice profile from how you talk, drafts a structured manuscript chapter by chapter, and exports it to PDF or DOCX.`,
+    disambiguatingDescription: DISAMBIGUATION,
     applicationCategory: "BusinessApplication",
     applicationSubCategory: "AI book writing (voice to manuscript)",
     operatingSystem: "Web",

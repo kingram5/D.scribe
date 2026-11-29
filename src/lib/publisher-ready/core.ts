@@ -12,7 +12,7 @@ import { generationProfileBlock } from "@/lib/audience-profiles";
 import { creativeFreedomToInstruction } from "@/lib/claude-lite";
 import { sanitizeGenerated } from "@/lib/sanitize-output";
 import type { VoiceProfile, Audience } from "@/types";
-import { OTHER_SPEAKERS_RULE, speakerWritingBlock } from "@/lib/speakers";
+import { OTHER_SPEAKERS_RULE, QUESTION_LINES_RULE, NO_INTERVIEW_MENTIONS_RULE, interviewRuleBlock, speakerWritingBlock } from "@/lib/speakers";
 import {
   BEAT_PLAN_SCHEMA, beatPlanSystem, draftBeatBlock, type Beat,
   EDITOR_SCHEMA, editorSystem, editorUser, type EditorReport,
@@ -55,6 +55,12 @@ export interface ChapterInput {
   otherSpeakers?: boolean;
   /** Names of those other people, for the writer's attribution rule. */
   otherSpeakerNames?: string[];
+  /**
+   * True when a source transcript is a T.H.E.O. brainstorm session: its
+   * questions are tagged [Question] and every chapter prompt gets the
+   * no-interview rule. False/absent leaves every prompt exactly as before.
+   */
+  interviewer?: boolean;
 }
 
 export function voiceSystem(input: ChapterInput): string {
@@ -70,7 +76,8 @@ export async function coreDraft(
   const spend: Spend[] = [];
   const beatsRes = await callClaudeNext(
     beatPlanSystem(),
-    `Chapter ${input.chapterNumber}: "${input.chapterTitle}"\nSummary: ${input.chapterSummary}\n\nKey points:\n${input.keyPoints.map((k) => `- ${k.title}: ${k.summary}`).join("\n")}\n\nSource material:\n---\n${input.excerpts}\n---`,
+    `Chapter ${input.chapterNumber}: "${input.chapterTitle}"\nSummary: ${input.chapterSummary}\n\nKey points:\n${input.keyPoints.map((k) => `- ${k.title}: ${k.summary}`).join("\n")}\n\nSource material:\n---\n${input.excerpts}\n---`
+      + (input.interviewer ? `\n\n${QUESTION_LINES_RULE} A beat's source_quote must come from the author's own lines, never from a question line.` : ""),
     { ...mix.beats, maxTokens: 8000, jsonSchema: BEAT_PLAN_SCHEMA as unknown as Record<string, unknown> }
   );
   spend.push({ step: "beats", model: mix.beats.model, usage: beatsRes.usage });
@@ -86,7 +93,8 @@ export async function coreDraft(
     targetWords: input.targetWords,
     audience: input.audience,
     freedomInstruction: creativeFreedomToInstruction(opts.creativeFreedom ?? 50),
-  }) + draftBeatBlock(beats) + speakerWritingBlock(input.otherSpeakerNames ?? []);
+  }) + draftBeatBlock(beats) + speakerWritingBlock(input.otherSpeakerNames ?? [])
+    + (input.interviewer ? interviewRuleBlock({ questionLines: true }) : "");
 
   const res = await callClaudeNext(voiceSystem(input), prompt, { ...mix.draft, maxTokens: 32000, onText: opts.onText });
   spend.push({ step: "draft", model: mix.draft.model, usage: res.usage });
@@ -110,7 +118,7 @@ export async function coreEdit(
     ...input.previousChapters.map((c, i) => `Ch ${i + 1}: "${c.title}": ${c.summary}`),
   ].join("\n");
   const res = await callClaudeNext(
-    editorSystem(input.audience, input.otherSpeakers),
+    editorSystem(input.audience, input.otherSpeakers, input.interviewer),
     editorUser({
       chapterNumber: input.chapterNumber, chapterTitle: input.chapterTitle, draft,
       beats, sourceExcerpts: input.excerpts, bookContext, lintSummary: lintSummary(flags),
@@ -137,16 +145,21 @@ export async function coreRevise(
 ): Promise<{ text: string; changeLog: ChangeLogEntry[]; servedBy: string; spend: Spend[] }> {
   // Voice + style + audience without the humanizer; reviseSystem appends its own copy.
   const voice = voiceSystem(input).split("\nCRITICAL — WRITE LIKE A HUMAN")[0];
+  const answered = questions.filter((q) => q.answer).map((q) => ({ id: q.id, question: q.question, answer: q.answer! }));
+  // Answers come from the T.H.E.O. interview, so the Q&A gets the no-interview
+  // rule whenever there are any (the "when asked" framing), not only for
+  // brainstorm projects. No answers and no brainstorm = prompt unchanged.
+  const interviewRules = input.interviewer || answered.length > 0 ? interviewRuleBlock({ questionLines: !!input.interviewer }) : "";
   const res = await callClaudeNext(
     reviseSystem(voice),
     reviseUser({
       draft,
       craftNotes: notes,
-      answered: questions.filter((q) => q.answer).map((q) => ({ id: q.id, question: q.question, answer: q.answer! })),
+      answered,
       unanswered: questions.filter((q) => !q.answer).map((q) => ({ id: q.id, question: q.question })),
       sourceExcerpts: input.excerpts,
       targetWords: input.targetWords,
-    }) + speakerWritingBlock(input.otherSpeakerNames ?? []),
+    }) + speakerWritingBlock(input.otherSpeakerNames ?? []) + interviewRules,
     { ...mix.revise, maxTokens: 64000, jsonSchema: REVISE_SCHEMA as unknown as Record<string, unknown>, onText: opts.onText }
   );
   const out = parseJsonReply<{ chapter: string; change_log: ChangeLogEntry[] }>(res.text);
@@ -215,7 +228,9 @@ export function applyEdits(text: string, edits: { find: string; replace: string 
 export async function coreFinal(
   text: string,
   otherChapters: Record<string, string>,
-  mix: ModelMix = DEFAULT_MIX
+  mix: ModelMix = DEFAULT_MIX,
+  /** interviewRules: T.H.E.O. was part of the material; the line editor gets the no-interview rule. */
+  opts: { interviewRules?: boolean } = {}
 ): Promise<{ text: string; applied: number; rejected: number; spend: Spend[] }> {
   const structure = lintStructure(text);
   const flags = [...structure.flags, ...bookRepeats(text, otherChapters)];
@@ -226,7 +241,8 @@ export async function coreFinal(
 
   const res = await callClaudeNext(
     finalCheckSystem(),
-    `FLAGGED BY THE CHECKER:\n${[lintSummary(flags), ...tellLines].filter(Boolean).join("\n")}\n\nCHAPTER:\n---\n${text}\n---`,
+    `FLAGGED BY THE CHECKER:\n${[lintSummary(flags), ...tellLines].filter(Boolean).join("\n")}\n\nCHAPTER:\n---\n${text}\n---`
+      + (opts.interviewRules ? `\n\n${NO_INTERVIEW_MENTIONS_RULE}` : ""),
     { ...mix.final, maxTokens: 16000, jsonSchema: FINAL_SCHEMA as unknown as Record<string, unknown> }
   );
   const { edits } = parseJsonReply<{ edits: { find: string; replace: string }[] }>(res.text);

@@ -5,7 +5,7 @@ import { FAQ_ITEMS } from "@/components/landing/faq";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
 import { SITE_URL } from "@/lib/site";
 import { DEFAULT_OG_IMAGE } from "@/lib/seo";
-import { DEFINITION, ORG_ID, graph, jsonLd, webPageNode } from "@/lib/structured-data";
+import { DEFINITION, DISAMBIGUATION, ORG_ID, graph, jsonLd, webPageNode } from "@/lib/structured-data";
 import { DIFFERENTIATORS, FOUNDING_LINE, HOW_IT_WORKS, KEY_FACTS, WHO_USES } from "@/lib/about-content";
 
 /**
@@ -166,9 +166,14 @@ export default function AboutPage() {
             Why I built this
           </h1>
 
-          {/* Hoffman block 1: the value statement, in the shape AI reads best. */}
-          <p style={{ fontFamily: SANS, fontSize: 18, lineHeight: 1.7, color: COLORS.ink, margin: "0 0 40px" }}>
-            D.scribe is voice-to-manuscript software that turns the talks, sermons, and coaching sessions you have already recorded into a finished book, for speakers, pastors, and coaches. {FOUNDING_LINE}
+          {/* Hoffman block 1: the value statement, in the shape AI reads best.
+              Opens with the shared identity sentence (Kyle 2026-11-29) so answer
+              engines stop confusing D.scribe with other "Scribe" products. */}
+          <p style={{ fontFamily: SANS, fontSize: 18, lineHeight: 1.7, color: COLORS.ink, margin: "0 0 12px" }}>
+            {DEFINITION} {FOUNDING_LINE}
+          </p>
+          <p style={{ fontFamily: SANS, fontSize: 13, lineHeight: 1.6, color: COLORS.muted, margin: "0 0 40px" }}>
+            {DISAMBIGUATION}
           </p>
 
           {/* Kyle's story: his words, verbatim from src/lib/founder.ts (swapped in

@@ -32,6 +32,7 @@ export function foundingCode(): string {
   return (process.env.STRIPE_FOUNDING_PROMO_CODE ?? "").trim();
 }
 
+export const FOUNDING_COUNTDOWN_DEFAULT_START = "2026-11-30";
 export const FOUNDING_COUNTDOWN_DAILY_DROP = 3;
 export const FOUNDING_COUNTDOWN_TIMEZONE = "America/Chicago";
 
@@ -91,12 +92,15 @@ type PromoLike = {
  * Manual nightly countdown start date (YYYY-MM-DD in Central time).
  * Stripe promotion code metadata `countdown_start` takes precedence (editable
  * in Stripe without a redeploy, or set to "off" to pause); otherwise reads
- * `FOUNDING_COUNTDOWN_START` from the server environment. Unset = off.
+ * `FOUNDING_COUNTDOWN_START` from the server environment, defaulting to
+ * `FOUNDING_COUNTDOWN_DEFAULT_START` ("2026-11-30").
  */
 export function foundingCountdownStart(promo?: Pick<PromoLike, "metadata"> | null): string {
   const fromMeta = promo?.metadata?.countdown_start;
   if (fromMeta != null && String(fromMeta).trim() !== "") return String(fromMeta).trim();
-  return (process.env.FOUNDING_COUNTDOWN_START ?? "").trim();
+  const fromEnv = (process.env.FOUNDING_COUNTDOWN_START ?? "").trim();
+  if (fromEnv !== "") return fromEnv;
+  return FOUNDING_COUNTDOWN_DEFAULT_START;
 }
 
 /**

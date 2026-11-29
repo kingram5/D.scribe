@@ -6,6 +6,7 @@ vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: 
 
 import {
   FOUNDING_COUNTDOWN_DAILY_DROP,
+  FOUNDING_COUNTDOWN_DEFAULT_START,
   FOUNDING_MONTHLY,
   centralDateString,
   countdownDroppedSeats,
@@ -38,7 +39,7 @@ describe("Founding 100", () => {
     list.mockReset();
     process.env.FOUNDING_OFFER = "true";
     process.env.STRIPE_FOUNDING_PROMO_CODE = "FOUNDING100";
-    delete process.env.FOUNDING_COUNTDOWN_START;
+    process.env.FOUNDING_COUNTDOWN_START = "off";
     delete process.env.FOUNDING_COUNTDOWN_PER_NIGHT;
   });
   afterEach(() => {
@@ -105,8 +106,18 @@ describe("Founding 100", () => {
   describe("nightly CST countdown timer", () => {
     const cst = (iso: string) => Date.parse(iso);
 
-    it("defaults to 3 seats dropped per night", () => {
+    it("defaults to start date 2026-11-30 and 3 seats dropped per night", () => {
+      delete process.env.FOUNDING_COUNTDOWN_START;
+      expect(FOUNDING_COUNTDOWN_DEFAULT_START).toBe("2026-11-30");
       expect(FOUNDING_COUNTDOWN_DAILY_DROP).toBe(3);
+
+      const p = promo({ times_redeemed: 0 });
+      // On 2026-11-30 (start date) up to 23:59:59 CST: 0 dropped
+      expect(seatsFrom(p, cst("2026-12-01T05:59:59.999Z"))?.remaining).toBe(100);
+      // First midnight CST after 2026-11-30 (2026-12-01 00:00:00 CST): -3
+      expect(seatsFrom(p, cst("2026-12-01T06:00:00.000Z"))?.remaining).toBe(97);
+      // Second midnight CST (2026-12-02 00:00:00 CST): -6
+      expect(seatsFrom(p, cst("2026-12-02T06:00:00.000Z"))?.remaining).toBe(94);
     });
 
     it("resolves calendar dates in US Central time around midnight CST and CDT", () => {

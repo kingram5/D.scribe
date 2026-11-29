@@ -189,6 +189,7 @@ describe("checkout", () => {
   const founding = (times_redeemed: number) => {
     vi.stubEnv("FOUNDING_OFFER", "true");
     vi.stubEnv("STRIPE_FOUNDING_PROMO_CODE", "FOUNDING100");
+    vi.stubEnv("FOUNDING_COUNTDOWN_START", "off");
     h.stripe.promotionCodes = {
       list: vi.fn(async () => ({ data: [{ id: "promo_founding", active: true, max_redemptions: 100, times_redeemed }] })),
     };

@@ -46,13 +46,22 @@ const promo = (over: Partial<Promo> = {}): Promo => ({
   ...over,
 });
 
-function env(opts: { plan99?: boolean; offer?: string; code?: string; promo?: Promo | null | "error" } = {}) {
+function env(
+  opts: {
+    plan99?: boolean;
+    offer?: string;
+    code?: string;
+    promo?: Promo | null | "error";
+    countdownStart?: string;
+  } = {},
+) {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_PLAN_99", opts.plan99 === false ? "" : "true");
   vi.stubEnv("NEXT_PUBLIC_PLANS_V2", "");
   vi.stubEnv("STRIPE_PRICE_PLAN_99", "price_test_plan_99");
   vi.stubEnv("FOUNDING_OFFER", opts.offer ?? "true");
   vi.stubEnv("STRIPE_FOUNDING_PROMO_CODE", opts.code ?? "FOUNDING100");
+  vi.stubEnv("FOUNDING_COUNTDOWN_START", opts.countdownStart ?? "off");
   h.list.mockReset();
   h.cacheCalls = 0;
   if (opts.promo === "error") h.list.mockRejectedValue(new Error("stripe down"));
@@ -118,16 +127,15 @@ describe("foundingOfferForPage", () => {
     expect(await foundingOfferForPage()).toEqual({ ...ON, remaining: 1 });
   });
 
-  it("adjusts seats left down by 3 at midnight CST and hides the offer at 0", async () => {
-    env({ promo: promo({ max_redemptions: 100, times_redeemed: 27 }) });
-    vi.stubEnv("FOUNDING_COUNTDOWN_START", "2026-11-29");
+  it("adjusts seats left down by 3 at midnight CST from the 2026-11-30 default start and hides the offer at 0", async () => {
+    env({ promo: promo({ max_redemptions: 100, times_redeemed: 27 }), countdownStart: "" });
     const { foundingOfferForPage } = await import("@/lib/founding");
 
-    expect(await foundingOfferForPage(Date.parse("2026-11-30T05:59:59Z"))).toEqual({ ...ON, remaining: 73 });
-    expect(await foundingOfferForPage(Date.parse("2026-11-30T06:00:00Z"))).toEqual({ ...ON, remaining: 70 });
-    expect(await foundingOfferForPage(Date.parse("2026-12-01T06:00:00Z"))).toEqual({ ...ON, remaining: 67 });
+    expect(await foundingOfferForPage(Date.parse("2026-12-01T05:59:59Z"))).toEqual({ ...ON, remaining: 73 });
+    expect(await foundingOfferForPage(Date.parse("2026-12-01T06:00:00Z"))).toEqual({ ...ON, remaining: 70 });
+    expect(await foundingOfferForPage(Date.parse("2026-12-02T06:00:00Z"))).toEqual({ ...ON, remaining: 67 });
     // 25 nights * 3 = 75 dropped + 27 redeemed = 102 -> 0 remaining -> offer hidden
-    expect(await foundingOfferForPage(Date.parse("2026-12-24T06:00:00Z"))).toBeNull();
+    expect(await foundingOfferForPage(Date.parse("2026-12-25T06:00:00Z"))).toBeNull();
   });
 });
 

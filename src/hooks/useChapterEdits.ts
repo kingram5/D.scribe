@@ -14,6 +14,7 @@ export function useChapterEdits(onSaved: (chapterId: string, data: ChapterConten
   const contentRef = useRef("");
   const draftsRef = useRef(new Map<string, string>());
   const savingRef = useRef(false);
+  const heldRef = useRef(false);
 
   const loadChapter = useCallback((chapterId: string, persisted: string) => {
     activeRef.current = chapterId;
@@ -43,7 +44,7 @@ export function useChapterEdits(onSaved: (chapterId: string, data: ChapterConten
   const saveContent = useCallback(async (): Promise<boolean> => {
     const chapterId = activeRef.current;
     const submitted = contentRef.current;
-    if (!chapterId || !submitted.trim() || savingRef.current) return false;
+    if (!chapterId || !submitted.trim() || savingRef.current || heldRef.current) return false;
     savingRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -72,5 +73,23 @@ export function useChapterEdits(onSaved: (chapterId: string, data: ChapterConten
     }
   }, [onSaved]);
 
-  return { content, saved, saving, saveError, dirty, loadChapter, handleContentChange, refreshChapter, saveContent };
+  // Version history restore. A save that lands during the restore would put the
+  // pre-restore text back on top of it, so saves are held for its duration; a
+  // save already in flight means the restore has to wait instead.
+  const holdSaves = useCallback((): boolean => {
+    if (savingRef.current) return false;
+    heldRef.current = true;
+    return true;
+  }, []);
+  const releaseSaves = useCallback(() => { heldRef.current = false; }, []);
+
+  // loadChapter and refreshChapter keep an unsaved draft over the server text by
+  // design. After a restore the server text must win: drop the draft first.
+  const replaceFromServer = useCallback((chapterId: string, persisted: string) => {
+    draftsRef.current.delete(chapterId);
+    setDirty(draftsRef.current.size > 0);
+    if (activeRef.current === chapterId) loadChapter(chapterId, persisted);
+  }, [loadChapter]);
+
+  return { content, saved, saving, saveError, dirty, loadChapter, handleContentChange, refreshChapter, saveContent, holdSaves, releaseSaves, replaceFromServer };
 }

@@ -12,6 +12,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import Link from "next/link";
 
+// These tests import whole pages (the landing is ~1,800 lines) after a module
+// reset; under full-suite load a cold import can pass the 5 s default.
+vi.setConfig({ testTimeout: 30_000 });
+
 const h = vi.hoisted(() => ({
   list: vi.fn(),
   cacheCalls: 0,

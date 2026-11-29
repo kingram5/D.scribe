@@ -13,7 +13,7 @@ import { PLANS, INK_LIMITS, INK_PER_PUBLISHER_READY_BOOK, PLAN_99, plan99 } from
 import { FAQ_ITEMS } from "@/components/landing/faq";
 import { VS_PAGES, D_SCRIBE_PRICING, SOURCED_NOTE } from "@/lib/vs-pages";
 import { DIFFERENTIATORS, FOUNDING_LINE, HOW_IT_WORKS, KEY_FACTS, WHO_USES } from "@/lib/about-content";
-import { DEFINITION, SUPPORT_EMAIL } from "@/lib/structured-data";
+import { DEFINITION, DISAMBIGUATION, SUPPORT_EMAIL } from "@/lib/structured-data";
 
 const url = (path: string) => (path === "/" ? `${SITE_URL}/` : `${SITE_URL}${path}`);
 
@@ -59,7 +59,7 @@ const KEY_PAGES: readonly [string, string, string][] = [
 
 export function llmsTxt(): string {
   const out: string[] = [];
-  out.push("# D.scribe", "", `> ${DEFINITION}`, "", WHAT_IT_DOES, "", FOUNDING_LINE, "");
+  out.push("# D.scribe", "", `> ${DEFINITION} ${DISAMBIGUATION}`, "", WHAT_IT_DOES, "", FOUNDING_LINE, "");
   out.push("## Who it is for", "", ...WHO_USES.map((w) => `- ${w}`), "");
   out.push("## Pricing (USD)", "", ...pricingLines(), "", `Full details: ${url("/pricing")}`, "");
   out.push("## Key pages", "");
@@ -76,7 +76,7 @@ export function llmsTxt(): string {
 
 export function llmsFullTxt(): string {
   const out: string[] = [];
-  out.push("# D.scribe: full reference", "", `> ${DEFINITION}`, "");
+  out.push("# D.scribe: full reference", "", `> ${DEFINITION} ${DISAMBIGUATION}`, "");
   out.push(`Canonical site: ${url("/")}. Short index: ${url("/llms.txt")}.`, "");
   out.push("## What D.scribe does", "", WHAT_IT_DOES, "", FOUNDING_LINE, "");
   out.push("## What makes D.scribe different", "");

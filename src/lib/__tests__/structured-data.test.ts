@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  ORG_ID, WEBSITE_ID, APP_ID, SAME_AS,
+  ORG_ID, WEBSITE_ID, APP_ID, SAME_AS, DEFINITION, DISAMBIGUATION,
   siteGraph, softwareApplicationNode, breadcrumbNode, articleNode, webPageNode, graph, jsonLd,
 } from "../structured-data";
 import { llmsTxt, llmsFullTxt } from "../llms";
@@ -146,6 +146,38 @@ describe("ghostwriter cost figure (one sourced range, Kyle 2026-11-14)", () => {
     expect(d.body).toContain(`${GHOSTWRITER_COST.range} for a nonfiction book`);
     expect(d.body).toContain(`starts at $${PLANS.starter.price} per month`);
     expect(d.source?.url).toBe(GHOSTWRITER_COST.url);
+  });
+});
+
+describe("identity line (Kyle 2026-11-29: answer engines confused D.scribe with other Scribe products)", () => {
+  const [org] = nodes(siteGraph());
+  const app = softwareApplicationNode();
+  const read = (p: string) => fs.readFileSync(path.join(__dirname, "../..", p), "utf8");
+
+  it("the identity sentence names the domain as plain text and says it makes a book", () => {
+    expect(DEFINITION.startsWith("D.scribe (d-scribe.app) turns your spoken words into a finished book")).toBe(true);
+    expect(DISAMBIGUATION).toContain("not a video-analysis API");
+    expect(DISAMBIGUATION).toContain("not Scribe (scribehow.com)");
+    for (const s of [DEFINITION, DISAMBIGUATION]) expect(s).not.toMatch(/https?:\/\//);
+  });
+
+  it("Organization and SoftwareApplication carry the identity and a disambiguatingDescription", () => {
+    expect(org.description).toBe(DEFINITION);
+    expect(org.disambiguatingDescription).toBe(DISAMBIGUATION);
+    expect(String(app.description).startsWith(`${DEFINITION} `)).toBe(true);
+    expect(app.disambiguatingDescription).toBe(DISAMBIGUATION);
+  });
+
+  it("both llms files open with the identity and disambiguation as the summary blockquote", () => {
+    expect(llmsTxt().startsWith(`# D.scribe\n\n> ${DEFINITION} ${DISAMBIGUATION}\n`)).toBe(true);
+    expect(llmsFullTxt().startsWith(`# D.scribe: full reference\n\n> ${DEFINITION} ${DISAMBIGUATION}\n`)).toBe(true);
+  });
+
+  it("/about leads with the identity sentence and shows the disambiguation", () => {
+    const src = read("app/about/page.tsx");
+    expect(src).toMatch(/\{DEFINITION\} \{FOUNDING_LINE\}/);
+    expect(src).toMatch(/\{DISAMBIGUATION\}/);
+    expect(src).not.toContain("D.scribe is voice-to-manuscript software that turns the talks");
   });
 });
 

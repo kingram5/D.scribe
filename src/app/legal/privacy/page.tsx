@@ -112,14 +112,14 @@ export default function PrivacyPolicyPage() {
           <><Strong>Stripe</Strong> — payments, subscriptions, and invoices</>,
           <><Strong>Sentry</Strong> — error monitoring</>,
           <><Strong>Google</Strong> — sign-in with Google, and Google Drive export if you choose to connect it</>,
-          <><Strong>TikTok and LinkedIn</Strong> — advertising measurement pixels, loaded only if you accept marketing cookies</>,
+          <><Strong>TikTok, LinkedIn and Meta (Facebook/Instagram)</Strong> — advertising measurement pixels, loaded only if you accept marketing cookies</>,
         ]}
       />
 
       <H2>6. Cookies and similar technologies</H2>
       <P>
         We use strictly necessary cookies to keep you signed in and to remember your cookie choice. Marketing pixels
-        from TikTok and LinkedIn load only after you click Accept in the cookie banner; you can change that choice
+        from TikTok, LinkedIn and Meta load only after you click Accept in the cookie banner; you can change that choice
         at any time by clearing your browser&apos;s site data for d-scribe.app, which shows the banner again.
         Vercel Web Analytics counts page views without cookies from the first page you open, before you answer the
         banner; it stops once you decline analytics, and our one-time anonymous visit count is not sent if you

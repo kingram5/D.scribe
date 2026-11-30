@@ -101,7 +101,7 @@ export function ConsentBanner() {
           />
           <ConsentRow
             title="Marketing"
-            desc="Used to measure ad performance and attribution. May include TikTok and LinkedIn pixels."
+            desc="Used to measure ad performance and attribution. May include TikTok, LinkedIn and Meta pixels."
             checked={marketing}
             onChange={setMarketing}
           />

@@ -163,7 +163,9 @@ export async function POST(req: NextRequest) {
     line_items: [{ price: plan.price, quantity: 1 }],
     // `plan` lets the dashboard emit HeyCatch subscription_started client-side
     // (src/components/analytics/CheckoutOutcome.tsx); nothing reads `upgraded`.
-    success_url: `${siteUrl}/dashboard?upgraded=true&plan=${tier}`,
+    // `session_id` lets it ask /api/stripe/checkout-value for the amount actually
+    // paid (promo codes change it) before firing ad-platform Purchase events.
+    success_url: `${siteUrl}/dashboard?upgraded=true&plan=${tier}&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${siteUrl}/dashboard`,
     metadata: { user_id: user.id, tier },
   };

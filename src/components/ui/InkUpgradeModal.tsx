@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { startTopupCheckout } from "@/lib/start-topup-checkout";
 import type { TopupSku } from "@/lib/topups";
 import { PLANS, PLAN_99, PLAN_99_TIER, plan99 } from "@/lib/tiers";
+import { trackAdCheckoutStart } from "@/lib/ad-events";
 
 interface InkUpgradeModalProps {
   onClose: () => void;
@@ -79,6 +80,7 @@ export default function InkUpgradeModal({ onClose, reason = "ink" }: InkUpgradeM
         setLoadingTier(null);
         return;
       }
+      void trackAdCheckoutStart(PLAN_99_TIER);
       const res = await fetch("/api/stripe/checkout", { method: "POST", headers, body });
       const data = await res.json().catch(() => ({}));
       if (data.url) {
@@ -98,6 +100,7 @@ export default function InkUpgradeModal({ onClose, reason = "ink" }: InkUpgradeM
     setLoadingTier(tierName);
     setTopupError(null);
     try {
+      void trackAdCheckoutStart(tierName.toLowerCase());
       const res = await fetch("/api/stripe/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

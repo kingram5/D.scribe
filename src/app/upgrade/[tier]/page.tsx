@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { PLAN_99_TIER, plan99 } from "@/lib/tiers";
+import { trackAdCheckoutStart } from "@/lib/ad-events";
 
 // Checkout hand-off for the pricing page.
 //
@@ -39,6 +40,7 @@ export default function UpgradePage() {
 
     (async () => {
       try {
+        void trackAdCheckoutStart(tier);
         const res = await fetch("/api/stripe/checkout", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

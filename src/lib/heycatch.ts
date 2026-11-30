@@ -62,12 +62,13 @@ export function isFirstConfirmedSession(user: User): boolean {
 
 /** Emit signup_completed once, at the first confirmed session of a new account.
  *  Callers only reach this behind the middleware gate, so the session is a
- *  confirmed-email one by construction. */
-export function trackSignupCompletedOnce(user: User): void {
-  if (typeof window === "undefined") return;
-  if (!isFirstConfirmedSession(user)) return;
+ *  confirmed-email one by construction. Returns true when this call is the one
+ *  that fired (so the ad-platform sign-up rides the same once-per-account gate). */
+export function trackSignupCompletedOnce(user: User): boolean {
+  if (typeof window === "undefined") return false;
+  if (!isFirstConfirmedSession(user)) return false;
   try {
-    if (window.localStorage.getItem(SIGNUP_SENT_KEY) === user.id) return;
+    if (window.localStorage.getItem(SIGNUP_SENT_KEY) === user.id) return false;
     window.localStorage.setItem(SIGNUP_SENT_KEY, user.id);
   } catch {
     /* private mode / storage disabled: fall through and send once per load */
@@ -77,6 +78,7 @@ export function trackSignupCompletedOnce(user: User): void {
   } catch {
     /* never block the app on analytics */
   }
+  return true;
 }
 
 export function isSubscriptionPlan(value: unknown): value is SubscriptionPlan {

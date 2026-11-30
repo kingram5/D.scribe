@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { readConsent, CONSENT_EVENT } from "@/lib/consent";
 
 /**
- * Marketing pixels for paid attribution (TikTok Pixel + LinkedIn Insight Tag).
+ * Marketing pixels for paid attribution (TikTok Pixel + LinkedIn Insight Tag + Meta Pixel).
+ * Conversion events (sign-up, checkout, purchase) go through src/lib/ad-events.ts.
  *
  * Loads ONLY after the visitor grants marketing consent via the ConsentBanner,
  * and only when the pixel IDs are configured. Reacts to consent changes live
@@ -19,6 +20,7 @@ import { readConsent, CONSENT_EVENT } from "@/lib/consent";
 export function MarketingPixels() {
   const tiktokPixelId = process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID;
   const linkedinPartnerId = process.env.NEXT_PUBLIC_LINKEDIN_PARTNER_ID;
+  const metaPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID;
   const [marketingOk, setMarketingOk] = useState(false);
 
   useEffect(() => {
@@ -31,7 +33,7 @@ export function MarketingPixels() {
   // Dormant until marketing consent is granted (SSR + first client render both
   // produce null → no hydration mismatch).
   if (!marketingOk) return null;
-  if (!tiktokPixelId && !linkedinPartnerId) return null;
+  if (!tiktokPixelId && !linkedinPartnerId && !metaPixelId) return null;
 
   return (
     <>
@@ -71,6 +73,18 @@ s.parentNode.insertBefore(b, s);})(window.lintrk);`}
             />
           </noscript>
         </>
+      )}
+
+      {metaPixelId && (
+        <Script id="meta-pixel" strategy="afterInteractive">
+          {`!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+document,'script','https://connect.facebook.net/en_US/fbevents.js');
+fbq('init', '${metaPixelId}');
+fbq('track', 'PageView');`}
+        </Script>
       )}
     </>
   );

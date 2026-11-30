@@ -5,12 +5,15 @@ Status: NOT submitted. Nothing here claims approval or placement.
 ## Listing
 
 - **Name:** D.scribe
-- **Description:** Turn talks, sermons, workshops and existing drafts into a structured book plan, then develop the manuscript in D.scribe. Shows where each chapter comes from in your own material, flags what is still missing, and imports outlines you already wrote without rewording them.
+- **Description (rewritten 2026-11-30, play P006: lead with the words people type, per Greg Isenberg's plugin advice):** Turn your sermons, talks, podcast episodes and life stories into a book in your own voice. D.scribe builds a chapter-by-chapter book plan from what you've already said, shows where each chapter comes from in your own material, flags what's still missing, and saves it as a book project you can keep writing. Already have an outline? It imports it word for word.
   (No pricing or comparisons, per the guidelines.)
-- **Example prompts:**
-  - Turn this keynote transcript into a book outline.
-  - Organize my sermon series into a book.
-  - Save the book outline I developed here to D.scribe.
+- **Example prompts (buyer phrasing; keep the memoir-memory prompt out until checked against OpenAI's plugin rules):**
+  - Turn my sermon series into a book.
+  - Help me turn my podcast episodes into a book outline.
+  - I've given this keynote 50 times. Make it a book.
+  - Help me write a memoir from the stories I've told you.
+  - Save the book outline I wrote here to D.scribe.
+- **Older draft (kept for reference):** Turn talks, sermons, workshops and existing drafts into a structured book plan, then develop the manuscript in D.scribe.
 - **Support:** kyle@d-scribe.app · **Privacy:** https://www.d-scribe.app/legal/privacy · **Terms:** https://www.d-scribe.app/legal/terms
 
 ## Capabilities (accurate to the code)

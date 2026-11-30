@@ -100,6 +100,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
     {
       title: "Preview a book plan",
       description:
+        "Use when someone wants to turn their sermons or a sermon series, keynotes or talks, podcast episodes, coaching calls, or the stories of their life into a book, a book outline or a memoir. " +
         "Build a book plan from (a) an idea with no material yet, (b) a talk, sermon or workshop transcript or notes the user shared, or (c) an outline or draft the user already wrote. " +
         "Returns a preview that saves nothing to D.scribe. For idea/source, draft proposed_plan yourself and D.scribe validates it and checks every source quote; " +
         "with use_dscribe_model=true and a connected account, D.scribe's own model builds it and uses the user's Ink. Imports are kept word for word.",

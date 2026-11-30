@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { VS_PAGES, SOURCED_NOTE } from "@/lib/vs-pages";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
+import FoundingBar from "@/components/founding/FoundingBar";
+import { foundingOfferForPage } from "@/lib/founding";
 import { SITE_URL } from "@/lib/site";
+import { DEFAULT_OG_IMAGE } from "@/lib/seo";
 
 /**
  * /vs — index of the comparison pages (HeyCatch action plan).
@@ -21,6 +24,7 @@ export const metadata: Metadata = {
     url: `${SITE_URL}/vs`,
     siteName: "D.scribe",
     type: "website",
+    images: [DEFAULT_OG_IMAGE],
   },
 };
 
@@ -38,8 +42,12 @@ const COLORS = {
 const SANS = "var(--font-inter), var(--font-manrope), sans-serif";
 const SERIF = "var(--font-playfair), var(--font-lora), serif";
 
-export default function VsIndex() {
+export default async function VsIndex() {
+  // Founding 100 top bar (src/lib/founding.ts): null while the offer is off.
+  const founding = await foundingOfferForPage();
   return (
+    <>
+    <FoundingBar offer={founding} />
     <main style={{ background: COLORS.bg, color: COLORS.body, minHeight: "100vh", fontFamily: SANS, padding: "0 24px" }}>
       <div style={{ maxWidth: 760, margin: "0 auto", padding: "72px 0 96px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
@@ -118,5 +126,6 @@ export default function VsIndex() {
         </p>
       </div>
     </main>
+    </>
   );
 }

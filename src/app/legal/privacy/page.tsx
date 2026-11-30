@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/legal/privacy` },
 };
 
-const LAST_UPDATED = "October 3, 2026";
+const LAST_UPDATED = "November 25, 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -40,6 +40,7 @@ export default function PrivacyPolicyPage() {
           "Choices about your project, such as the target reader you pick and whether you list a project publicly.",
           "Support messages and feedback you send us.",
           "Consent choices for cookies and marketing.",
+          "How you found D.scribe: the answer you pick to \"How did you hear about D.scribe?\" when you first sign in, plus how your first visit arrived (the page you landed on, the site that linked to you, and any campaign tags in that link). We store it with your account and use it only to understand how people find D.scribe; if you decline analytics in the cookie banner, we don't record your first visit and clear anything already saved on your device.",
         ]}
       />
       <H3>Information created while you use the service</H3>
@@ -48,6 +49,7 @@ export default function PrivacyPolicyPage() {
           "Usage and metering: which features you run, how much Ink and voice time each one uses, and your balance.",
           "Editing signals: how you change generated text, so the editor can learn your style within your own account (Editorial Memory and Voice-Match).",
           "Technical data: IP address, browser and device type, pages visited, timestamps, and error reports.",
+          "Anonymous visit counts: the first time a browser visits, it tells us what kind of site sent it (for example Instagram, Google, or an AI assistant). This happens as that first page loads, before you have answered the cookie banner. We keep only a daily count per kind of site, with no IP address, account, or anything else that identifies you. If you have already declined analytics, nothing is sent.",
         ]}
       />
       <H3>Information from other services</H3>
@@ -103,7 +105,7 @@ export default function PrivacyPolicyPage() {
       <H2>5. Service providers (subprocessors)</H2>
       <UL
         items={[
-          <><Strong>Vercel</Strong> — hosting and delivery of the application</>,
+          <><Strong>Vercel</Strong> — hosting and delivery of the application, and Vercel Web Analytics (cookieless page-view counts), which starts with the first page you open and stops once you decline analytics</>,
           <><Strong>Supabase</Strong> — database and sign-in (servers in the United States)</>,
           <><Strong>Cloudflare R2</Strong> — private storage for your audio files, served through short-lived signed links</>,
           <><Strong>Anthropic, Deepgram, ElevenLabs, Tavily, Brave Search, Supadata</Strong> — AI and research processing described in section 4</>,
@@ -119,6 +121,9 @@ export default function PrivacyPolicyPage() {
         We use strictly necessary cookies to keep you signed in and to remember your cookie choice. Marketing pixels
         from TikTok and LinkedIn load only after you click Accept in the cookie banner; you can change that choice
         at any time by clearing your browser&apos;s site data for d-scribe.app, which shows the banner again.
+        Vercel Web Analytics counts page views without cookies from the first page you open, before you answer the
+        banner; it stops once you decline analytics, and our one-time anonymous visit count is not sent if you
+        already have.
       </P>
 
       <H2>7. When we share information</H2>

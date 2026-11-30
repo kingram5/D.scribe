@@ -42,7 +42,9 @@ function usePlan(): [Plan, (t: string) => void] {
   }];
 }
 
-export default function PlanButton({ tier, highlight }: { tier: Tier; highlight: boolean }) {
+// startLabel: wording for signed-out and free visitors only ("Get Started" when
+// unset). Subscribers keep "Your current plan" / "Upgrade to" / "Switch to".
+export default function PlanButton({ tier, highlight, startLabel }: { tier: Tier; highlight: boolean; startLabel?: string }) {
   const [plan, announce] = usePlan();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +105,7 @@ export default function PlanButton({ tier, highlight }: { tier: Tier; highlight:
           opacity: busy ? 0.7 : 1,
         }}
       >
-        {busy ? "Working…" : planLabel(tier, plan.tier, plan.loaded)}
+        {busy ? "Working…" : planLabel(tier, plan.tier, plan.loaded, startLabel)}
       </button>
       {error && (
         <p style={{ margin: "8px 0 0", fontSize: 12, color: "#E58A7B", fontFamily: "var(--font-manrope), sans-serif", textAlign: "center" }}>

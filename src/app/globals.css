@@ -1111,15 +1111,20 @@ input[type=range] {
   .landing-v2 nav > div:first-child > span:first-child { font-size: 28px !important; }
   .landing-v2 nav > div:first-child > span:last-child { font-size: 18px !important; }
 
+  /* Kyle 2026-11-25: the hero (video + text) fills exactly one phone screen,
+     text centered, stats band below the fold. svh = the screen with the browser
+     bars showing, so nothing is cut off; vh is the fallback for old browsers. */
   .landing-v2 .lv2-hero {
     height: auto !important;
-    min-height: 0 !important;
+    min-height: 100vh !important;
+    min-height: 100svh !important;
+    box-sizing: border-box !important;
     display: flex !important;
     flex-direction: column !important;
-    justify-content: flex-start !important;
+    justify-content: center !important;
     align-items: center !important;
     text-align: center !important;
-    padding: 80px 16px 28px !important;
+    padding: 84px 16px 32px !important;
     gap: 16px !important;
     position: relative !important;
   }
@@ -1762,3 +1767,48 @@ input[type=range] {
 .ds-analysis-moments__error { color: #B4532A; line-height: 1.6; }
 @media (prefers-reduced-motion: reduce) { .ds-analysis-moments__dot { animation: none; } }
 @media (max-width: 768px) { .ds-analysis-moments { padding-bottom: calc(48px + env(safe-area-inset-bottom)); } .ds-analysis-moments__actions button { flex: 1 1 auto; } }
+
+/* ========== Founding 100 bar (src/components/founding/FoundingBar.tsx) ==========
+   Rendered only while the offer is on, so none of these rules match anything
+   when it is off. Height comes inline from FOUNDING_BAR_HEIGHT (40px). */
+.ds-founding-bar {
+  position: relative;
+  /* above the landing nav (100); below the cookie banner (9999) and phone menu (10000) */
+  z-index: 101;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0 16px;
+  background: #1A140E;
+  border-bottom: 1px solid rgba(193, 122, 71, 0.55);
+  text-decoration: none;
+  font-family: var(--font-manrope), sans-serif;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ds-founding-bar--fixed { position: fixed; top: 0; left: 0; right: 0; }
+.ds-founding-bar__line { display: inline-flex; align-items: center; gap: 10px; }
+.ds-founding-bar__narrow { display: none; }
+.ds-founding-bar__tag { font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #C17A47; }
+.ds-founding-bar__offer { font-size: 14px; font-weight: 600; color: #F9F7F2; }
+.ds-founding-bar__seats { font-size: 13px; color: #A89F94; }
+.ds-founding-bar__cta { font-size: 13px; font-weight: 700; color: #E8A06A; }
+.ds-founding-bar:hover .ds-founding-bar__cta { text-decoration: underline; text-underline-offset: 3px; }
+.ds-founding-bar:focus-visible { outline: 2px solid #E8A06A; outline-offset: -3px; }
+@media (max-width: 599px) {
+  .ds-founding-bar__wide { display: none; }
+  .ds-founding-bar__narrow { display: inline-flex; }
+  .ds-founding-bar__tag { font-size: 10px; }
+  .ds-founding-bar__offer { font-size: 13px; }
+  .ds-founding-bar__seats { font-size: 12px; }
+}
+@media (max-width: 359px) {
+  .ds-founding-bar { padding: 0 10px; }
+  .ds-founding-bar__line { gap: 6px; }
+}
+/* Home: the phone hero pads 84px for the 64px nav; the bar adds 40px above it. */
+@media (max-width: 768px) {
+  .landing-v2.lv2-founding-on .lv2-hero { padding-top: 124px !important; }
+}

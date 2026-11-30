@@ -44,7 +44,7 @@ export interface Transcript {
   speaker_count: number;
   created_at: string;
   /** Who each diarized speaker is (migration 031). Null = unlabeled. */
-  speaker_map?: Record<string, { role: "author" | "other"; name?: string; relationship?: string }> | null;
+  speaker_map?: Record<string, { role: "author" | "other" | "interviewer"; name?: string; relationship?: string }> | null;
   speakers_confirmed_at?: string | null;
 }
 

@@ -10,7 +10,10 @@ import {
 import { REF_COOKIE } from "@/lib/partner-rules";
 import { requireAuth } from "@/lib/auth";
 import { createServerClient } from "@/lib/supabase";
-import { stripe, STRIPE_PRICES, TOPUP_PRICES } from "@/lib/stripe";
+import { planPriceFor, stripe, TOPUP_PRICES } from "@/lib/stripe";
+import { foundingStatus } from "@/lib/founding";
+import { FOUNDING_CHECKOUT_MESSAGE } from "@/lib/founding-offer";
+import { PLAN_99_TIER, plan99 } from "@/lib/tiers";
 import {
   canBuyInkPack,
   canBuyVoicePack,
@@ -92,6 +95,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid tier" }, { status: 400 });
   }
 
+  // Plan 99 on: only the $99 plan is sold, and never at a fallback price.
+  const plan = planPriceFor(tier);
+  if (!plan.ok) {
+    if (plan.status === 503) {
+      logger.error("Plan 99 is on but STRIPE_PRICE_PLAN_99 is missing or reuses another price id; checkout refused", {
+        route: "/api/stripe/checkout",
+        meta: { user_id: user.id },
+      });
+    }
+    return NextResponse.json({ error: plan.error }, { status: plan.status });
+  }
+
   const customerId = await ensureStripeCustomer(user.id, user.email, existingCustomerId);
 
   // Creator program. The pricing buttons go sign-in -> checkout without ever
@@ -120,10 +135,32 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Founding 100 (src/lib/founding.ts): while seats remain, a first-time
+  // subscriber to the $99 plan gets $49/month for life, applied automatically.
+  // It beats a creator's first-month 50%; the referral above is still claimed,
+  // so the creator keeps their commission on what the buyer pays. Off unless
+  // FOUNDING_OFFER=true and the capped code is live in Stripe.
+  let foundingApplied = false;
+  try {
+    if (tier === PLAN_99_TIER && plan99()) {
+      const founding = await foundingStatus();
+      if (founding && founding.remaining > 0 && !(await hadSubscriptionBefore(customerId))) {
+        promotionCode = founding.promoId;
+        foundingApplied = true;
+      }
+    }
+  } catch (err) {
+    logger.warn("Founding offer check failed; checkout continues without it", {
+      route: "/api/stripe/checkout",
+      meta: { user_id: user.id },
+      error: err,
+    });
+  }
+
   const base: Stripe.Checkout.SessionCreateParams = {
     mode: "subscription",
     customer: customerId,
-    line_items: [{ price: STRIPE_PRICES[tier], quantity: 1 }],
+    line_items: [{ price: plan.price, quantity: 1 }],
     // `plan` lets the dashboard emit HeyCatch subscription_started client-side
     // (src/components/analytics/CheckoutOutcome.tsx); nothing reads `upgraded`.
     success_url: `${siteUrl}/dashboard?upgraded=true&plan=${tier}`,
@@ -134,10 +171,16 @@ export async function POST(req: NextRequest) {
   let session: Stripe.Checkout.Session;
   if (promotionCode) {
     try {
-      session = await stripe.checkout.sessions.create({ ...base, discounts: [{ promotion_code: promotionCode }] });
+      session = await stripe.checkout.sessions.create({
+        ...base,
+        discounts: [{ promotion_code: promotionCode }],
+        // The locked-in line only rides on a session that actually carries the
+        // founding code: never on a creator code, never on the fallback below.
+        ...(foundingApplied ? { custom_text: { submit: { message: FOUNDING_CHECKOUT_MESSAGE } } } : {}),
+      });
     } catch (err) {
-      // an expired, used-up or switched-off creator code must never cost the sale
-      logger.warn("Creator code could not be applied; falling back to the code box", {
+      // an expired, used-up or switched-off creator or founding code must never cost the sale
+      logger.warn("Discount code could not be applied; falling back to the code box", {
         route: "/api/stripe/checkout",
         meta: { user_id: user.id, promotion_code: promotionCode },
         error: err,

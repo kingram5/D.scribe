@@ -17,14 +17,16 @@ We may collect the following categories of information:
 - content you upload, including audio files, transcripts, notes, chapter outlines, and generated drafts;
 - billing and subscription details;
 - support messages and feedback;
-- consent choices and preferences.
+- consent choices and preferences;
+- how you found D.scribe: the answer you pick to "How did you hear about D.scribe?" when you first sign in, plus how your first visit arrived (the page you landed on, the site that linked to you, and any campaign tags in that link). We store it with your account and use it only to understand how people find D.scribe; if you decline analytics in the cookie banner, we don't record your first visit and clear anything already saved on your device. (Added 2026-11-14.)
 
 ### Information collected automatically
 - device and browser information;
 - log and error data;
 - usage metrics, session data, and feature activity;
 - IP address and approximate location derived from network data;
-- cookie and tracking information, where enabled and permitted by your consent choices.
+- cookie and tracking information, where enabled and permitted by your consent choices;
+- anonymous visit counts: the first time a browser visits, it tells us what kind of site sent it (for example Instagram, Google, or an AI assistant). This happens as that first page loads, before you have answered the cookie banner. We keep only a daily count per kind of site, with no IP address, account, or anything else that identifies you. If you have already declined analytics, nothing is sent. (Added 2026-11-25.)
 
 ### Information from third parties
 - authentication providers;
@@ -57,6 +59,7 @@ We may share data with the following categories of subprocessors to provide the 
 - **Anthropic** — AI text generation and related processing
 - **Deepgram** — transcription and speech processing
 - **Cloudflare R2** — file storage and delivery
+- **Vercel** — hosting, and Vercel Web Analytics (cookieless page-view counts), starting with the first page and stopping once you decline analytics (added 2026-11-25)
 - **Supabase** — database, authentication, and backend services
 - **Stripe** — billing and subscription processing
 - **Sentry** — error monitoring and debugging

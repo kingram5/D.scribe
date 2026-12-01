@@ -23,7 +23,9 @@ export function startUpgradeAdEvents(
     (async () => {
       try {
         const user = await getUser();
-        return user ? await trackAdSignupOnce(user, { quick: true }) : false;
+        // mark: false: the jump to Stripe can cut this send off, so the dashboard
+        // must still re-send (same event id) when the buyer comes back.
+        return user ? await trackAdSignupOnce(user, { quick: true, mark: false }) : false;
       } catch {
         return false;
       }

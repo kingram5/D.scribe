@@ -133,14 +133,29 @@ function safe(fn: () => void): void {
 
 /** A new account's first confirmed session. Callers gate it to once per account. */
 export function trackAdSignup(): Promise<boolean> {
-  return whenReady(sendSignup);
+  return whenReady((w) => sendSignup(w));
 }
 
-function sendSignup(w: AdWindow): void {
-  safe(() => w.ttq?.track("CompleteRegistration"));
-  safe(() => w.fbq?.("track", "CompleteRegistration"));
+/** Non-reversible per-account event id (FNV-1a of the user id), so the same sign-up sent from two pages can be merged by the platforms without sending the id itself. */
+function signupEventId(userId: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < userId.length; i++) {
+    h ^= userId.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return "su_" + h.toString(16).padStart(8, "0");
+}
+
+function sendSignup(w: AdWindow, eventId?: string): void {
+  if (eventId) {
+    safe(() => w.ttq?.track("CompleteRegistration", {}, { event_id: eventId }));
+    safe(() => w.fbq?.("track", "CompleteRegistration", {}, { eventID: eventId }));
+  } else {
+    safe(() => w.ttq?.track("CompleteRegistration"));
+    safe(() => w.fbq?.("track", "CompleteRegistration"));
+  }
   const li = LINKEDIN_SIGNUP();
-  if (li) safe(() => w.lintrk?.("track", { conversion_id: li }));
+  if (li) safe(() => w.lintrk?.("track", eventId ? { conversion_id: li, event_id: eventId } : { conversion_id: li }));
 }
 
 const AD_SIGNUP_KEY = "dscribe_ad_signup_sent";
@@ -152,9 +167,13 @@ const signupInFlight = new Set<string>();
  * on the next page that calls this). Separate from HeyCatch's own gate, which
  * marks before sending. Needs the account's first confirmed session. A single
  * page load cannot double-fire (in-flight guard). `quick` = the pre-redirect
- * path (no consent wait). Never throws.
+ * path (no consent wait). `mark: false` = send but leave the key unmarked: the
+ * /upgrade page uses it because its send can be cut off by the jump to Stripe
+ * (tag stubs queue the event, then the page unloads), and marking there would
+ * stop the dashboard from re-sending when the buyer returns. Both copies carry
+ * the same event id so the platforms can merge them. Never throws.
  */
-export async function trackAdSignupOnce(user: User, opts: { quick?: boolean } = {}): Promise<boolean> {
+export async function trackAdSignupOnce(user: User, opts: { quick?: boolean; mark?: boolean } = {}): Promise<boolean> {
   if (typeof window === "undefined") return false;
   try {
     if (!user?.id || !isFirstConfirmedSession(user)) return false;
@@ -166,8 +185,10 @@ export async function trackAdSignupOnce(user: User, opts: { quick?: boolean } = 
     if (signupInFlight.has(user.id)) return false;
     signupInFlight.add(user.id);
     try {
-      const sent = await (opts.quick ? whenReadyQuick(sendSignup) : whenReady(sendSignup));
-      if (sent) {
+      const eventId = signupEventId(user.id);
+      const send = (w: AdWindow) => sendSignup(w, eventId);
+      const sent = await (opts.quick ? whenReadyQuick(send) : whenReady(send));
+      if (sent && opts.mark !== false) {
         try {
           window.localStorage.setItem(AD_SIGNUP_KEY, user.id);
         } catch {

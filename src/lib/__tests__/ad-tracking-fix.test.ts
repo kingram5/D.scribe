@@ -63,7 +63,9 @@ describe("trackAdSignupOnce", () => {
     const p = trackAdSignupOnce(newUser());
     await vi.advanceTimersByTimeAsync(0);
     await expect(p).resolves.toBe(true);
-    expect(win.ttq!.track).toHaveBeenCalledWith("CompleteRegistration");
+    expect(win.ttq!.track).toHaveBeenCalledWith("CompleteRegistration", {}, { event_id: expect.stringMatching(/^su_[0-9a-f]{8}$/) });
+    // the event id is a hash, never the raw user id
+    expect(JSON.stringify(win.ttq!.track.mock.calls)).not.toContain("u1");
     expect(win.store.get("dscribe_ad_signup_sent")).toBe("u1");
     await expect(trackAdSignupOnce(newUser())).resolves.toBe(false);
     expect(win.ttq!.track).toHaveBeenCalledTimes(1);
@@ -138,12 +140,26 @@ describe("quick path", () => {
 });
 
 describe("upgrade page ad events", () => {
-  it("fires the gated sign-up and checkout start for a signed-in new user", async () => {
+  it("fires the sign-up and checkout start for a signed-in new user, WITHOUT marking the gate", async () => {
     const p = startUpgradeAdEvents("premium", async () => newUser("u9"));
     await vi.advanceTimersByTimeAsync(300);
     await p;
-    expect(win.ttq!.track).toHaveBeenCalledWith("CompleteRegistration");
+    expect(win.ttq!.track).toHaveBeenCalledWith("CompleteRegistration", {}, expect.objectContaining({ event_id: expect.any(String) }));
     expect(win.ttq!.track).toHaveBeenCalledWith("InitiateCheckout", expect.anything());
+    // the redirect can cut this send off, so the dashboard must still be free to send
+    expect(win.store.has("dscribe_ad_signup_sent")).toBe(false);
+  });
+
+  it("buyer returns to the dashboard: it re-sends with the SAME event id, then marks", async () => {
+    const p = startUpgradeAdEvents("premium", async () => newUser("u9"));
+    await vi.advanceTimersByTimeAsync(300);
+    await p;
+    const upgradeId = win.ttq!.track.mock.calls.find((c) => c[0] === "CompleteRegistration")![2].event_id;
+    const back = trackAdSignupOnce(newUser("u9"));
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(back).resolves.toBe(true);
+    const ids = win.ttq!.track.mock.calls.filter((c) => c[0] === "CompleteRegistration").map((c) => c[2].event_id);
+    expect(ids).toEqual([upgradeId, upgradeId]);
     expect(win.store.get("dscribe_ad_signup_sent")).toBe("u9");
   });
 

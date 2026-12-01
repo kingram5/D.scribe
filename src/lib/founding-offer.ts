@@ -30,6 +30,19 @@ export const FOUNDING_BAR_HEIGHT = 40;
 export const FOUNDING_CHECKOUT_MESSAGE =
   `Founding 100: your $${FOUNDING_MONTHLY} a month is locked in for as long as you stay subscribed.`;
 
+/**
+ * Whether a visitor should be shown the Founding price. The offer is for NEW
+ * subscribers only (the Stripe code is first-time-customers-only), and a paying
+ * Starter/Pro/Premium subscriber who clicks a plan is switched in place to $99
+ * with no coupon, so showing them $49 is a promise we cannot keep. Logged-out
+ * and free visitors, and anyone whose plan has not loaded yet, still see it.
+ */
+export function showFoundingFor(tier: string | null | undefined, loaded: boolean): boolean {
+  if (!loaded) return true;
+  const t = (tier ?? "free").trim().toLowerCase();
+  return t === "" || t === "free";
+}
+
 /** "73 seats left" / "1 seat left" (desktop bar). */
 export function seatsLeftText(remaining: number): string {
   return remaining === 1 ? "1 seat left" : `${remaining} seats left`;

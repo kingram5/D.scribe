@@ -20,6 +20,8 @@
 // no-ops until NEXT_PUBLIC_LINKEDIN_*_CONVERSION_ID are set.
 
 import { CONSENT_EVENT, readConsent } from "@/lib/consent";
+import { isFirstConfirmedSession } from "@/lib/heycatch";
+import type { User } from "@supabase/supabase-js";
 
 type TtqLike = { track: (event: string, props?: Record<string, unknown>, opts?: Record<string, unknown>) => void };
 type FbqLike = (...args: unknown[]) => void;
@@ -28,6 +30,8 @@ type AdWindow = Window & { ttq?: TtqLike; fbq?: FbqLike; lintrk?: LintrkLike };
 
 export const CONSENT_WAIT_MS = 120_000;
 export const STUB_WAIT_MS = 10_000;
+/** Quick path (right before a redirect): no consent wait, tags for at most this long. */
+export const QUICK_TAG_WAIT_MS = 1_000;
 const POLL_MS = 250;
 
 const PURCHASE_SENT_PREFIX = "dscribe_ad_purchase_";
@@ -74,14 +78,14 @@ function waitForConsent(): Promise<boolean> {
 }
 
 /** Resolve the window once at least one tag stub exists (within STUB_WAIT_MS), else null. */
-function waitForTags(): Promise<AdWindow | null> {
+function waitForTags(maxMs: number = STUB_WAIT_MS): Promise<AdWindow | null> {
   const w = window as AdWindow;
   if (anyTag(w)) return Promise.resolve(w);
   return new Promise((resolve) => {
     const started = Date.now();
     const tick = () => {
       if (anyTag(w)) return resolve(w);
-      if (Date.now() - started >= STUB_WAIT_MS) return resolve(null);
+      if (Date.now() - started >= maxMs) return resolve(null);
       setTimeout(tick, POLL_MS);
     };
     setTimeout(tick, POLL_MS);
@@ -101,6 +105,24 @@ async function whenReady(send: (w: AdWindow) => void): Promise<boolean> {
   }
 }
 
+/**
+ * Quick send for moments right before the page navigates away: only when
+ * marketing consent is ALREADY granted (never waits for it), then waits for the
+ * tags for at most QUICK_TAG_WAIT_MS. Resolves false without consent, at once.
+ */
+async function whenReadyQuick(send: (w: AdWindow) => void): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  try {
+    if (!marketingConsent()) return false;
+    const w = await waitForTags(QUICK_TAG_WAIT_MS);
+    if (!w) return false;
+    send(w);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function safe(fn: () => void): void {
   try {
     fn();
@@ -111,22 +133,71 @@ function safe(fn: () => void): void {
 
 /** A new account's first confirmed session. Callers gate it to once per account. */
 export function trackAdSignup(): Promise<boolean> {
-  return whenReady((w) => {
-    safe(() => w.ttq?.track("CompleteRegistration"));
-    safe(() => w.fbq?.("track", "CompleteRegistration"));
-    const li = LINKEDIN_SIGNUP();
-    if (li) safe(() => w.lintrk?.("track", { conversion_id: li }));
-  });
+  return whenReady(sendSignup);
+}
+
+function sendSignup(w: AdWindow): void {
+  safe(() => w.ttq?.track("CompleteRegistration"));
+  safe(() => w.fbq?.("track", "CompleteRegistration"));
+  const li = LINKEDIN_SIGNUP();
+  if (li) safe(() => w.lintrk?.("track", { conversion_id: li }));
+}
+
+const AD_SIGNUP_KEY = "dscribe_ad_signup_sent";
+const signupInFlight = new Set<string>();
+
+/**
+ * The ad-platform sign-up, once per account, marked ONLY after the send really
+ * happened (so a dropped send, e.g. consent given late or a reload, is retried
+ * on the next page that calls this). Separate from HeyCatch's own gate, which
+ * marks before sending. Needs the account's first confirmed session. A single
+ * page load cannot double-fire (in-flight guard). `quick` = the pre-redirect
+ * path (no consent wait). Never throws.
+ */
+export async function trackAdSignupOnce(user: User, opts: { quick?: boolean } = {}): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  try {
+    if (!user?.id || !isFirstConfirmedSession(user)) return false;
+    try {
+      if (window.localStorage.getItem(AD_SIGNUP_KEY) === user.id) return false;
+    } catch {
+      /* storage disabled: the in-flight guard still stops a double fire per load */
+    }
+    if (signupInFlight.has(user.id)) return false;
+    signupInFlight.add(user.id);
+    try {
+      const sent = await (opts.quick ? whenReadyQuick(sendSignup) : whenReady(sendSignup));
+      if (sent) {
+        try {
+          window.localStorage.setItem(AD_SIGNUP_KEY, user.id);
+        } catch {
+          /* ignore */
+        }
+      }
+      return sent;
+    } finally {
+      signupInFlight.delete(user.id);
+    }
+  } catch {
+    return false;
+  }
 }
 
 /** The visitor is being sent to Stripe Checkout for a plan. */
 export function trackAdCheckoutStart(plan: string): Promise<boolean> {
-  return whenReady((w) => {
-    safe(() => w.ttq?.track("InitiateCheckout", { content_id: plan, content_type: "product" }));
-    safe(() => w.fbq?.("track", "InitiateCheckout", { content_ids: [plan], content_type: "product" }));
-    const li = LINKEDIN_CHECKOUT();
-    if (li) safe(() => w.lintrk?.("track", { conversion_id: li }));
-  });
+  return whenReady((w) => sendCheckoutStart(w, plan));
+}
+
+/** Same event, for the moment before the redirect to Stripe: consent must already be granted, tags wait <= QUICK_TAG_WAIT_MS. */
+export function trackAdCheckoutStartQuick(plan: string): Promise<boolean> {
+  return whenReadyQuick((w) => sendCheckoutStart(w, plan));
+}
+
+function sendCheckoutStart(w: AdWindow, plan: string): void {
+  safe(() => w.ttq?.track("InitiateCheckout", { content_id: plan, content_type: "product" }));
+  safe(() => w.fbq?.("track", "InitiateCheckout", { content_ids: [plan], content_type: "product" }));
+  const li = LINKEDIN_CHECKOUT();
+  if (li) safe(() => w.lintrk?.("track", { conversion_id: li }));
 }
 
 export type ConfirmedPurchase = {

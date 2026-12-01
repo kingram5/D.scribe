@@ -6,6 +6,8 @@ import { PLANS, PLAN_99, PLAN_99_TIER, plan99, plansV2, INK_PER_PUBLISHER_READY_
 import Plan99Note from "@/components/pricing/Plan99Note";
 import FoundingBanner from "@/components/pricing/FoundingBanner";
 import FoundingBar from "@/components/founding/FoundingBar";
+import FoundingGate from "@/components/founding/FoundingGate";
+import PlanPrice from "@/components/founding/PlanPrice";
 import { foundingOfferForPage } from "@/lib/founding";
 import type { FoundingOffer } from "@/lib/founding-offer";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
@@ -153,7 +155,9 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd(pageGraph)} />
-      <FoundingBar offer={founding} />
+      <FoundingGate>
+        <FoundingBar offer={founding} />
+      </FoundingGate>
     <div
       style={{
         minHeight: "100vh",
@@ -363,7 +367,7 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
         </div>
 
         {/* Founding 100 (src/lib/founding.ts): renders only while the offer is on with seats left. */}
-        {ONE && founding ? <FoundingBanner info={founding} /> : null}
+        {ONE && founding ? <FoundingGate><FoundingBanner info={founding} /></FoundingGate> : null}
 
         <div
           className="pricing-tiers"
@@ -428,19 +432,21 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
               >
                 {tier.name}
                 {f ? (
-                  <span
-                    style={{
-                      marginLeft: 8,
-                      padding: "2px 8px",
-                      borderRadius: 999,
-                      background: "rgba(193,122,71,0.18)",
-                      color: "#E8A06A",
-                      fontSize: "0.8em",
-                      letterSpacing: "0.06em",
-                    }}
-                  >
-                    FOUNDING PRICE
-                  </span>
+                  <FoundingGate>
+                    <span
+                      style={{
+                        marginLeft: 8,
+                        padding: "2px 8px",
+                        borderRadius: 999,
+                        background: "rgba(193,122,71,0.18)",
+                        color: "#E8A06A",
+                        fontSize: "0.8em",
+                        letterSpacing: "0.06em",
+                      }}
+                    >
+                      FOUNDING PRICE
+                    </span>
+                  </FoundingGate>
                 ) : null}
               </div>
 
@@ -454,26 +460,7 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
                   marginBottom: 4,
                 }}
               >
-                {f ? (
-                  <>
-                    <span
-                      style={{
-                        fontSize: "0.42em",
-                        color: "#A89F94",
-                        textDecoration: "line-through",
-                        marginRight: 10,
-                        verticalAlign: "middle",
-                      }}
-                    >
-                      <span className="sr-only">Regular price </span>
-                      ${f.regular}
-                    </span>
-                    <span className="sr-only">Founding price </span>
-                    ${f.price}
-                  </>
-                ) : (
-                  <>${tier.price}</>
-                )}
+                <PlanPrice price={tier.price} founding={f} />
                 <span
                   style={{
                     fontSize: 16,

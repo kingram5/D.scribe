@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createBrowserClient } from "@/lib/supabase";
 import type { User } from "@supabase/supabase-js";
 import { identifyUser, resetIdentity, trackSignupCompletedOnce } from "@/lib/heycatch";
-import { trackAdSignup } from "@/lib/ad-events";
+import { trackAdSignupOnce } from "@/lib/ad-events";
 
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
@@ -26,9 +26,11 @@ export function useAuth() {
       // the browser SDK cannot observe).
       if (user) {
         identifyUser(user);
-        // Ad platforms (TikTok/LinkedIn/Meta) get the sign-up on the same
-        // once-per-account gate; consent-gated and silent inside ad-events.
-        if (trackSignupCompletedOnce(user)) void trackAdSignup();
+        trackSignupCompletedOnce(user);
+        // Ad platforms (TikTok/LinkedIn/Meta): their own once-per-account gate,
+        // marked only after the send lands (HeyCatch's gate marks first, so a
+        // dropped ad send used to be lost for good). Consent-gated, never throws.
+        void trackAdSignupOnce(user);
       }
     });
 

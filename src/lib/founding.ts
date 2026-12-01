@@ -91,9 +91,17 @@ type PromoLike = {
 /**
  * Manual nightly countdown start date (YYYY-MM-DD in Central time).
  * Stripe promotion code metadata `countdown_start` takes precedence (editable
- * in Stripe without a redeploy, or set to "off" to pause); otherwise reads
+ * in Stripe without a redeploy); otherwise reads
  * `FOUNDING_COUNTDOWN_START` from the server environment, defaulting to
  * `FOUNDING_COUNTDOWN_DEFAULT_START` ("2026-11-30").
+ *
+ * The count is always recomputed from this date: remaining = total - redeemed
+ * - perNight * (Central midnights since start). There is no pause switch here:
+ * "off" (or any invalid date) clears the countdown and every dropped seat comes
+ * back at once. To freeze the number from today on, the start date has to move
+ * forward one day at each midnight (each day moved restores perNight seats,
+ * cancelling that night's drop); to resume, stop moving it. Never change start
+ * and per-night in the same edit: both rewrite every past night together.
  */
 export function foundingCountdownStart(promo?: Pick<PromoLike, "metadata"> | null): string {
   const fromMeta = promo?.metadata?.countdown_start;
@@ -105,8 +113,9 @@ export function foundingCountdownStart(promo?: Pick<PromoLike, "metadata"> | nul
 
 /**
  * Seats removed each night at midnight CST/Central time (defaults to 3).
- * Override via Stripe metadata `countdown_per_night` or env `FOUNDING_COUNTDOWN_PER_NIGHT`;
- * set to "0" to pause without clearing the start date.
+ * Override via Stripe metadata `countdown_per_night` or env `FOUNDING_COUNTDOWN_PER_NIGHT`.
+ * Applies to every night since the start date, so changing it, or setting "0",
+ * moves the count at once (it is not a pause: "0" restores all dropped seats).
  */
 export function foundingCountdownPerNight(promo?: Pick<PromoLike, "metadata"> | null): number {
   const fromMeta = promo?.metadata?.countdown_per_night;

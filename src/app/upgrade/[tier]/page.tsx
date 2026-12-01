@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { PLAN_99_TIER, plan99 } from "@/lib/tiers";
-import { trackAdCheckoutStart } from "@/lib/ad-events";
+import { createBrowserClient } from "@/lib/supabase";
+import { startUpgradeAdEvents } from "@/lib/upgrade-ad";
 
 // Checkout hand-off for the pricing page.
 //
@@ -40,7 +41,12 @@ export default function UpgradePage() {
 
     (async () => {
       try {
-        void trackAdCheckoutStart(tier);
+        // Quick ad events (checkout start + gated sign-up) run alongside the
+        // session fetch; awaited (<= 1 s total, 0 without consent) before Stripe.
+        const adEvents = startUpgradeAdEvents(tier, async () => {
+          const { data } = await createBrowserClient().auth.getSession();
+          return data.session?.user ?? null;
+        });
         const res = await fetch("/api/stripe/checkout", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -52,6 +58,7 @@ export default function UpgradePage() {
         }
         const data = await res.json().catch(() => ({}));
         if (data?.url) {
+          await adEvents;
           window.location.assign(data.url);
           return;
         }

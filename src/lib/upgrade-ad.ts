@@ -1,0 +1,40 @@
+// Ad events for the /upgrade/<tier> hand-off (BMO 2026-12-01).
+//
+// The page hard-redirects to Stripe, so an event sent the slow way (waits for
+// consent up to 120 s, polls tags every 250 ms) usually loses the race. This
+// starts the QUICK versions at page load, in parallel with the checkout-session
+// fetch, and the page awaits the returned promise just before it redirects.
+// The wait is capped at REDIRECT_AD_BUDGET_MS counted from the start (so it
+// overlaps the fetch), and is zero when marketing consent is not granted.
+// Nothing here throws or rejects: analytics must never block checkout.
+
+import type { User } from "@supabase/supabase-js";
+import { trackAdCheckoutStartQuick, trackAdSignupOnce } from "@/lib/ad-events";
+
+export const REDIRECT_AD_BUDGET_MS = 1_000;
+
+export function startUpgradeAdEvents(
+  tier: string,
+  getUser: () => Promise<User | null>,
+  budgetMs: number = REDIRECT_AD_BUDGET_MS,
+): Promise<void> {
+  const work = Promise.all([
+    trackAdCheckoutStartQuick(tier).catch(() => false),
+    (async () => {
+      try {
+        const user = await getUser();
+        return user ? await trackAdSignupOnce(user, { quick: true }) : false;
+      } catch {
+        return false;
+      }
+    })(),
+  ]).then(() => undefined, () => undefined);
+
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, budgetMs);
+    void work.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}

@@ -27,6 +27,11 @@ function fetchPlan() {
 
 type Plan = { tier: string; loaded: boolean };
 
+/** The visitor's current tier, for pieces outside the plan buttons (founding offer gating). */
+export function usePlanTier(): Plan {
+  return usePlan()[0];
+}
+
 function usePlan(): [Plan, (t: string) => void] {
   const [plan, setPlan] = useState<Plan>({ tier: "free", loaded: false });
   useEffect(() => {

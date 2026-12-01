@@ -203,7 +203,10 @@ describe("showFoundingFor", () => {
     expect(showFoundingFor(undefined, true)).toBe(true);
     expect(showFoundingFor("premium", false)).toBe(true);
   });
-  it("shows the normal $99 price (no Founding) to any paying subscriber", () => {
-    for (const t of ["starter", "pro", "premium"]) expect(showFoundingFor(t, true)).toBe(false);
+  it("shows the normal $99 price (no Founding) to Starter and Pro subscribers, who would be switched at $99", () => {
+    for (const t of ["starter", "pro", "Pro "]) expect(showFoundingFor(t, true)).toBe(false);
+  });
+  it("keeps the Founding copy for premium (Founding members are premium and pay $49)", () => {
+    expect(showFoundingFor("premium", true)).toBe(true);
   });
 });

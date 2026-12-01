@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger";
 import { grantTopupPurchase, clawbackTopupPurchase } from "@/lib/topup-purchases";
 import { isTopupSku, renewalRefillPayload } from "@/lib/topups";
 import { attributeCheckout, recordInvoiceCommission, voidCommissionsForPayment } from "@/lib/partners";
+import { carryFreeInk } from "@/lib/carry-free-ink";
 
 // Creator-program bookkeeping always runs AFTER the entitlement work and can
 // never undo or fail it: a partner bug must not cost anyone their paid plan.
@@ -33,6 +34,13 @@ async function activateSubscription(
   const periodEnd = new Date(item.current_period_end * 1000).toISOString();
 
   const supabase = createServerClient();
+
+  // Unspent free-trial Ink moves to the user's "extra" (refill) Ink before the
+  // plan allotment overwrites ink_balance (Kyle 2026-12-01). Free-tier rows only,
+  // once, never throws; it lives in src/lib/carry-free-ink.ts so the upsert
+  // below still never touches refill columns (guarded in topups.test.ts).
+  const carried = await carryFreeInk(supabase, userId);
+  if (carried > 0) logger.info("Carried free-trial Ink into the new plan", { route: "/api/stripe/webhook", meta: { user_id: userId, carried } });
 
   const { error } = await supabase
     .from("ink_balances")

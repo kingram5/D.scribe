@@ -25,6 +25,12 @@ const nextConfig: NextConfig = {
     const sentryDsn = (process.env.NEXT_PUBLIC_SENTRY_DSN ?? "").trim() || "https://0148486c495a26dc3068b6095aabeeae@o4511312415358976.ingest.us.sentry.io/4511312418373632";
     const dsn = sentryDsn.match(/^https:\/\/([^@]+)@([^/]+)\/(\d+)$/);
     const cspReportUri = dsn ? `https://${dsn[2]}/api/${dsn[3]}/security/?sentry_key=${dsn[1]}` : "";
+    // 2026-12-02 (Sentry DSCRIBE-Q): the browser PUTs narration audio straight to our R2 bucket through
+    // a presigned URL (src/lib/r2.ts, virtual-hosted style: <bucket>.<account>.r2.cloudflarestorage.com),
+    // so that exact host must be in connect-src before this policy is enforced. Built from the same env
+    // vars r2.ts uses; omitted when they are unset (local dev without R2).
+    const r2AccountId = (process.env.R2_ACCOUNT_ID ?? "").trim();
+    const r2Origin = r2AccountId ? `https://${(process.env.R2_BUCKET_NAME ?? "").trim() || "dscribe-audio"}.${r2AccountId}.r2.cloudflarestorage.com` : "";
     const csp = [
       "default-src 'self'",
       "base-uri 'self'",
@@ -37,8 +43,9 @@ const nextConfig: NextConfig = {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: blob: https: ",
-      "media-src 'self' blob: https:",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co wss://api.deepgram.com https://api.deepgram.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://analytics.tiktok.com https://px.ads.linkedin.com https://www.facebook.com https://connect.facebook.net https://www.googleapis.com https://oauth2.googleapis.com https://api.stripe.com https://in.heycatch.ai",
+      // data: (2026-12-02, Sentry DSCRIBE-R): T.H.E.O. plays a tiny built-in silent clip to unlock iOS audio.
+      "media-src 'self' blob: data: https:",
+      `connect-src 'self' https://*.supabase.co wss://*.supabase.co wss://api.deepgram.com https://api.deepgram.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://analytics.tiktok.com https://px.ads.linkedin.com https://www.facebook.com https://connect.facebook.net https://www.googleapis.com https://oauth2.googleapis.com https://api.stripe.com https://in.heycatch.ai${r2Origin ? " " + r2Origin : ""}`,
       "frame-src 'self' https://js.stripe.com https://checkout.stripe.com https://accounts.google.com https://docs.google.com",
       "worker-src 'self' blob:",
       "upgrade-insecure-requests",

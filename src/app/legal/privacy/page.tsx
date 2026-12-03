@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/legal/privacy` },
 };
 
-const LAST_UPDATED = "November 25, 2026";
+const LAST_UPDATED = "December 3, 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -60,12 +60,19 @@ export default function PrivacyPolicyPage() {
           "ChatGPT, if you use the D.scribe app inside ChatGPT: only the text you choose to share with the app (for example a transcript, notes, or an outline), plus an anonymized ChatGPT user id we use only for rate limiting.",
         ]}
       />
-      <H3>The D.scribe app in ChatGPT</H3>
+      <H3>AI assistants (ChatGPT app)</H3>
       <P>
-        If you use D.scribe inside ChatGPT, we receive only the text you choose to share with the app. We cannot see
-        your other ChatGPT conversations or memory. Unsaved plan previews, and the material they cite, are deleted
-        after 48 hours. Plans you save become D.scribe projects in your account. You can disconnect ChatGPT at any time
-        in Settings → Connected apps; projects you already saved stay in your account.
+        You can connect an AI assistant to D.scribe. Today that is ChatGPT. When you ask it to, the assistant can send
+        D.scribe text to add to one of your books: an exchange from your chat, notes, or things the assistant remembers
+        about you and your life. We receive only the text the assistant sends in that request, plus the title and type
+        it gives it. We do not read your other conversations, your assistant&apos;s memory or your profile. Text you save
+        this way is stored in the book you chose, like the transcript of a recording, until you delete it or the book or
+        your account. We use it to help you build that book. We do not use it to learn your writing voice, because the
+        wording is the assistant&apos;s, not yours. It is sent to our AI providers only when you run a step that uses it in
+        D.scribe, such as Analyze, writing a chapter or a T.H.E.O. interview, under the same terms as your recordings.
+        Unsaved plan previews and the material they cite are deleted after 48 hours. Plans you save become D.scribe
+        projects in your account. You can disconnect an assistant anytime in Settings → Connected apps; what it already
+        saved stays in your account until you delete it.
       </P>
 
       <H2>3. How we use information</H2>

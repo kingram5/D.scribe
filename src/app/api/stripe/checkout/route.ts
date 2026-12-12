@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
 
   const { data: balance } = await supabase
     .from("ink_balances")
-    .select("stripe_customer_id, tier, topup_tts_chars")
+    .select("stripe_customer_id, stripe_subscription_id, tier, topup_tts_chars")
     .eq("user_id", user.id)
     .single();
 
@@ -93,6 +93,16 @@ export async function POST(req: NextRequest) {
 
   if (typeof tier !== "string" || !["starter", "pro", "premium"].includes(tier)) {
     return NextResponse.json({ error: "Invalid tier" }, { status: 400 });
+  }
+
+  // One subscription per customer. Someone already on a plan (or on a gifted
+  // Premium month) changes it in place or under Billing; a second checkout
+  // would bill twice, and the older subscription's end would downgrade them.
+  if (balance?.stripe_subscription_id) {
+    return NextResponse.json(
+      { error: "You already have a plan. You can change it or add a card under Billing in your settings." },
+      { status: 409 },
+    );
   }
 
   // Plan 99 on: only the $99 plan is sold, and never at a fallback price.

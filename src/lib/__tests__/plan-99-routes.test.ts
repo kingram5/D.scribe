@@ -123,6 +123,15 @@ describe("checkout", () => {
     });
   });
 
+  it("someone already on a plan (or a gifted month) is refused a second subscription checkout", async () => {
+    setup({ plan99: true });
+    h.rows.ink_balances = { stripe_customer_id: "cus_1", stripe_subscription_id: "sub_gift", tier: "premium" };
+    const { res, json, create } = await checkout({ tier: "premium" });
+    expect(res.status).toBe(409);
+    expect(String(json.error)).toMatch(/already have a plan/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["missing", null],
     ["set to the $100 Premium price", "price_test_premium"],
@@ -499,6 +508,27 @@ describe("webhook", () => {
     h.rows.ink_balances = { user_id: "user_1", tier: "premium" };
     const { balanceWrites } = await webhook(renewalInvoice);
     expect(balanceWrites[0].payload).toMatchObject({ ink_balance: 1500 });
+  });
+
+  it("an OLD subscription ending (e.g. a gifted month after they subscribed) never downgrades the current plan", async () => {
+    setup({ plan99: true });
+    h.rows.ink_balances = { user_id: "user_1", comp_partner: false, stripe_subscription_id: "sub_paid" };
+    const { res, balanceWrites } = await webhook({
+      type: "customer.subscription.deleted",
+      data: { object: { id: "sub_gift", customer: "cus_1", status: "canceled" } },
+    });
+    expect(res.status).toBe(200);
+    expect(balanceWrites).toHaveLength(0);
+  });
+
+  it("the CURRENT subscription ending still drops the account to free", async () => {
+    setup({ plan99: true });
+    h.rows.ink_balances = { user_id: "user_1", comp_partner: false, stripe_subscription_id: "sub_gift" };
+    const { balanceWrites } = await webhook({
+      type: "customer.subscription.deleted",
+      data: { object: { id: "sub_gift", customer: "cus_1", status: "canceled" } },
+    });
+    expect(balanceWrites[0].payload).toMatchObject({ tier: "free", ink_balance: 0, stripe_subscription_id: null });
   });
 
   it("an unknown price changes nothing", async () => {

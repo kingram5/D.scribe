@@ -16,8 +16,11 @@
 //   (claimGift), so one code can never start two months.
 // - Every Stripe write carries an idempotency key per gift, so a retry after a
 //   crash resumes instead of starting a second trial or a second credit.
-// - A claim is handed back only when the failure came BEFORE Stripe changed
-//   anything; after that it stays with the user and a retry resumes.
+// - A claim is handed back only when the failure came BEFORE the first Stripe
+//   write was attempted (a timeout can still have landed); after that it stays
+//   with the user and a retry resumes.
+// - A retry recognises its own work (the trial's metadata.gift_id, the
+//   extension's gift_<id> mark) and never extends twice from one code.
 
 import type Stripe from "stripe";
 import { stripe, planPriceFor } from "@/lib/stripe";
@@ -107,18 +110,32 @@ async function applyGift(
   if (wallet?.stripe_subscription_id) {
     const sub = await stripe.subscriptions.retrieve(wallet.stripe_subscription_id as string);
 
+    const mark = `gift_${gift.giftId}`;
+    if (sub.metadata?.gift_id === gift.giftId) {
+      // This gift's own trial (a retry after the code row failed to update).
+      return { kind: "trial", premiumUntil: iso(sub.trial_end), subscriptionId: sub.id, balanceTxn: null };
+    }
+    if (sub.metadata?.[mark]) {
+      // This gift already extended the trial (a retry).
+      return { kind: "extended", premiumUntil: iso(sub.trial_end), subscriptionId: sub.id, balanceTxn: null };
+    }
+
     if (sub.status === "trialing") {
       const trialEnd = Math.max(sub.trial_end ?? now, now) + gift.days * DAY_SECONDS;
+      state.stripeChanged = true;
       await stripe.subscriptions.update(
         sub.id,
-        { trial_end: trialEnd, proration_behavior: "none" },
+        { trial_end: trialEnd, proration_behavior: "none", metadata: { [mark]: "extended" } },
         { idempotencyKey: `${key}-extend` },
       );
-      state.stripeChanged = true;
       return { kind: "extended", premiumUntil: iso(trialEnd), subscriptionId: sub.id, balanceTxn: null };
     }
 
-    if (sub.status === "active" || sub.status === "past_due") {
+    // Any other subscription that still exists (paying, behind on payment,
+    // paused, mid-setup) keeps being THE subscription: the gift becomes a credit
+    // on its next bill, so a customer never ends up with two.
+    if (sub.status !== "canceled" && sub.status !== "incomplete_expired") {
+      state.stripeChanged = true;
       const txn = await stripe.customers.createBalanceTransaction(
         customerOf(sub),
         {
@@ -129,15 +146,15 @@ async function applyGift(
         },
         { idempotencyKey: `${key}-credit` },
       );
-      state.stripeChanged = true;
       return { kind: "credit", premiumUntil: null, subscriptionId: sub.id, balanceTxn: txn.id };
     }
-    // canceled / incomplete / unpaid: nothing live to build on, start fresh below.
+    // canceled / incomplete_expired: nothing live to build on, start fresh below.
   }
 
   const price = planPriceFor(PLAN_99_TIER);
   if (!price.ok || !price.price) throw new Error(`gift redeem: no plan price (${price.ok ? "empty" : price.error})`);
 
+  state.stripeChanged = true;
   let customerId = (wallet?.stripe_customer_id as string | null) ?? null;
   if (!customerId) {
     const customer = await stripe.customers.create(
@@ -159,7 +176,6 @@ async function applyGift(
     },
     { idempotencyKey: `${key}-trial` },
   );
-  state.stripeChanged = true;
 
   await activateSubscription(user.id, PLAN_99_TIER, sub.id, customerId);
   return { kind: "trial", premiumUntil: iso(sub.trial_end), subscriptionId: sub.id, balanceTxn: null };

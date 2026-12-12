@@ -153,7 +153,7 @@ describe("redeemGiftForUser", () => {
 
     const upd = call("subscriptions.update")!;
     expect(upd.args[0]).toBe("sub_trial");
-    expect(upd.args[1]).toEqual({ trial_end: trialEnd + 30 * DAY, proration_behavior: "none" });
+    expect(upd.args[1]).toEqual({ trial_end: trialEnd + 30 * DAY, proration_behavior: "none", metadata: { "gift_gift-1": "extended" } });
     expect(upd.args[2]).toEqual({ idempotencyKey: "gift-gift-1-extend" });
     expect(call("subscriptions.create")).toBeUndefined();
     expect(h.activated).toEqual([]);
@@ -177,6 +177,39 @@ describe("redeemGiftForUser", () => {
     expect(r.ok && r.landing.kind).toBe("credit");
   });
 
+  it("behind on payment, paused or mid-setup still counts as their plan: a credit, never a second subscription", async () => {
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    for (const status of ["unpaid", "incomplete", "paused", "past_due"]) {
+      h.calls = [];
+      h.wallet = { stripe_customer_id: "cus_x", stripe_subscription_id: "sub_x" };
+      h.sub = { id: "sub_x", status, customer: "cus_x" };
+      const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+      expect(r.ok && r.landing.kind).toBe("credit");
+      expect(call("subscriptions.create")).toBeUndefined();
+    }
+  });
+
+  it("a retry that finds this gift's own trial finishes without extending it", async () => {
+    const trialEnd = NOW / 1000 + 30 * DAY;
+    h.wallet = { stripe_customer_id: "cus_new", stripe_subscription_id: "sub_new" };
+    h.sub = { id: "sub_new", status: "trialing", trial_end: trialEnd, customer: "cus_new", metadata: { kind: "gift", gift_id: "gift-1" } };
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+    expect(call("subscriptions.update")).toBeUndefined();
+    expect(call("subscriptions.create")).toBeUndefined();
+    expect(r).toEqual({ ok: true, already: false, landing: { kind: "trial", premiumUntil: new Date(trialEnd * 1000).toISOString() } });
+  });
+
+  it("a retry that finds this gift's own extension does not extend again", async () => {
+    const trialEnd = NOW / 1000 + 40 * DAY;
+    h.wallet = { stripe_customer_id: "cus_old", stripe_subscription_id: "sub_trial" };
+    h.sub = { id: "sub_trial", status: "trialing", trial_end: trialEnd, customer: "cus_old", metadata: { kind: "gift", gift_id: "gift-0", "gift_gift-1": "extended" } };
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+    expect(call("subscriptions.update")).toBeUndefined();
+    expect(r.ok && r.landing).toEqual({ kind: "extended", premiumUntil: new Date(trialEnd * 1000).toISOString() });
+  });
+
   it("refusals pass straight through without touching Stripe", async () => {
     const { redeemGiftForUser } = await import("@/lib/gift-redeem");
     for (const outcome of ["used", "unpaid", "void", "not_found"]) {
@@ -194,12 +227,23 @@ describe("redeemGiftForUser", () => {
     expect(h.calls).toEqual([]);
   });
 
-  it("a failure before Stripe changed anything hands the code back", async () => {
-    h.failOn = "subscriptions.create";
+  it("a failure before any Stripe write hands the code back", async () => {
+    h.wallet = { stripe_customer_id: "cus_old", stripe_subscription_id: "sub_old" };
+    h.failOn = "subscriptions.retrieve";
     const { redeemGiftForUser } = await import("@/lib/gift-redeem");
-    await expect(redeemGiftForUser("7KQ2M9XHTR4C", USER)).rejects.toThrow("subscriptions.create failed");
+    await expect(redeemGiftForUser("7KQ2M9XHTR4C", USER)).rejects.toThrow("subscriptions.retrieve failed");
     expect(h.released).toEqual([["gift-1", USER.id]]);
     expect(h.finished).toEqual([]);
+  });
+
+  it("a failed Stripe WRITE keeps the claim (a timeout may still have landed); the same user's retry resumes", async () => {
+    for (const fn of ["customers.create", "subscriptions.create"]) {
+      h.released = [];
+      h.failOn = fn;
+      const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+      await expect(redeemGiftForUser("7KQ2M9XHTR4C", USER)).rejects.toThrow(`${fn} failed`);
+      expect(h.released).toEqual([]);
+    }
   });
 
   it("a failure AFTER the trial exists keeps the claim, so a retry resumes instead of a stranger taking the code", async () => {

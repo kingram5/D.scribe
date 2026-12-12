@@ -44,8 +44,11 @@ async function freezeInk(customerId: string, subscriptionId?: string | null) {
   }
   const supabase = createServerClient();
   const { data: balance } = await supabase
-    .from("ink_balances").select("user_id").eq("stripe_customer_id", customerId).single();
+    .from("ink_balances").select("user_id, stripe_subscription_id").eq("stripe_customer_id", customerId).single();
   if (!balance) return;
+  // An older subscription on the same customer (e.g. an ended gift month) never
+  // freezes the plan the account is actually on.
+  if (subscriptionId && balance.stripe_subscription_id && balance.stripe_subscription_id !== subscriptionId) return;
   await supabase.from("ink_balances").update({ ink_balance: 0 }).eq("user_id", balance.user_id);
 }
 
@@ -163,11 +166,22 @@ async function handleStripeEvent(event: Stripe.Event) {
 
     const { data: balance } = await supabase
       .from("ink_balances")
-      .select("user_id, comp_partner")
+      .select("user_id, comp_partner, stripe_subscription_id")
       .eq("stripe_customer_id", customerId)
       .single();
 
-    if (balance) {
+    // An older subscription on the same customer ending (e.g. a gifted month
+    // that ran out after they subscribed) must not downgrade the plan the
+    // account is actually on.
+    const stale = !!balance?.stripe_subscription_id && balance.stripe_subscription_id !== subscription.id;
+    if (stale) {
+      logger.warn("Ignoring the end of a subscription that is not the account's current one", {
+        route: "/api/stripe/webhook",
+        meta: { customer: customerId, ended: subscription.id, current: balance?.stripe_subscription_id },
+      });
+    }
+
+    if (balance && !stale) {
       // an active creator partner who cancels a paid plan falls back to their comp Premium
       const comp = balance.comp_partner === true;
       const { error } = await supabase

@@ -30,7 +30,7 @@ export function GiftReady({ gift }: { gift: CardGift }) {
       <p style={{ fontFamily: sans, fontSize: 16, lineHeight: 1.6, color: "#C8C0B4", marginTop: 14 }}>
         {redeemed
           ? "The person you gave it to has already added it to their account."
-          : "Pass the code on however you like: print the card, text it, or email it. Keep this page or your Stripe receipt in case you need the code again."}
+          : "Pass the code on however you like: print the card, text it, or email it. Keep this page. Lose the code? Write to kyle@d-scribe.app with the email you paid with."}
       </p>
 
       <div

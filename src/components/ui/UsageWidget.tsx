@@ -118,7 +118,7 @@ export default function UsageWidget() {
         )}
       </div>
 
-      {tier !== "free" && (
+      {(tier !== "free" || ttsExtra > 0) && (
         <div style={{ marginBottom: 16 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
             <span style={{ fontSize: 12, color: "#7A7358", fontWeight: 500 }}>Voice</span>

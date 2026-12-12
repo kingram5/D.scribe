@@ -55,8 +55,7 @@ export default async function GiftThanksPage({ searchParams }: { searchParams: P
 
         {view.state === "processing" && (
           <Note title="Your payment is still going through.">
-            This usually takes a few seconds. Refresh this page in a minute and your gift code will be here. Your receipt from
-            Stripe also carries the code.
+            This usually takes a few seconds. Refresh this page in a minute and your gift code will be here.
           </Note>
         )}
 
@@ -68,8 +67,8 @@ export default async function GiftThanksPage({ searchParams }: { searchParams: P
 
         {view.state === "missing" && (
           <Note title="We couldn't find that gift.">
-            If you just paid, your receipt from Stripe carries the gift code. Still stuck? Write to{" "}
-            <a href="mailto:kyle@d-scribe.app" style={{ color: "#C8C0B4" }}>kyle@d-scribe.app</a> with the email you paid with.
+            If you just paid, write to{" "}
+            <a href="mailto:kyle@d-scribe.app" style={{ color: "#C8C0B4" }}>kyle@d-scribe.app</a> with the email you paid with and we&apos;ll send your code.
           </Note>
         )}
       </div>

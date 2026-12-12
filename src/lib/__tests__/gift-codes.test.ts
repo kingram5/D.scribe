@@ -209,3 +209,29 @@ describe("markGiftPaid", () => {
     expect(updates).toHaveLength(0);
   });
 });
+
+describe("gift link survives sign-up", () => {
+  it("a redeem path with its code query round-trips through the magic link and Google sign-in", async () => {
+    const { magicLinkRedirectUrl, oauthCallbackUrl, safeNextPath } = await import("@/lib/auth-redirect");
+    const next = "/redeem?code=7KQ2-M9XH-TR4C";
+    const request = { headers: new Headers({ host: "www.d-scribe.app", "x-forwarded-proto": "https" }), nextUrl: new URL("https://www.d-scribe.app/api/auth/magic-link") };
+
+    const magic = new URL(magicLinkRedirectUrl(request, next));
+    expect(magic.pathname).toBe("/auth/confirm");
+    expect(safeNextPath(magic.searchParams.get("next"))).toBe(next);
+
+    const oauth = new URL(oauthCallbackUrl("https://www.d-scribe.app", next));
+    expect(oauth.pathname).toBe("/auth/callback");
+    expect(safeNextPath(oauth.searchParams.get("next"))).toBe(next);
+
+    // Where the confirm step finally sends them: same host, code intact.
+    const landed = new URL(safeNextPath(magic.searchParams.get("next")), "https://www.d-scribe.app");
+    expect(landed.pathname).toBe("/redeem");
+    expect(landed.searchParams.get("code")).toBe("7KQ2-M9XH-TR4C");
+  });
+
+  it("the redeem form's login link encodes the code so it isn't split off", () => {
+    const src = fs.readFileSync(path.resolve(__dirname, "../../components/gift/RedeemForm.tsx"), "utf8");
+    expect(src).toMatch(/\/login\?next=\$\{encodeURIComponent\(/);
+  });
+});

@@ -192,7 +192,14 @@ export async function endRefundedGift(refund: GiftRefund): Promise<void> {
   try {
     if (refund.kind === "trial" && refund.subscriptionId) {
       const sub = await stripe.subscriptions.retrieve(refund.subscriptionId);
+      // A card added under Billing lands on the customer, not the subscription:
+      // check both, so someone who chose to keep paying is never cancelled.
+      let customerCard = false;
       if (sub.status === "trialing" && !sub.default_payment_method) {
+        const customer = await stripe.customers.retrieve(sub.customer as string);
+        customerCard = !("deleted" in customer && customer.deleted) && !!(customer as Stripe.Customer).invoice_settings?.default_payment_method;
+      }
+      if (sub.status === "trialing" && !sub.default_payment_method && !customerCard) {
         await stripe.subscriptions.cancel(sub.id);
         logger.warn("Refunded gift: ended its unpaid trial", {
           route: "gift-redeem",

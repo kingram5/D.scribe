@@ -98,11 +98,27 @@ export async function POST(req: NextRequest) {
   // One subscription per customer. Someone already on a plan (or on a gifted
   // Premium month) changes it in place or under Billing; a second checkout
   // would bill twice, and the older subscription's end would downgrade them.
+  // A subscription that already ended (its webhook missed) does not block, the
+  // same rule /api/stripe/subscription uses to send people here.
   if (balance?.stripe_subscription_id) {
-    return NextResponse.json(
-      { error: "You already have a plan. You can change it or add a card under Billing in your settings." },
-      { status: 409 },
-    );
+    let live = true;
+    try {
+      const current = await stripe.subscriptions.retrieve(balance.stripe_subscription_id as string);
+      live = current.status !== "canceled" && current.status !== "incomplete_expired";
+    } catch (err) {
+      logger.error("Could not check the existing subscription; checkout refused", {
+        route: "/api/stripe/checkout",
+        meta: { user_id: user.id },
+        error: err,
+      });
+      return NextResponse.json({ error: "Could not start checkout. Please try again." }, { status: 503 });
+    }
+    if (live) {
+      return NextResponse.json(
+        { error: "You already have a plan. You can change it or add a card under Billing in your settings." },
+        { status: 409 },
+      );
+    }
   }
 
   // Plan 99 on: only the $99 plan is sold, and never at a fallback price.

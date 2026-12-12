@@ -123,12 +123,31 @@ describe("checkout", () => {
     });
   });
 
-  it("someone already on a plan (or a gifted month) is refused a second subscription checkout", async () => {
+  it.each(["trialing", "active", "past_due"])("someone on a %s plan (a gifted month counts) is refused a second subscription checkout", async (status) => {
     setup({ plan99: true });
     h.rows.ink_balances = { stripe_customer_id: "cus_1", stripe_subscription_id: "sub_gift", tier: "premium" };
+    h.stripe.subscriptions = { ...(h.stripe.subscriptions ?? {}), retrieve: vi.fn(async () => ({ id: "sub_gift", status })) };
     const { res, json, create } = await checkout({ tier: "premium" });
     expect(res.status).toBe(409);
     expect(String(json.error)).toMatch(/already have a plan/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("a plan that already ended (its webhook missed) does not block checkout", async () => {
+    setup({ plan99: true });
+    h.rows.ink_balances = { stripe_customer_id: "cus_1", stripe_subscription_id: "sub_old", tier: "premium" };
+    h.stripe.subscriptions = { ...(h.stripe.subscriptions ?? {}), retrieve: vi.fn(async () => ({ id: "sub_old", status: "canceled" })) };
+    const { res, create } = await checkout({ tier: "premium" });
+    expect(res.status).toBe(200);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("can't check the existing plan: refused with a retry message, never a second subscription", async () => {
+    setup({ plan99: true });
+    h.rows.ink_balances = { stripe_customer_id: "cus_1", stripe_subscription_id: "sub_x", tier: "premium" };
+    h.stripe.subscriptions = { ...(h.stripe.subscriptions ?? {}), retrieve: vi.fn(async () => { throw new Error("stripe down"); }) };
+    const { res, create } = await checkout({ tier: "premium" });
+    expect(res.status).toBe(503);
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -529,6 +548,30 @@ describe("webhook", () => {
       data: { object: { id: "sub_gift", customer: "cus_1", status: "canceled" } },
     });
     expect(balanceWrites[0].payload).toMatchObject({ tier: "free", ink_balance: 0, stripe_subscription_id: null });
+  });
+
+  it("a gifted month starting (subscription.updated, trialing) keeps Premium with 1,500 Ink, never a freeze", async () => {
+    setup({ plan99: true });
+    h.rows.ink_balances = { user_id: "user_1" };
+    const { res, balanceWrites } = await webhook({
+      type: "customer.subscription.updated",
+      data: { object: { id: "sub_gift", customer: "cus_1", status: "trialing", items: { data: [{ price: { id: P99 } }] } } },
+    });
+    expect(res.status).toBe(200);
+    expect(balanceWrites.some((w: Call) => w.payload?.ink_balance === 0)).toBe(false);
+    expect(balanceWrites[0]).toMatchObject({ op: "upsert", payload: { user_id: "user_1", tier: "premium", ink_balance: 1500, stripe_subscription_id: "sub_gift" } });
+  });
+
+  it("the gifted month's $0 first invoice refills Premium Ink and earns no commission", async () => {
+    setup({ plan99: true });
+    h.rows.ink_balances = { user_id: "user_1", tier: "premium" };
+    const { res, balanceWrites } = await webhook({
+      type: "invoice.payment_succeeded",
+      data: { object: { id: "in_0", customer: "cus_1", billing_reason: "subscription_create", amount_paid: 0 } },
+    });
+    expect(res.status).toBe(200);
+    expect(balanceWrites[0].payload).toMatchObject({ ink_balance: 1500 });
+    expect(h.calls.filter((c: Call) => c.table === "partner_commissions")).toHaveLength(0);
   });
 
   it("an unknown price changes nothing", async () => {

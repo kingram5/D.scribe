@@ -197,8 +197,22 @@ export async function setPromotionCodeActive(promotionCodeId: string | null, act
 
 /** Has this Stripe customer ever had a subscription? The 50% is for first-time subscribers. */
 export async function hadSubscriptionBefore(customerId: string): Promise<boolean> {
-  const subs = await stripe.subscriptions.list({ customer: customerId, status: "all", limit: 1 });
-  return subs.data.length > 0;
+  const subs = await stripe.subscriptions.list({ customer: customerId, status: "all", limit: 20 });
+  return subs.data.some((s) => !isUnpaidGiftMonth(s));
+}
+
+// A gifted Premium month that ended without them ever paying (no card at day
+// 30, or refunded) does not use up first-time offers (Founding price, a
+// creator's discount): BMO pick 2026-12-12, Kyle to confirm. A gift trial that
+// converted and was cancelled later ended after its trial, so it still counts.
+export function isUnpaidGiftMonth(s: Pick<Stripe.Subscription, "metadata" | "status" | "ended_at" | "trial_end">): boolean {
+  return (
+    s.metadata?.kind === "gift" &&
+    (s.status === "canceled" || s.status === "incomplete_expired") &&
+    s.ended_at != null &&
+    s.trial_end != null &&
+    s.ended_at <= s.trial_end + 3600
+  );
 }
 
 // ── comp Premium for active partners ─────────────────────────────────────────

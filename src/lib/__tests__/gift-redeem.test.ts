@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   activated: [] as unknown[],
   calls: [] as Array<{ fn: string; args: unknown[] }>,
   sub: null as null | Record<string, unknown>,
+  customer: { invoice_settings: { default_payment_method: null as string | null } } as Record<string, unknown>,
   failOn: null as null | string,
   logged: { error: [] as unknown[], warn: [] as unknown[] },
 }));
@@ -31,6 +32,7 @@ function record(fn: string) {
       return Promise.resolve({ id: "sub_new", trial_end: NOW / 1000 + params.trial_period_days * DAY });
     }
     if (fn === "subscriptions.retrieve") return Promise.resolve(h.sub);
+    if (fn === "customers.retrieve") return Promise.resolve(h.customer);
     if (fn === "customers.createBalanceTransaction") return Promise.resolve({ id: "cbtxn_1" });
     return Promise.resolve({});
   };
@@ -38,7 +40,11 @@ function record(fn: string) {
 
 vi.mock("@/lib/stripe", () => ({
   stripe: {
-    customers: { create: record("customers.create"), createBalanceTransaction: record("customers.createBalanceTransaction") },
+    customers: {
+      create: record("customers.create"),
+      retrieve: record("customers.retrieve"),
+      createBalanceTransaction: record("customers.createBalanceTransaction"),
+    },
     subscriptions: {
       create: record("subscriptions.create"),
       retrieve: record("subscriptions.retrieve"),
@@ -97,6 +103,7 @@ beforeEach(() => {
   h.activated = [];
   h.calls = [];
   h.sub = null;
+  h.customer = { invoice_settings: { default_payment_method: null } };
   h.failOn = null;
   h.logged = { error: [], warn: [] };
 });
@@ -259,11 +266,20 @@ describe("endRefundedGift", () => {
   const refund = { outcome: "refunded_used" as const, userId: USER.id, kind: "trial" as const, subscriptionId: "sub_new" };
 
   it("ends an unpaid gifted trial", async () => {
-    h.sub = { id: "sub_new", status: "trialing", default_payment_method: null };
+    h.sub = { id: "sub_new", status: "trialing", default_payment_method: null, customer: "cus_new" };
     const { endRefundedGift } = await import("@/lib/gift-redeem");
     await endRefundedGift(refund);
     expect(call("subscriptions.cancel")!.args[0]).toBe("sub_new");
     expect(h.logged.error).toEqual([]);
+  });
+
+  it("a card added under Billing (on the customer, not the subscription) means they chose to pay: never cancelled", async () => {
+    h.sub = { id: "sub_new", status: "trialing", default_payment_method: null, customer: "cus_new" };
+    h.customer = { invoice_settings: { default_payment_method: "pm_portal" } };
+    const { endRefundedGift } = await import("@/lib/gift-redeem");
+    await endRefundedGift(refund);
+    expect(call("subscriptions.cancel")).toBeUndefined();
+    expect(h.logged.error).toHaveLength(1);
   });
 
   it("leaves a trial with a card on it, a credit, or an extension for a person to look at", async () => {

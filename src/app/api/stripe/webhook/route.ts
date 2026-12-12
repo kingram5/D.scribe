@@ -6,8 +6,9 @@ import { logger } from "@/lib/logger";
 import { grantTopupPurchase, clawbackTopupPurchase } from "@/lib/topup-purchases";
 import { isTopupSku, renewalRefillPayload } from "@/lib/topups";
 import { attributeCheckout, recordInvoiceCommission, voidCommissionsForPayment } from "@/lib/partners";
-import { carryFreeInk } from "@/lib/carry-free-ink";
+import { activateSubscription } from "@/lib/subscription-activation";
 import { GIFT_KIND, clawbackGiftPayment, markGiftPaid } from "@/lib/gift-codes";
+import { endRefundedGift } from "@/lib/gift-redeem";
 
 // Creator-program bookkeeping always runs AFTER the entitlement work and can
 // never undo or fail it: a partner bug must not cost anyone their paid plan.
@@ -20,45 +21,6 @@ async function partnerSideEffect(label: string, eventId: string, fn: () => Promi
 }
 
 export const dynamic = "force-dynamic";
-
-async function activateSubscription(
-  userId: string,
-  tier: string,
-  subscriptionId: string,
-  customerId: string
-) {
-  const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-  // dahlia (2026-04-22): billing-period fields moved off the subscription onto its items.
-  const item = subscription.items.data[0];
-  if (!item) throw new Error(`Subscription ${subscriptionId} has no items`);
-  const periodStart = new Date(item.current_period_start * 1000).toISOString();
-  const periodEnd = new Date(item.current_period_end * 1000).toISOString();
-
-  const supabase = createServerClient();
-
-  // Unspent free-trial Ink moves to the user's "extra" (refill) Ink before the
-  // plan allotment overwrites ink_balance (Kyle 2026-12-01). Free-tier rows only,
-  // once, never throws; it lives in src/lib/carry-free-ink.ts so the upsert
-  // below still never touches refill columns (guarded in topups.test.ts).
-  const carried = await carryFreeInk(supabase, userId);
-  if (carried > 0) logger.info("Carried free-trial Ink into the new plan", { route: "/api/stripe/webhook", meta: { user_id: userId, carried } });
-
-  const { error } = await supabase
-    .from("ink_balances")
-    .upsert({
-      user_id: userId,
-      tier,
-      ink_balance: TIER_INK[tier] ?? 0,
-      stripe_subscription_id: subscriptionId,
-      stripe_customer_id: customerId,
-      current_period_start: periodStart,
-      current_period_end: periodEnd,
-      tts_chars_used: 0,
-      tts_period_start: new Date().toISOString(),
-      ink_period_start: new Date().toISOString(),
-    });
-  if (error) throw new Error(`activateSubscription upsert failed: ${error.message}`);
-}
 
 // Zero spendable Ink but keep the tier — used when a payment fails and the
 // subscription enters dunning. A later successful charge refills via
@@ -309,14 +271,15 @@ async function handleStripeEvent(event: Stripe.Event) {
     }
     if (paymentIntent) {
       const pi = paymentIntent;
-      // A refunded gift voids its code (or takes back a redeemed grant) and stops
-      // here: it must never fall through to revoking the giver's own plan.
+      // A refunded gift voids its code (or ends the gifted month it started) and
+      // stops here: it must never fall through to revoking the giver's own plan.
       const gift = await clawbackGiftPayment(pi);
-      if (gift !== "none") {
+      if (gift.outcome !== "none") {
         logger.warn("Gift payment refunded/disputed", {
           route: "/api/stripe/webhook",
-          meta: { payment_intent: pi, type: event.type, result: gift },
+          meta: { payment_intent: pi, type: event.type, result: gift.outcome },
         });
+        if (gift.outcome === "refunded_used") await endRefundedGift(gift);
         return;
       }
       await partnerSideEffect("void commission", event.id, () => voidCommissionsForPayment(pi));

@@ -152,7 +152,10 @@ describe("subscription lifecycle must not write topup_*", () => {
   });
 
   it("activateSubscription upsert does not mention topup_*", () => {
-    const activate = webhook.slice(webhook.indexOf("async function activateSubscription"), webhook.indexOf("async function freezeInk"));
+    // Moved out of the webhook 2026-12-12 so a redeemed gift month starts Premium the same way.
+    const activate = fs.readFileSync(path.resolve(__dirname, "../subscription-activation.ts"), "utf8");
+    expect(activate).toMatch(/export async function activateSubscription/);
+    expect(webhook).toMatch(/import \{ activateSubscription \} from "@\/lib\/subscription-activation"/);
     expect(activate).not.toMatch(/topup_/);
   });
 });

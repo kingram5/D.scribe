@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   GIFT_INK,
   GIFT_TTS_CHARS,
+  GIFT_DAYS,
   cleanGiftText,
   formatGiftCode,
   generateGiftCode,
@@ -72,7 +73,8 @@ describe("giver-supplied text", () => {
     expect(giftRedeemUrl("https://www.d-scribe.app", "ABCD1234EFGH")).toBe("https://www.d-scribe.app/redeem?code=ABCD-1234-EFGH");
   });
 
-  it("grants one Premium month's allotment", () => {
+  it("grants 30 days of Premium (copy shows the month's allotment)", () => {
+    expect(GIFT_DAYS).toBe(30);
     expect(GIFT_INK).toBe(1500);
     expect(GIFT_TTS_CHARS).toBe(60000);
   });
@@ -98,7 +100,8 @@ describe("webhook keeps gifts on their own path", () => {
     expect(claw).toBeLessThan(handler.indexOf("voidCommissionsForPayment(pi)"));
     expect(claw).toBeLessThan(handler.indexOf("clawbackTopupPurchase(paymentIntent)"));
     expect(claw).toBeLessThan(handler.indexOf("await revokeEntitlement(customerId)"));
-    expect(handler.slice(claw, handler.indexOf("voidCommissionsForPayment(pi)"))).toMatch(/if \(gift !== "none"\)[\s\S]*?return;/);
+    const block = handler.slice(claw, handler.indexOf("voidCommissionsForPayment(pi)"));
+    expect(block).toMatch(/if \(gift\.outcome !== "none"\)[\s\S]*?endRefundedGift\(gift\)[\s\S]*?return;/);
   });
 });
 
@@ -121,21 +124,23 @@ describe("gift checkout route", () => {
 describe("migration 034", () => {
   const sql = read("../../../supabase/migrations/034_gift_codes.sql");
 
-  it("locks the table to the service role", () => {
+  it("locks the table and every function to the service role", () => {
     expect(sql).toMatch(/alter table public\.gift_codes enable row level security;/);
     expect(sql).not.toMatch(/create policy/i);
-    expect(sql).toMatch(/revoke execute on function public\.redeem_gift_code\(text, uuid\) from public, anon, authenticated;/);
-    expect(sql).toMatch(/revoke execute on function public\.clawback_gift_payment\(text\) from public, anon, authenticated;/);
+    for (const fn of [
+      "claim_gift_code\\(text, uuid\\)",
+      "finish_gift_redeem\\(uuid, uuid, text, text, text, timestamptz\\)",
+      "release_gift_claim\\(uuid, uuid\\)",
+      "clawback_gift_payment\\(text\\)",
+    ]) {
+      expect(sql).toMatch(new RegExp(`revoke execute on function public\\.${fn} from public, anon, authenticated;`));
+      expect(sql).toMatch(new RegExp(`grant  execute on function public\\.${fn} to service_role;`));
+    }
   });
 
-  it("only ever writes the extra (topup_*) buckets on ink_balances", () => {
-    const writes = sql.match(/update public\.ink_balances b\s+set[\s\S]*?where/g) ?? [];
-    expect(writes).toHaveLength(2);
-    for (const w of writes) {
-      expect(w).not.toMatch(/\btier\b|ink_balance\s*=|stripe_/);
-      expect(w).toMatch(/topup_ink = /);
-      expect(w).toMatch(/topup_tts_chars = /);
-    }
+  it("never writes the wallet: Premium comes from a Stripe subscription, not SQL", () => {
+    expect(sql).not.toMatch(/update public\.ink_balances/i);
+    expect(sql).not.toMatch(/insert into public\.ink_balances/i);
   });
 
   it("claims only a paid code, under a row lock", () => {

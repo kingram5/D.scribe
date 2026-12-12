@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GiftBuyForm } from "@/components/gift/GiftBuyForm";
-import { GIFT_BOOKS, GIFT_INK, GIFT_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
+import { GIFT_BOOKS, GIFT_DAYS, GIFT_INK, GIFT_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
 import { SITE_URL } from "@/lib/site";
 
 const price = `$${GIFT_PRICE_CENTS / 100}`;
 
 export const metadata: Metadata = {
   title: "Give D.scribe as a Gift — Help Someone Write Their Book",
-  description: `Give someone the book they keep talking about. One ${price} gift: ${GIFT_INK.toLocaleString("en-US")} Ink, enough for ${GIFT_BOOKS}. Never expires. You get a code and a printable card right away.`,
+  description: `Give someone the book they keep talking about: ${GIFT_DAYS} days of D.scribe Premium for ${price}, enough for ${GIFT_BOOKS}. No card needed to redeem. You get a code and a printable card right away.`,
   alternates: { canonical: `${SITE_URL}/gift` },
 };
 
@@ -16,16 +16,16 @@ const serif = "var(--font-playfair), var(--font-lora), serif";
 const sans = "var(--font-inter), var(--font-manrope), sans-serif";
 
 const POINTS: { title: string; body: string }[] = [
-  { title: `Enough for ${GIFT_BOOKS}`, body: `${GIFT_INK.toLocaleString("en-US")} Ink, the same amount a month of Premium carries. They talk, T.H.E.O. asks the questions, and D.scribe shapes it into chapters.` },
+  { title: `${GIFT_DAYS} days of Premium`, body: `The full plan, with ${GIFT_INK.toLocaleString("en-US")} Ink: enough for ${GIFT_BOOKS}. They talk, T.H.E.O. asks the questions, and D.scribe shapes it into chapters.` },
   { title: "Voice included", body: `${GIFT_VOICE.charAt(0).toUpperCase()}${GIFT_VOICE.slice(1)} of T.H.E.O. reading their pages aloud.` },
-  { title: "Never expires", body: "They can start tonight or next summer. It works on a new or an existing account, and it never turns into a subscription." },
+  { title: "Starts when they're ready", body: `The code never expires, and the ${GIFT_DAYS} days start the day they redeem it. No card needed. After that they can keep going at ${price}/month or simply stop. Nothing charges them unless they choose to.` },
   { title: "Yours to hand over", body: "Right after checkout you get the code, a link, and a card you can print, text or email. No D.scribe account needed to buy." },
 ];
 
 const STEPS = [
   "Add their name and a note if you like, then check out.",
   "You get the gift code and a printable card on the spot.",
-  `They open the link, make a free account, and the gift is theirs.`,
+  `They open the link, make a free account, and their ${GIFT_DAYS} days of Premium start.`,
 ];
 
 export default function GiftPage() {
@@ -65,7 +65,7 @@ export default function GiftPage() {
           </ol>
           <GiftBuyForm price={price} />
           <p style={{ fontFamily: sans, fontSize: 13, lineHeight: 1.6, color: "#8F8677", marginTop: 20 }}>
-            Gift codes never expire and can&apos;t be exchanged for cash. If the code hasn&apos;t been used yet, we&apos;ll refund it in
+            Gift codes never expire and can&apos;t be exchanged for cash. If they already pay for D.scribe, the gift covers their next bill instead. If the code hasn&apos;t been used yet, we&apos;ll refund it in
             full: write to <a href="mailto:kyle@d-scribe.app" style={{ color: "#C8C0B4" }}>kyle@d-scribe.app</a>.
             Already have a code? <Link href="/redeem" style={{ color: "#C17A47" }}>Redeem it here</Link>.
           </p>

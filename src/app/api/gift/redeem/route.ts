@@ -3,12 +3,13 @@ import { requireAuth } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { ensureBalance } from "@/lib/ink";
 import { logger } from "@/lib/logger";
-import { redeemGift } from "@/lib/gift-codes";
+import { redeemGiftForUser } from "@/lib/gift-redeem";
 import { normalizeGiftCode } from "@/lib/gift-rules";
 
-// Redeem a gift code (Kyle 2026-12-12). Signed-in only. The claim and the grant
-// happen in one SQL transaction (redeem_gift_code, migration 034); the grant
-// lands in the never-expiring extra buckets and never changes the plan.
+// Redeem a gift code (Kyle 2026-12-12): 30 days of Premium, no card. Signed-in
+// only. The code is claimed in SQL first (claim_gift_code, migration 034), then
+// src/lib/gift-redeem.ts starts the Stripe trial, extends one, or credits a
+// paying subscriber's next bill.
 export const dynamic = "force-dynamic";
 
 const MESSAGES: Record<string, { status: number; error: string }> = {
@@ -36,16 +37,16 @@ export async function POST(req: NextRequest) {
 
   try {
     await ensureBalance(user.id);
-    const result = await redeemGift(code, user.id);
-    if (result.outcome === "redeemed" || result.outcome === "already_yours") {
-      if (result.outcome === "redeemed") {
-        logger.info("Gift redeemed", { route: "/api/gift/redeem", meta: { user_id: user.id } });
+    const result = await redeemGiftForUser(code, { id: user.id, email: user.email });
+    if (result.ok) {
+      if (!result.already) {
+        logger.info("Gift redeemed", { route: "/api/gift/redeem", meta: { user_id: user.id, kind: result.landing.kind } });
       }
       return NextResponse.json({
         ok: true,
-        already: result.outcome === "already_yours",
-        ink: result.ink,
-        tts_chars: result.ttsChars,
+        already: result.already,
+        kind: result.landing.kind,
+        premium_until: result.landing.premiumUntil,
       });
     }
     const m = MESSAGES[result.outcome] ?? MESSAGES.not_found;

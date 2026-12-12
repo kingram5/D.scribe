@@ -7,7 +7,12 @@ import { PLAN_99 } from "@/lib/tiers";
 /** What a giver pays, in cents. One price, one gift. */
 export const GIFT_PRICE_CENTS = 9900;
 
-/** What the recipient gets: one Premium month's allotment, never expiring. */
+/**
+ * What the recipient gets: 30 days of Premium, starting the day they redeem
+ * (Kyle 2026-12-12). No card needed; on day 30 they add one to keep going or
+ * drop back to free. GIFT_INK and GIFT_TTS_CHARS are the month's allotment, for copy.
+ */
+export const GIFT_DAYS = 30;
 export const GIFT_INK = 1500;
 export const GIFT_TTS_CHARS = 60000;
 
@@ -68,7 +73,7 @@ export function giftRedeemUrl(siteUrl: string, code: string): string {
 export function giftShareText(input: { code: string; siteUrl: string; toName?: string | null; fromName?: string | null; message?: string | null }): string {
   const hi = input.toName ? `${input.toName}, ` : "";
   const lines = [
-    `${hi}I got you D.Scribe. It turns the way you talk into a finished book.`,
+    `${hi}I got you a month of D.Scribe Premium. It turns the way you talk into a finished book.`,
     input.message ? `\n${input.message}` : "",
     `\nYour gift code: ${formatGiftCode(input.code)}`,
     `Claim it here: ${giftRedeemUrl(input.siteUrl, input.code)}`,

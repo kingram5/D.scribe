@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getUser } from "@/lib/auth";
 import { RedeemForm } from "@/components/gift/RedeemForm";
-import { GIFT_BOOKS, GIFT_INK, formatGiftCode, normalizeGiftCode } from "@/lib/gift-rules";
+import { GIFT_BOOKS, GIFT_DAYS, GIFT_INK, formatGiftCode, normalizeGiftCode } from "@/lib/gift-rules";
 
 // Where a gift recipient lands. Public on purpose: a signed-out visitor sees the
 // gift and a sign-in button that brings them straight back here with the code.
@@ -32,8 +32,8 @@ export default async function RedeemPage({ searchParams }: { searchParams: Promi
           Someone believes you have a book in you.
         </h1>
         <p style={{ fontFamily: sans, fontSize: 16, lineHeight: 1.6, color: "#C8C0B4", marginTop: 16 }}>
-          Your gift adds {GIFT_INK.toLocaleString("en-US")} Ink to your D.scribe account, enough for {GIFT_BOOKS}, plus voice.
-          It never expires and it&apos;s not a subscription: nothing will ever charge you.
+          Your gift is {GIFT_DAYS} days of D.scribe Premium, starting today: {GIFT_INK.toLocaleString("en-US")} Ink, enough for {GIFT_BOOKS},
+          plus voice. No card needed. Nothing charges you unless you choose to keep going after the {GIFT_DAYS} days.
         </p>
         <RedeemForm initialCode={initial} signedIn={Boolean(user)} email={user?.email ?? null} />
       </div>

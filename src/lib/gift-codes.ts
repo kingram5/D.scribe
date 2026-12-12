@@ -6,32 +6,32 @@
 //   returns there: it must never reach activateSubscription or partner bookkeeping.
 // - Marking paid is idempotent: only a pending row flips to paid, so a webhook
 //   replay and the thanks page doing the same work can't double anything.
-// - The grant goes into the extra buckets only (topup_*), inside one SQL
-//   transaction with the claim (redeem_gift_code).
+// - Redeeming claims the code for one user in SQL (claim_gift_code) BEFORE any
+//   Stripe work, so two people can never both start a month from one code.
+//   The Stripe side (a 30-day Premium trial with no card) is src/lib/gift-redeem.ts.
 // - A refunded gift payment is caught by clawback_gift_payment and RETURNS
 //   before revokeEntitlement, so buying a gift can never cost the giver their plan.
 
 import type Stripe from "stripe";
 import { createServerClient } from "@/lib/supabase";
 import { logger } from "@/lib/logger";
-import { GIFT_INK, GIFT_TTS_CHARS, generateGiftCode } from "@/lib/gift-rules";
+import { GIFT_DAYS, generateGiftCode } from "@/lib/gift-rules";
 
 export const GIFT_KIND = "gift";
 
 export type GiftRow = {
   id: string;
   code: string;
-  status: "pending" | "paid" | "redeemed" | "void" | "clawed_back";
+  status: "pending" | "paid" | "claimed" | "redeemed" | "void" | "refunded_used";
   stripe_session_id: string | null;
   from_name: string | null;
   to_name: string | null;
   message: string | null;
-  grant_ink: number;
-  grant_tts_chars: number;
+  grant_days: number;
   paid_at: string | null;
 };
 
-const GIFT_COLUMNS = "id, code, status, stripe_session_id, from_name, to_name, message, grant_ink, grant_tts_chars, paid_at";
+const GIFT_COLUMNS = "id, code, status, stripe_session_id, from_name, to_name, message, grant_days, paid_at";
 
 /** Insert a pending gift with a fresh code. Retries on the (astronomically rare) code collision. */
 export async function createPendingGift(input: {
@@ -50,8 +50,7 @@ export async function createPendingGift(input: {
         from_name: input.fromName,
         to_name: input.toName,
         message: input.message,
-        grant_ink: GIFT_INK,
-        grant_tts_chars: GIFT_TTS_CHARS,
+        grant_days: GIFT_DAYS,
       })
       .select("id, code")
       .single();
@@ -126,27 +125,74 @@ export async function giftById(giftId: string): Promise<GiftRow | null> {
   return (data as GiftRow | null) ?? null;
 }
 
-export type RedeemOutcome = "redeemed" | "already_yours" | "used" | "unpaid" | "void" | "not_found";
+export type GiftKind = "trial" | "extended" | "credit";
+export type ClaimOutcome = "claimed" | "already_yours" | "used" | "unpaid" | "void" | "not_found";
+export type GiftClaim = {
+  outcome: ClaimOutcome;
+  giftId: string | null;
+  grantDays: number;
+  amountCents: number;
+  premiumUntil: string | null;
+  kind: GiftKind | null;
+};
 
-/** Claim + grant in one SQL transaction. The ink_balances row must exist first (ensureBalance). */
-export async function redeemGift(code: string, userId: string): Promise<{ outcome: RedeemOutcome; ink: number; ttsChars: number }> {
+/** Claim a paid code for this user before any Stripe work (claim_gift_code, migration 034). */
+export async function claimGift(code: string, userId: string): Promise<GiftClaim> {
   const supabase = createServerClient();
-  const { data, error } = await supabase.rpc("redeem_gift_code", { p_code: code, p_user_id: userId });
-  if (error) throw new Error(`redeem_gift_code failed: ${error.message}`);
+  const { data, error } = await supabase.rpc("claim_gift_code", { p_code: code, p_user_id: userId });
+  if (error) throw new Error(`claim_gift_code failed: ${error.message}`);
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row) throw new Error("redeem_gift_code returned no row");
+  if (!row) throw new Error("claim_gift_code returned no row");
   return {
-    outcome: row.out_outcome as RedeemOutcome,
-    ink: Number(row.out_ink ?? 0),
-    ttsChars: Number(row.out_tts_chars ?? 0),
+    outcome: row.out_outcome as ClaimOutcome,
+    giftId: (row.out_gift_id as string | null) ?? null,
+    grantDays: Number(row.out_grant_days ?? 0),
+    amountCents: Number(row.out_amount_cents ?? 0),
+    premiumUntil: (row.out_premium_until as string | null) ?? null,
+    kind: (row.out_kind as GiftKind | null) ?? null,
   };
 }
+
+/** Record how a claimed gift landed. False = the row was not this user's claim. */
+export async function finishGiftRedeem(
+  giftId: string,
+  userId: string,
+  landing: { kind: GiftKind; subscriptionId: string | null; balanceTxn: string | null; premiumUntil: string | null },
+): Promise<boolean> {
+  const supabase = createServerClient();
+  const { data, error } = await supabase.rpc("finish_gift_redeem", {
+    p_gift_id: giftId,
+    p_user_id: userId,
+    p_kind: landing.kind,
+    p_subscription_id: landing.subscriptionId,
+    p_balance_txn: landing.balanceTxn,
+    p_premium_until: landing.premiumUntil,
+  });
+  if (error) throw new Error(`finish_gift_redeem failed: ${error.message}`);
+  return data === true;
+}
+
+/** Hand a claim back (the Stripe step failed before it changed anything). */
+export async function releaseGiftClaim(giftId: string, userId: string): Promise<void> {
+  const supabase = createServerClient();
+  const { error } = await supabase.rpc("release_gift_claim", { p_gift_id: giftId, p_user_id: userId });
+  if (error) throw new Error(`release_gift_claim failed: ${error.message}`);
+}
+
+export type GiftRefund = {
+  outcome: "none" | "voided" | "refunded_used" | "already";
+  userId: string | null;
+  kind: GiftKind | null;
+  subscriptionId: string | null;
+};
+
+const NOT_A_GIFT: GiftRefund = { outcome: "none", userId: null, kind: null, subscriptionId: null };
 
 /**
  * Refund / chargeback of a payment. 'none' = not a gift payment (carry on with
  * the other refund paths); anything else = it was a gift, and the caller stops.
  */
-export async function clawbackGiftPayment(paymentIntent: string): Promise<"none" | "voided" | "clawed_back" | "already"> {
+export async function clawbackGiftPayment(paymentIntent: string): Promise<GiftRefund> {
   const supabase = createServerClient();
   const { data, error } = await supabase.rpc("clawback_gift_payment", { p_payment_intent: paymentIntent });
   if (error) {
@@ -154,10 +200,17 @@ export async function clawbackGiftPayment(paymentIntent: string): Promise<"none"
     // payment. Never block the subscription and top-up refund paths on it.
     if (error.code === "PGRST202" || error.code === "42883") {
       logger.warn("clawback_gift_payment missing (migration 034 not applied); treating as not a gift", { route: "gift" });
-      return "none";
+      return NOT_A_GIFT;
     }
     throw new Error(`clawback_gift_payment failed: ${error.message}`);
   }
-  const result = typeof data === "string" ? data : "none";
-  return result === "voided" || result === "clawed_back" || result === "already" ? result : "none";
+  const row = Array.isArray(data) ? data[0] : data;
+  const outcome = row?.out_outcome;
+  if (outcome !== "voided" && outcome !== "refunded_used" && outcome !== "already") return NOT_A_GIFT;
+  return {
+    outcome,
+    userId: (row.out_user_id as string | null) ?? null,
+    kind: (row.out_kind as GiftKind | null) ?? null,
+    subscriptionId: (row.out_subscription_id as string | null) ?? null,
+  };
 }

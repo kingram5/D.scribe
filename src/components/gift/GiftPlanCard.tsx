@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { GIFT_BOOKS, GIFT_INK, GIFT_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
+import { GIFT_BOOKS, GIFT_DAYS, GIFT_INK, GIFT_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
 
 const sans = "var(--font-inter), var(--font-manrope), sans-serif";
 
 const LINES = [
-  `${GIFT_INK.toLocaleString("en-US")} Ink, enough for ${GIFT_BOOKS}`,
+  `${GIFT_DAYS} days of Premium: ${GIFT_INK.toLocaleString("en-US")} Ink, enough for ${GIFT_BOOKS}`,
   `${GIFT_VOICE.charAt(0).toUpperCase()}${GIFT_VOICE.slice(1)} of voice`,
-  "Never expires, never renews",
+  "Starts when they redeem, no card needed",
   "Code and printable card right after checkout",
 ];
 
@@ -31,7 +31,7 @@ export default function GiftPlanCard() {
         <span style={{ fontSize: 16, fontWeight: 500, color: "#A89F94" }}> one time</span>
       </div>
       <p style={{ fontFamily: sans, fontSize: 14, color: "#A89F94", lineHeight: 1.6, margin: "14px 0 22px" }}>
-        For the parent with the stories or the pastor with the sermons. They redeem a code and start talking.
+        For the parent with the stories or the pastor with the sermons. They redeem a code and start talking. Nothing renews unless they choose to.
       </p>
       <ul style={{ listStyle: "none", padding: 0, margin: "0 0 28px", display: "flex", flexDirection: "column", gap: 10 }}>
         {LINES.map((line) => (

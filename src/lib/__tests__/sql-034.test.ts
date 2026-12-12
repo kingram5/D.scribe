@@ -4,168 +4,191 @@ import path from "path";
 import { PGlite } from "@electric-sql/pglite";
 
 /**
- * Runs migration 034 (gift codes) for real, in an embedded Postgres, on top of
- * a stub of the ink_balances columns it touches (001 + 023). Proves the claim,
- * the grant, the replay and the refund paths rather than trusting a mock.
+ * Runs migration 034 (gift codes) for real, in an embedded Postgres. Proves the
+ * claim, the finish, the hand-back, the replay and the refund paths rather
+ * than trusting a mock. Premium itself comes from Stripe (src/lib/gift-redeem.ts),
+ * so the migration never touches ink_balances; the stub only has to provide
+ * the roles and the auth.users reference.
  */
 
 const STUB = `
 create role anon; create role authenticated; create role service_role;
 create schema auth;
 create table auth.users (id uuid primary key);
-create table ink_balances (
-  user_id uuid primary key,
-  tier text not null default 'free',
-  ink_balance numeric not null default 10,
-  topup_ink numeric not null default 0,
-  topup_tts_chars int not null default 0,
-  stripe_subscription_id text
-);
 `;
 
 const MIGRATION = readFileSync(path.resolve(__dirname, "../../../supabase/migrations/034_gift_codes.sql"), "utf8");
 const ALICE = "11111111-1111-4111-8111-111111111111";
 const BOB = "22222222-2222-4222-8222-222222222222";
+const UNTIL = "2027-01-11T12:00:00.000Z";
 
 let db: PGlite;
 
 async function gift(code: string, status: string, pi: string | null = null) {
-  await db.query(
-    `insert into gift_codes (code, status, stripe_payment_intent, grant_ink, grant_tts_chars) values ($1, $2, $3, 1500, 60000)`,
+  const r = await db.query<{ id: string }>(
+    `insert into gift_codes (code, status, stripe_payment_intent, amount_cents) values ($1, $2, $3, 9900) returning id`,
     [code, status, pi],
   );
+  return r.rows[0].id;
 }
 
-async function redeem(code: string, user: string) {
-  const r = await db.query<{ out_outcome: string; out_ink: string; out_tts_chars: number }>(
-    `select * from redeem_gift_code($1, $2)`,
-    [code, user],
+type Claim = { out_outcome: string; out_gift_id: string | null; out_grant_days: number; out_amount_cents: number; out_premium_until: Date | null; out_kind: string | null };
+
+async function claim(code: string, user: string) {
+  const r = await db.query<Claim>(`select * from claim_gift_code($1, $2)`, [code, user]);
+  return r.rows[0];
+}
+
+async function finish(id: string, user: string, kind = "trial", sub: string | null = "sub_1", txn: string | null = null, until: string | null = UNTIL) {
+  const r = await db.query<{ finish_gift_redeem: boolean }>(`select finish_gift_redeem($1, $2, $3, $4, $5, $6)`, [id, user, kind, sub, txn, until]);
+  return r.rows[0].finish_gift_redeem;
+}
+
+async function release(id: string, user: string) {
+  const r = await db.query<{ release_gift_claim: boolean }>(`select release_gift_claim($1, $2)`, [id, user]);
+  return r.rows[0].release_gift_claim;
+}
+
+async function clawback(pi: string) {
+  const r = await db.query<{ out_outcome: string; out_user_id: string | null; out_kind: string | null; out_subscription_id: string | null }>(
+    `select * from clawback_gift_payment($1)`,
+    [pi],
   );
   return r.rows[0];
 }
 
-async function clawback(pi: string) {
-  const r = await db.query<{ clawback_gift_payment: string }>(`select clawback_gift_payment($1)`, [pi]);
-  return r.rows[0].clawback_gift_payment;
-}
-
-async function wallet(user: string) {
-  const r = await db.query<{ tier: string; ink_balance: string; topup_ink: string; topup_tts_chars: number; stripe_subscription_id: string | null }>(
-    `select tier, ink_balance, topup_ink, topup_tts_chars, stripe_subscription_id from ink_balances where user_id = $1`,
-    [user],
+async function row(code: string) {
+  const r = await db.query<{ status: string; redeemed_by: string | null; redeemed_kind: string | null; stripe_subscription_id: string | null; premium_until: Date | null; refunded_at: Date | null }>(
+    `select status, redeemed_by, redeemed_kind, stripe_subscription_id, premium_until, refunded_at from gift_codes where code = $1`,
+    [code],
   );
-  const w = r.rows[0];
-  return { tier: w.tier, ink_balance: Number(w.ink_balance), topup_ink: Number(w.topup_ink), topup_tts_chars: Number(w.topup_tts_chars), sub: w.stripe_subscription_id };
-}
-
-async function status(code: string) {
-  const r = await db.query<{ status: string; redeemed_by: string | null }>(`select status, redeemed_by from gift_codes where code = $1`, [code]);
   return r.rows[0];
 }
 
 beforeEach(async () => {
   db = new PGlite();
   await db.exec(STUB);
-  await db.exec(`insert into auth.users values ('${ALICE}'), ('${BOB}');`);
-  await db.exec(`insert into ink_balances (user_id) values ('${ALICE}');`);
-  await db.exec(`insert into ink_balances (user_id, tier, ink_balance, topup_ink, stripe_subscription_id) values ('${BOB}', 'premium', 1500, 7, 'sub_bob');`);
+  await db.query(`insert into auth.users (id) values ($1), ($2)`, [ALICE, BOB]);
   await db.exec(MIGRATION);
 });
 
-describe("migration 034 applies cleanly", () => {
-  it("re-runs without error (every statement guarded)", async () => {
+describe("migration 034 in a real Postgres", () => {
+  it("re-runs cleanly (every statement is guarded)", async () => {
     await db.exec(MIGRATION);
-    const r = await db.query<{ n: number }>(`select count(*)::int as n from gift_codes`);
-    expect(r.rows[0].n).toBe(0);
+    await gift("7KQ2M9XHTR4C", "paid");
+    expect((await claim("7KQ2M9XHTR4C", ALICE)).out_outcome).toBe("claimed");
   });
 
-  it("rejects a code that isn't 12 Crockford characters", async () => {
-    await expect(gift("ABCD1234EFG", "paid")).rejects.toThrow();
-    await expect(gift("ABCD1234EFGU", "paid")).rejects.toThrow();
-    await expect(gift("abcd1234efgh", "paid")).rejects.toThrow();
-  });
-});
-
-describe("redeem_gift_code", () => {
-  it("a pending (unpaid) code grants nothing", async () => {
-    await gift("AAAA1111BBBB", "pending");
-    expect((await redeem("AAAA1111BBBB", ALICE)).out_outcome).toBe("unpaid");
-    expect(await wallet(ALICE)).toMatchObject({ topup_ink: 0, topup_tts_chars: 0 });
-    expect((await status("AAAA1111BBBB")).status).toBe("pending");
+  it("refuses a malformed code and an unknown status", async () => {
+    await expect(gift("7kq2-m9xh-tr4c", "paid")).rejects.toThrow();
+    await expect(gift("7KQ2M9XHTR4C", "clawed_back")).rejects.toThrow();
   });
 
-  it("a paid code redeems once, into the extra buckets only", async () => {
-    await gift("AAAA1111BBBB", "paid");
-    const r = await redeem("AAAA1111BBBB", ALICE);
-    expect(r.out_outcome).toBe("redeemed");
-    expect(Number(r.out_ink)).toBe(1500);
-    expect(r.out_tts_chars).toBe(60000);
-    expect(await wallet(ALICE)).toEqual({ tier: "free", ink_balance: 10, topup_ink: 1500, topup_tts_chars: 60000, sub: null });
-    expect(await status("AAAA1111BBBB")).toEqual({ status: "redeemed", redeemed_by: ALICE });
+  it("an unpaid code can't be claimed", async () => {
+    await gift("7KQ2M9XHTR4C", "pending");
+    expect((await claim("7KQ2M9XHTR4C", ALICE)).out_outcome).toBe("unpaid");
+    expect((await row("7KQ2M9XHTR4C")).status).toBe("pending");
   });
 
-  it("the same user again gets already_yours with no second grant; anyone else gets used", async () => {
-    await gift("AAAA1111BBBB", "paid");
-    await redeem("AAAA1111BBBB", ALICE);
-    expect((await redeem("AAAA1111BBBB", ALICE)).out_outcome).toBe("already_yours");
-    expect((await redeem("AAAA1111BBBB", BOB)).out_outcome).toBe("used");
-    expect((await wallet(ALICE)).topup_ink).toBe(1500);
-    expect((await wallet(BOB)).topup_ink).toBe(7);
+  it("claims a paid code for one user and hands back its days and price", async () => {
+    await gift("7KQ2M9XHTR4C", "paid");
+    const c = await claim("7KQ2M9XHTR4C", ALICE);
+    expect(c.out_outcome).toBe("claimed");
+    expect(c.out_grant_days).toBe(30);
+    expect(c.out_amount_cents).toBe(9900);
+    const r = await row("7KQ2M9XHTR4C");
+    expect(r.status).toBe("claimed");
+    expect(r.redeemed_by).toBe(ALICE);
   });
 
-  it("stacks on a paying subscriber without touching their plan", async () => {
-    await gift("AAAA1111BBBB", "paid");
-    await redeem("AAAA1111BBBB", BOB);
-    expect(await wallet(BOB)).toEqual({ tier: "premium", ink_balance: 1500, topup_ink: 1507, topup_tts_chars: 60000, sub: "sub_bob" });
+  it("the same user may claim again (a retry resumes); anyone else is refused", async () => {
+    await gift("7KQ2M9XHTR4C", "paid");
+    const first = await claim("7KQ2M9XHTR4C", ALICE);
+    const again = await claim("7KQ2M9XHTR4C", ALICE);
+    expect(again.out_outcome).toBe("claimed");
+    expect(again.out_gift_id).toBe(first.out_gift_id);
+    expect((await claim("7KQ2M9XHTR4C", BOB)).out_outcome).toBe("used");
   });
 
-  it("unknown, voided and clawed-back codes grant nothing", async () => {
-    await gift("AAAA1111BBBB", "void");
-    await gift("CCCC2222DDDD", "clawed_back");
-    expect((await redeem("ZZZZ9999ZZZZ", ALICE)).out_outcome).toBe("not_found");
-    expect((await redeem("AAAA1111BBBB", ALICE)).out_outcome).toBe("void");
-    expect((await redeem("CCCC2222DDDD", ALICE)).out_outcome).toBe("void");
-    expect((await wallet(ALICE)).topup_ink).toBe(0);
+  it("finishing records how it landed; then it's already_yours for the owner and used for anyone else", async () => {
+    const id = await gift("7KQ2M9XHTR4C", "paid");
+    await claim("7KQ2M9XHTR4C", ALICE);
+    expect(await finish(id, ALICE)).toBe(true);
+    const r = await row("7KQ2M9XHTR4C");
+    expect(r.status).toBe("redeemed");
+    expect(r.redeemed_kind).toBe("trial");
+    expect(r.stripe_subscription_id).toBe("sub_1");
+    expect(new Date(r.premium_until as Date).toISOString()).toBe(UNTIL);
+
+    const mine = await claim("7KQ2M9XHTR4C", ALICE);
+    expect(mine.out_outcome).toBe("already_yours");
+    expect(mine.out_kind).toBe("trial");
+    expect(new Date(mine.out_premium_until as Date).toISOString()).toBe(UNTIL);
+    expect((await claim("7KQ2M9XHTR4C", BOB)).out_outcome).toBe("used");
   });
 
-  it("refuses (and changes nothing) when the redeemer has no wallet row yet", async () => {
-    await gift("AAAA1111BBBB", "paid");
-    const nobody = "33333333-3333-4333-8333-333333333333";
-    await expect(redeem("AAAA1111BBBB", nobody)).rejects.toThrow(/Ink balance not initialized/);
-    expect((await status("AAAA1111BBBB")).status).toBe("paid");
-  });
-});
-
-describe("clawback_gift_payment", () => {
-  it("a refund before redemption voids the code, and the code then grants nothing", async () => {
-    await gift("AAAA1111BBBB", "paid", "pi_1");
-    expect(await clawback("pi_1")).toBe("voided");
-    expect((await status("AAAA1111BBBB")).status).toBe("void");
-    expect((await redeem("AAAA1111BBBB", ALICE)).out_outcome).toBe("void");
+  it("only the claiming user can finish or release, and only from claimed", async () => {
+    const id = await gift("7KQ2M9XHTR4C", "paid");
+    expect(await finish(id, ALICE)).toBe(false); // not claimed yet
+    await claim("7KQ2M9XHTR4C", ALICE);
+    expect(await finish(id, BOB)).toBe(false);
+    expect(await release(id, BOB)).toBe(false);
+    expect((await row("7KQ2M9XHTR4C")).status).toBe("claimed");
+    expect(await finish(id, ALICE, "credit", "sub_9", "cbtxn_1", null)).toBe(true);
+    expect(await release(id, ALICE)).toBe(false); // a redeemed code is never handed back
+    expect((await row("7KQ2M9XHTR4C")).status).toBe("redeemed");
   });
 
-  it("a refund after redemption takes the grant back, floored at 0", async () => {
-    await gift("AAAA1111BBBB", "paid", "pi_1");
-    await redeem("AAAA1111BBBB", ALICE);
-    await db.exec(`update ink_balances set topup_ink = 200, topup_tts_chars = 100 where user_id = '${ALICE}'`); // spent most of it
-    expect(await clawback("pi_1")).toBe("clawed_back");
-    expect(await wallet(ALICE)).toMatchObject({ tier: "free", ink_balance: 10, topup_ink: 0, topup_tts_chars: 0 });
-    expect((await status("AAAA1111BBBB")).status).toBe("clawed_back");
+  it("a released claim goes back to paid and anyone can redeem it", async () => {
+    const id = await gift("7KQ2M9XHTR4C", "paid");
+    await claim("7KQ2M9XHTR4C", ALICE);
+    expect(await release(id, ALICE)).toBe(true);
+    const r = await row("7KQ2M9XHTR4C");
+    expect(r.status).toBe("paid");
+    expect(r.redeemed_by).toBeNull();
+    expect((await claim("7KQ2M9XHTR4C", BOB)).out_outcome).toBe("claimed");
   });
 
-  it("takes back only the gift from a subscriber who had extra Ink of their own", async () => {
-    await gift("AAAA1111BBBB", "paid", "pi_1");
-    await redeem("AAAA1111BBBB", BOB);
-    expect(await clawback("pi_1")).toBe("clawed_back");
-    expect(await wallet(BOB)).toEqual({ tier: "premium", ink_balance: 1500, topup_ink: 7, topup_tts_chars: 0, sub: "sub_bob" });
+  it("not_found and void codes", async () => {
+    expect((await claim("ZZZZZZZZZZZZ", ALICE)).out_outcome).toBe("not_found");
+    await gift("7KQ2M9XHTR4C", "void");
+    expect((await claim("7KQ2M9XHTR4C", ALICE)).out_outcome).toBe("void");
   });
 
-  it("a repeat refund event and an unknown payment change nothing", async () => {
-    await gift("AAAA1111BBBB", "paid", "pi_1");
-    await redeem("AAAA1111BBBB", ALICE);
+  it("refund before redemption voids the code", async () => {
+    await gift("7KQ2M9XHTR4C", "paid", "pi_1");
+    expect((await clawback("pi_1")).out_outcome).toBe("voided");
+    expect((await row("7KQ2M9XHTR4C")).status).toBe("void");
+    expect((await claim("7KQ2M9XHTR4C", ALICE)).out_outcome).toBe("void");
+  });
+
+  it("refund after redemption hands the server the redeemer, kind and subscription", async () => {
+    const id = await gift("7KQ2M9XHTR4C", "paid", "pi_1");
+    await claim("7KQ2M9XHTR4C", ALICE);
+    await finish(id, ALICE, "trial", "sub_42");
+    const r = await clawback("pi_1");
+    expect(r.out_outcome).toBe("refunded_used");
+    expect(r.out_user_id).toBe(ALICE);
+    expect(r.out_kind).toBe("trial");
+    expect(r.out_subscription_id).toBe("sub_42");
+    const after = await row("7KQ2M9XHTR4C");
+    expect(after.status).toBe("refunded_used");
+    expect(after.refunded_at).not.toBeNull();
+    expect((await claim("7KQ2M9XHTR4C", BOB)).out_outcome).toBe("void");
+  });
+
+  it("refund mid-claim is caught too", async () => {
+    await gift("7KQ2M9XHTR4C", "paid", "pi_1");
+    await claim("7KQ2M9XHTR4C", ALICE);
+    const r = await clawback("pi_1");
+    expect(r.out_outcome).toBe("refunded_used");
+    expect(r.out_kind).toBeNull();
+  });
+
+  it("a repeat refund is 'already' and an unknown payment is 'none'", async () => {
+    await gift("7KQ2M9XHTR4C", "paid", "pi_1");
     await clawback("pi_1");
-    expect(await clawback("pi_1")).toBe("already");
-    expect(await clawback("pi_other")).toBe("none");
-    expect((await wallet(ALICE)).topup_ink).toBe(0);
+    expect((await clawback("pi_1")).out_outcome).toBe("already");
+    expect((await clawback("pi_nope")).out_outcome).toBe("none");
   });
 });

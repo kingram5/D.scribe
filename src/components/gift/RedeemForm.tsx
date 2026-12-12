@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { normalizeGiftCode, formatGiftCode } from "@/lib/gift-rules";
+import { normalizeGiftCode, formatGiftCode, GIFT_PRICE_CENTS } from "@/lib/gift-rules";
 
 const sans = "var(--font-inter), var(--font-manrope), sans-serif";
 const serif = "var(--font-playfair), var(--font-lora), serif";
@@ -21,7 +21,22 @@ const primary: React.CSSProperties = {
   display: "inline-block",
 };
 
-type Done = { ink: number; tts_chars: number; already: boolean };
+type Done = { kind: "trial" | "extended" | "credit"; premiumUntil: string | null; already: boolean };
+
+const longDate = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : null;
+
+/** What the gift did, in plain words (src/lib/gift-redeem.ts decides the kind). */
+function doneText(done: Done): string {
+  const until = longDate(done.premiumUntil);
+  if (done.kind === "credit") {
+    return `You already have a plan, so the gift is a ${GIFT_PRICE_CENTS / 100} credit on your account: your next bill is covered.`;
+  }
+  if (done.kind === "extended") {
+    return `Your Premium now runs until ${until ?? "30 days from your last gift"}. No card needed until then.`;
+  }
+  return `You're on D.scribe Premium until ${until ?? "30 days from today"}. No card is on file, so nothing will charge you. To keep going after that, add a card under Billing in your settings before then.`;
+}
 
 export function RedeemForm({ initialCode, signedIn, email }: { initialCode: string; signedIn: boolean; email: string | null }) {
   const [code, setCode] = useState(initialCode);
@@ -53,7 +68,8 @@ export function RedeemForm({ initialCode, signedIn, email }: { initialCode: stri
         return;
       }
       if (data.ok) {
-        setDone({ ink: Number(data.ink), tts_chars: Number(data.tts_chars), already: Boolean(data.already) });
+        const kind = data.kind === "credit" || data.kind === "extended" ? data.kind : "trial";
+        setDone({ kind, premiumUntil: typeof data.premium_until === "string" ? data.premium_until : null, already: Boolean(data.already) });
       } else {
         setError(typeof data.error === "string" ? data.error : "Couldn't redeem that code. Please try again.");
       }
@@ -68,9 +84,7 @@ export function RedeemForm({ initialCode, signedIn, email }: { initialCode: stri
       <div style={{ marginTop: 36, border: "1px solid rgba(249,247,242,0.12)", borderRadius: 14, padding: "24px 24px", background: "rgba(249,247,242,0.04)" }}>
         <p style={{ fontFamily: serif, fontSize: 24, margin: 0 }}>{done.already ? "This gift is already on your account." : "It's yours."}</p>
         <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.6, color: "#C8C0B4", marginTop: 10 }}>
-          {done.ink.toLocaleString("en-US")} Ink and {done.tts_chars.toLocaleString("en-US")} voice characters
-          {done.already ? " were added when you redeemed it." : " are in your account now."} Start a book and talk it through:
-          D.scribe does the writing.
+          {doneText(done)} Start a book and talk it through: D.scribe does the writing.
         </p>
         <Link href="/dashboard" style={{ ...primary, marginTop: 16 }}>Start my book</Link>
       </div>

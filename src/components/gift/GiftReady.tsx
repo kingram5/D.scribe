@@ -1,6 +1,6 @@
 import type { GiftRow } from "@/lib/gift-codes";
 import { SITE_URL } from "@/lib/site";
-import { GIFT_BOOKS, GIFT_INK, formatGiftCode, giftRedeemUrl, giftShareText } from "@/lib/gift-rules";
+import { GIFT_BOOKS, GIFT_DAYS, formatGiftCode, giftRedeemUrl, giftShareText } from "@/lib/gift-rules";
 import { GiftCardActions } from "@/components/gift/GiftCardActions";
 
 const serif = "var(--font-playfair), var(--font-lora), serif";
@@ -55,8 +55,8 @@ export function GiftReady({ gift }: { gift: CardGift }) {
         )}
         {gift.from_name && <p style={{ fontFamily: sans, fontSize: 15, margin: "12px 0 0", color: "#5C5345" }}>From {gift.from_name}</p>}
         <p style={{ fontFamily: sans, fontSize: 14, lineHeight: 1.6, margin: "24px 0 0", color: "#5C5345" }}>
-          {GIFT_INK.toLocaleString("en-US")} Ink on D.scribe, enough for {GIFT_BOOKS}. Talk it out, and D.scribe turns it into a
-          written book. Never expires.
+          {GIFT_DAYS} days of D.scribe Premium, enough for {GIFT_BOOKS}. Talk it out, and D.scribe turns it into a
+          written book. The {GIFT_DAYS} days start when you redeem.
         </p>
         <p style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 26, letterSpacing: "0.08em", margin: "24px 0 0" }}>{code}</p>
         <p style={{ fontFamily: sans, fontSize: 14, margin: "8px 0 0", color: "#5C5345", wordBreak: "break-all" }}>Redeem at {SITE_URL.replace("https://www.", "")}/redeem</p>

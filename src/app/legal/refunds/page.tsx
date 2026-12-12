@@ -51,7 +51,7 @@ export default function RefundPolicyPage() {
         items={[
           "Partial months are not refunded when you cancel; access simply runs to the end of the paid period.",
           "Top-up packs are not refundable once the Ink or voice minutes have been added to your account.",
-          "Gift codes are refunded in full on request until they are redeemed. Once a gift has been added to an account it is not refundable.",
+          "Gift codes are refunded in full on request until they are redeemed. Once a gift code has been redeemed it is not refundable.",
           "Duplicate or mistaken charges are refunded in full. Contact us with the charge date and amount.",
           "If something on our side stopped you from using what you paid for, tell us within 7 days of the charge and we will make it right with a refund or credit.",
         ]}

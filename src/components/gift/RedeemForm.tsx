@@ -1,0 +1,127 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { normalizeGiftCode, formatGiftCode } from "@/lib/gift-rules";
+
+const sans = "var(--font-inter), var(--font-manrope), sans-serif";
+const serif = "var(--font-playfair), var(--font-lora), serif";
+
+const primary: React.CSSProperties = {
+  fontFamily: sans,
+  fontSize: 16,
+  fontWeight: 600,
+  color: "#2C2419",
+  background: "#C17A47",
+  border: "none",
+  borderRadius: 999,
+  padding: "14px 28px",
+  cursor: "pointer",
+  textDecoration: "none",
+  display: "inline-block",
+};
+
+type Done = { ink: number; tts_chars: number; already: boolean };
+
+export function RedeemForm({ initialCode, signedIn, email }: { initialCode: string; signedIn: boolean; email: string | null }) {
+  const [code, setCode] = useState(initialCode);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
+
+  const normalized = normalizeGiftCode(code);
+  const back = `/redeem${normalized ? `?code=${formatGiftCode(normalized)}` : ""}`;
+  const loginHref = `/login?next=${encodeURIComponent(back)}`;
+
+  async function claim(e: React.FormEvent) {
+    e.preventDefault();
+    if (!normalized) {
+      setError("That doesn't look like a gift code. It's 12 letters and numbers, like ABCD-1234-EFGH.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/gift/redeem", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: normalized }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        window.location.assign(loginHref);
+        return;
+      }
+      if (data.ok) {
+        setDone({ ink: Number(data.ink), tts_chars: Number(data.tts_chars), already: Boolean(data.already) });
+      } else {
+        setError(typeof data.error === "string" ? data.error : "Couldn't redeem that code. Please try again.");
+      }
+    } catch {
+      setError("Couldn't reach D.scribe. Check your connection and try again.");
+    }
+    setBusy(false);
+  }
+
+  if (done) {
+    return (
+      <div style={{ marginTop: 36, border: "1px solid rgba(249,247,242,0.12)", borderRadius: 14, padding: "24px 24px", background: "rgba(249,247,242,0.04)" }}>
+        <p style={{ fontFamily: serif, fontSize: 24, margin: 0 }}>{done.already ? "This gift is already on your account." : "It's yours."}</p>
+        <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.6, color: "#C8C0B4", marginTop: 10 }}>
+          {done.ink.toLocaleString("en-US")} Ink and {done.tts_chars.toLocaleString("en-US")} voice characters
+          {done.already ? " were added when you redeemed it." : " are in your account now."} Start a book and talk it through:
+          D.scribe does the writing.
+        </p>
+        <Link href="/dashboard" style={{ ...primary, marginTop: 16 }}>Start my book</Link>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={claim} style={{ marginTop: 36 }}>
+      <label style={{ fontFamily: sans, fontSize: 14, color: "#C8C0B4", display: "block" }}>
+        Gift code
+        <input
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="ABCD-1234-EFGH"
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          maxLength={40}
+          style={{
+            width: "100%",
+            boxSizing: "border-box",
+            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+            fontSize: 22,
+            letterSpacing: "0.08em",
+            color: "#F9F7F2",
+            background: "rgba(249,247,242,0.05)",
+            border: "1px solid rgba(249,247,242,0.15)",
+            borderRadius: 10,
+            padding: "12px 14px",
+            marginTop: 6,
+          }}
+        />
+      </label>
+      {error && <p role="alert" style={{ fontFamily: sans, fontSize: 14, color: "#E8A07A", margin: "12px 0 0" }}>{error}</p>}
+      <div style={{ marginTop: 20 }}>
+        {signedIn ? (
+          <>
+            <button type="submit" disabled={busy} style={{ ...primary, opacity: busy ? 0.7 : 1 }}>
+              {busy ? "Adding it…" : "Add it to my account"}
+            </button>
+            {email && <p style={{ fontFamily: sans, fontSize: 13, color: "#8F8677", marginTop: 12 }}>Signed in as {email}.</p>}
+          </>
+        ) : (
+          <>
+            <Link href={loginHref} style={primary}>Sign in or create a free account</Link>
+            <p style={{ fontFamily: sans, fontSize: 13, lineHeight: 1.6, color: "#8F8677", marginTop: 12 }}>
+              You&apos;ll come straight back here, code and all. Creating an account is free and asks for no card.
+            </p>
+          </>
+        )}
+      </div>
+    </form>
+  );
+}

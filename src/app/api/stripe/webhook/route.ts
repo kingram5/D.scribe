@@ -7,6 +7,7 @@ import { grantTopupPurchase, clawbackTopupPurchase } from "@/lib/topup-purchases
 import { isTopupSku, renewalRefillPayload } from "@/lib/topups";
 import { attributeCheckout, recordInvoiceCommission, voidCommissionsForPayment } from "@/lib/partners";
 import { carryFreeInk } from "@/lib/carry-free-ink";
+import { GIFT_KIND, clawbackGiftPayment, markGiftPaid } from "@/lib/gift-codes";
 
 // Creator-program bookkeeping always runs AFTER the entitlement work and can
 // never undo or fail it: a partner bug must not cost anyone their paid plan.
@@ -100,6 +101,18 @@ async function revokeEntitlement(customerId: string) {
 
 async function handleStripeEvent(event: Stripe.Event) {
   const supabase = createServerClient();
+
+  // Gift purchases (src/lib/gift-codes.ts). Handled first and returned from:
+  // a gift is a guest one-time payment and must never reach the subscription
+  // activation or the partner bookkeeping below. Delayed payment methods finish
+  // on async_payment_succeeded.
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    if (session.metadata?.kind === GIFT_KIND) {
+      await markGiftPaid(session);
+      return;
+    }
+  }
 
   if (event.type === "checkout.session.completed") {
     const session = event.data.object as Stripe.Checkout.Session;
@@ -296,6 +309,16 @@ async function handleStripeEvent(event: Stripe.Event) {
     }
     if (paymentIntent) {
       const pi = paymentIntent;
+      // A refunded gift voids its code (or takes back a redeemed grant) and stops
+      // here: it must never fall through to revoking the giver's own plan.
+      const gift = await clawbackGiftPayment(pi);
+      if (gift !== "none") {
+        logger.warn("Gift payment refunded/disputed", {
+          route: "/api/stripe/webhook",
+          meta: { payment_intent: pi, type: event.type, result: gift },
+        });
+        return;
+      }
       await partnerSideEffect("void commission", event.id, () => voidCommissionsForPayment(pi));
       const clawed = await clawbackTopupPurchase(paymentIntent);
       if (clawed) {

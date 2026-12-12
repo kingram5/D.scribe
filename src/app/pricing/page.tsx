@@ -337,7 +337,9 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
               ? `One plan with the full D.scribe toolkit and ${INK_99} Ink a month, enough for one Publisher-Ready book. Cancel anytime.`
               : <>Every plan includes the full D.scribe toolkit — you just choose the
             monthly Ink that matches how much you write. Cancel anytime.</>}{" "}
-            <Link href="/legal/refunds" style={{ color: "#C17A47", textDecoration: "underline" }}>Refund policy</Link>.
+            <Link href="/legal/refunds" style={{ color: "#C17A47", textDecoration: "underline" }}>Refund policy</Link>.{" "}
+            Buying for someone else?{" "}
+            <Link href="/gift" style={{ color: "#C17A47", textDecoration: "underline" }}>Give it as a gift</Link>.
           </p>
 
           {/* HeyCatch item 5: price anchor against the traditional alternative */}

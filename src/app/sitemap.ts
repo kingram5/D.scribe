@@ -71,6 +71,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.8,
     },
     ...vsEntries,
+    // Gift page (2026-12-12). /gift/thanks and /redeem are noindex and stay out.
+    {
+      url: `${SITE_URL}/gift`,
+      lastModified: new Date("2026-12-12"),
+      changeFrequency: "monthly",
+      priority: 0.6,
+    },
     // Creator program (live 2026-09-25); public and canonical but was never listed here.
     {
       url: `${SITE_URL}/partners`,

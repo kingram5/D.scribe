@@ -32,10 +32,12 @@ function isAllowedEmail(email: string | undefined | null): boolean {
 // 2026-11-14: /<key>.txt is the IndexNow key file (public by design; see scripts/indexnow-ping.mjs).
 // 2026-11-14: /llms.txt and /llms-full.txt (SEO/GEO plan). The matcher below does
 // not exclude .txt, so without these entries both 404 for every crawler.
-const PUBLIC_PATHS = ["/", "/login", "/auth/callback", "/auth/confirm", "/unauthorized", "/landing-v2", "/pricing", "/about", "/blog", "/discover", "/vs", "/partners", "/sitemap.xml", "/robots.txt", "/mcp", "/chatgpt", "/agents.md", "/llms.txt", "/llms-full.txt", "/37914b4d2ff2dd4260d62c0be0a12eaa.txt"];
+// 2026-12-12: /gift (buy a gift, guest checkout), /gift/thanks (the giver's code)
+// and /redeem (asks the recipient to sign in itself, keeping the code in the link).
+const PUBLIC_PATHS = ["/", "/gift", "/redeem", "/login", "/auth/callback", "/auth/confirm", "/unauthorized", "/landing-v2", "/pricing", "/about", "/blog", "/discover", "/vs", "/partners", "/sitemap.xml", "/robots.txt", "/mcp", "/chatgpt", "/agents.md", "/llms.txt", "/llms-full.txt", "/37914b4d2ff2dd4260d62c0be0a12eaa.txt"];
 // Generated social-card images (src/app/**/opengraph-image.tsx) are served at
 // /opengraph-image?<hash>; crawlers fetch them anonymously, so prefix-match them.
-const PUBLIC_PREFIXES = ["/api/", "/.well-known/", "/chatgpt/", "/legal/", "/blog/", "/vs/", "/r/", "/opengraph-image", "/twitter-image", "/pricing/opengraph-image", "/pricing/twitter-image"];
+const PUBLIC_PREFIXES = ["/api/", "/gift/", "/.well-known/", "/chatgpt/", "/legal/", "/blog/", "/vs/", "/r/", "/opengraph-image", "/twitter-image", "/pricing/opengraph-image", "/pricing/twitter-image"];
 // Signed-in app routes (src/lib/app-routes.ts): an anonymous visitor there goes to
 // /login?next=...; any other unknown path gets a real 404 (see below).
 

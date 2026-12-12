@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/legal/refunds` },
 };
 
-const LAST_UPDATED = "September 9, 2026";
+const LAST_UPDATED = "December 12, 2026";
 
 // NEXT_PUBLIC_PLAN_99: one plan on sale; subscribers on an earlier plan keep it.
 // Flag off = the wording exactly as it was.
@@ -51,6 +51,7 @@ export default function RefundPolicyPage() {
         items={[
           "Partial months are not refunded when you cancel; access simply runs to the end of the paid period.",
           "Top-up packs are not refundable once the Ink or voice minutes have been added to your account.",
+          "Gift codes are refunded in full on request until they are redeemed. Once a gift has been added to an account it is not refundable.",
           "Duplicate or mistaken charges are refunded in full. Contact us with the charge date and amount.",
           "If something on our side stopped you from using what you paid for, tell us within 7 days of the charge and we will make it right with a refund or credit.",
         ]}

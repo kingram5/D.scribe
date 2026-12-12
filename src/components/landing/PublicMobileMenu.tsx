@@ -15,6 +15,7 @@ import Link from "next/link";
 
 const MAIN_LINKS = [
   { href: "/pricing", label: "Pricing" },
+  { href: "/gift", label: "Give as a gift" },
   { href: "/about", label: "About" },
   { href: "/blog", label: "Blog" },
   { href: "/vs", label: "Compare" },

@@ -8,6 +8,7 @@ import FoundingBanner from "@/components/pricing/FoundingBanner";
 import FoundingBar from "@/components/founding/FoundingBar";
 import FoundingGate from "@/components/founding/FoundingGate";
 import PlanPrice from "@/components/founding/PlanPrice";
+import GiftPlanCard from "@/components/gift/GiftPlanCard";
 import { foundingOfferForPage } from "@/lib/founding";
 import type { FoundingOffer } from "@/lib/founding-offer";
 import PublicMobileMenu from "@/components/landing/PublicMobileMenu";
@@ -375,7 +376,8 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
           className="pricing-tiers"
           style={{
             display: "grid",
-            gridTemplateColumns: ONE ? "minmax(0, 400px)" : "repeat(3, 1fr)",
+            // One plan + the gift option side by side (Kyle 2026-12-12).
+            gridTemplateColumns: ONE ? "repeat(2, minmax(0, 400px))" : "repeat(3, 1fr)",
             ...(ONE ? { justifyContent: "center" } : {}),
             gap: 24,
             alignItems: "start",
@@ -627,7 +629,14 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
             </div>
             );
           })}
+          {ONE ? <GiftPlanCard /> : null}
         </div>
+
+        {!ONE ? (
+          <div style={{ maxWidth: 400, margin: "32px auto 0" }}>
+            <GiftPlanCard />
+          </div>
+        ) : null}
 
         {/* Subscribers only: cancel here, or step into Stripe for card details. */}
         <PlanFooter />

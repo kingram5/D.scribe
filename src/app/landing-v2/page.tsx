@@ -1310,6 +1310,11 @@ export default function LandingV2() {
         </div>
       </section>
 
+      {/* ─── Gift (Kyle 2026-12-12: higher up, right after how it works) ─── */}
+      <FadeSection>
+        <GiftSection />
+      </FadeSection>
+
       {/* ─── Human + AI Collaboration ─── */}
       <section style={{
         padding: "96px 40px",
@@ -1441,11 +1446,6 @@ export default function LandingV2() {
             </div>
           </div>
         </section>
-      </FadeSection>
-
-      {/* ─── Gift (Kyle 2026-12-12) ─── */}
-      <FadeSection>
-        <GiftSection />
       </FadeSection>
 
       {/* ─── FAQ ─── */}

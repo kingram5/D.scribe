@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { GIFT_MESSAGE_MAX, GIFT_NAME_MAX } from "@/lib/gift-rules";
+import { startGiftCheckoutAdEvent } from "@/lib/upgrade-ad";
 
 const sans = "var(--font-inter), var(--font-manrope), sans-serif";
 
@@ -31,6 +32,9 @@ export function GiftBuyForm({ price }: { price: string }) {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    // Checkout-start ad event, in parallel with the session fetch; awaited (capped
+    // at ~1 s, zero without consent) just before the redirect so it isn't cut off.
+    const ad = startGiftCheckoutAdEvent();
     try {
       const res = await fetch("/api/gift/checkout", {
         method: "POST",
@@ -39,6 +43,7 @@ export function GiftBuyForm({ price }: { price: string }) {
       });
       const data = await res.json().catch(() => ({}));
       if (data.url) {
+        await ad;
         window.location.assign(data.url);
         return;
       }

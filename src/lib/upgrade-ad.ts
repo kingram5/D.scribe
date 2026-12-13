@@ -10,6 +10,7 @@
 
 import type { User } from "@supabase/supabase-js";
 import { trackAdCheckoutStartQuick, trackAdSignupOnce } from "@/lib/ad-events";
+import { GIFT_AD_PLAN } from "@/lib/gift-ad";
 
 export const REDIRECT_AD_BUDGET_MS = 1_000;
 
@@ -32,6 +33,17 @@ export function startUpgradeAdEvents(
     })(),
   ]).then(() => undefined, () => undefined);
 
+  return withinBudget(work, budgetMs);
+}
+
+// Gift checkout (BMO 2026-12-12): gift buyers check out as guests, so only the
+// checkout start is sent (no sign-up). Same budget and same never-throws rule.
+export function startGiftCheckoutAdEvent(budgetMs: number = REDIRECT_AD_BUDGET_MS): Promise<void> {
+  const work = trackAdCheckoutStartQuick(GIFT_AD_PLAN).then(() => undefined, () => undefined);
+  return withinBudget(work, budgetMs);
+}
+
+function withinBudget(work: Promise<void>, budgetMs: number): Promise<void> {
   return new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, budgetMs);
     void work.then(() => {

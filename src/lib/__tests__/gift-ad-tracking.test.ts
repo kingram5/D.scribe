@@ -1,0 +1,126 @@
+/**
+ * Gift purchases reach the ad platforms (BMO 2026-12-12, for the Christmas gift
+ * ads): checkout start from the buy form, confirmed purchase on /gift/thanks.
+ * Same fake browser as ad-tracking-fix.test.ts; no real pixel loads.
+ */
+import fs from "fs";
+import path from "path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ marketing: true as boolean }));
+vi.mock("@/lib/consent", () => ({
+  CONSENT_EVENT: "dscribe-consent-change",
+  readConsent: () => ({ analytics: true, marketing: h.marketing }),
+}));
+
+import { trackAdPurchase } from "@/lib/ad-events";
+import { GIFT_PURCHASE_WINDOW_S, giftPurchaseFor } from "@/lib/gift-ad";
+import { REDIRECT_AD_BUDGET_MS, startGiftCheckoutAdEvent } from "@/lib/upgrade-ad";
+
+type Listener = () => void;
+type FakeWin = {
+  listeners: Record<string, Listener[]>;
+  store: Map<string, string>;
+  addEventListener: (t: string, f: Listener) => void;
+  removeEventListener: (t: string, f: Listener) => void;
+  localStorage: { getItem: (k: string) => string | null; setItem: (k: string, v: string) => void };
+  ttq?: { track: ReturnType<typeof vi.fn> };
+  fbq?: ReturnType<typeof vi.fn>;
+};
+function fakeWindow(withTags: boolean): FakeWin {
+  const w: FakeWin = {
+    listeners: {},
+    store: new Map(),
+    addEventListener(t, f) { (w.listeners[t] ||= []).push(f); },
+    removeEventListener(t, f) { w.listeners[t] = (w.listeners[t] || []).filter((x) => x !== f); },
+    localStorage: { getItem: (k) => w.store.get(k) ?? null, setItem: (k, v) => void w.store.set(k, v) },
+  };
+  if (withTags) { w.ttq = { track: vi.fn() }; w.fbq = vi.fn(); }
+  return w;
+}
+let win: FakeWin;
+function setWin(w: FakeWin) {
+  win = w;
+  (globalThis as unknown as { window: FakeWin }).window = w;
+}
+beforeEach(() => {
+  vi.useFakeTimers();
+  h.marketing = true;
+  setWin(fakeWindow(true));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  delete (globalThis as unknown as { window?: FakeWin }).window;
+});
+
+const NOW = 1_797_120_000;
+const paid = { id: "cs_live_abc123def456", payment_status: "paid", amount_total: 9900, currency: "usd", created: NOW - 60 };
+
+describe("giftPurchaseFor (what the server confirmed)", () => {
+  it("a fresh paid gift session becomes a $99 purchase keyed on the session id", () => {
+    expect(giftPurchaseFor(paid, NOW)).toEqual({ sessionId: paid.id, plan: "gift", value: 99, currency: "usd" });
+  });
+
+  it("nothing for an unpaid session, a missing amount or currency, or a thank-you page reopened days later", () => {
+    expect(giftPurchaseFor({ ...paid, payment_status: "unpaid" }, NOW)).toBeNull();
+    expect(giftPurchaseFor({ ...paid, amount_total: null }, NOW)).toBeNull();
+    expect(giftPurchaseFor({ ...paid, currency: null }, NOW)).toBeNull();
+    expect(giftPurchaseFor({ ...paid, created: NOW - GIFT_PURCHASE_WINDOW_S - 1 }, NOW)).toBeNull();
+  });
+
+  it("the purchase reaches Meta and TikTok once, with the amount and the session id as the event id", async () => {
+    const p = trackAdPurchase(giftPurchaseFor(paid, NOW)!);
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(p).resolves.toBe(true);
+    expect(win.fbq).toHaveBeenCalledWith("track", "Purchase", { value: 99, currency: "USD", content_ids: ["gift"], content_type: "product" }, { eventID: paid.id });
+    expect(win.ttq!.track).toHaveBeenCalledWith("Purchase", expect.objectContaining({ value: 99, content_id: "gift" }), { event_id: paid.id });
+    await expect(trackAdPurchase(giftPurchaseFor(paid, NOW)!)).resolves.toBe(false);
+    expect(win.fbq).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("gift checkout start", () => {
+  it("sends InitiateCheckout for the gift when consent is granted", async () => {
+    const p = startGiftCheckoutAdEvent();
+    await vi.advanceTimersByTimeAsync(0);
+    await p;
+    expect(win.fbq).toHaveBeenCalledWith("track", "InitiateCheckout", { content_ids: ["gift"], content_type: "product" });
+  });
+
+  it("adds no delay without consent, and never more than the budget when tags are stuck", async () => {
+    h.marketing = false;
+    let done = false;
+    void startGiftCheckoutAdEvent().then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    expect(win.fbq).not.toHaveBeenCalled();
+
+    h.marketing = true;
+    setWin(fakeWindow(false));
+    done = false;
+    void startGiftCheckoutAdEvent().then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(REDIRECT_AD_BUDGET_MS - 50);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).toBe(true);
+  });
+});
+
+describe("wiring", () => {
+  const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
+
+  it("the buy form starts the event with the fetch and awaits it just before the redirect", () => {
+    const s = read("src/components/gift/GiftBuyForm.tsx");
+    const start = s.indexOf("const ad = startGiftCheckoutAdEvent()");
+    const fetchAt = s.indexOf('fetch("/api/gift/checkout"');
+    expect(start).toBeGreaterThan(-1);
+    expect(start).toBeLessThan(fetchAt);
+    expect(s).toMatch(/await ad;\s*window\.location\.assign\(data\.url\)/);
+  });
+
+  it("the thank-you page sends the purchase only for a ready gift with a server-confirmed purchase", () => {
+    const s = read("src/app/gift/thanks/page.tsx");
+    expect(s).toContain("purchase: giftPurchaseFor(session)");
+    expect(s).toContain('{view.state === "ready" && view.purchase && <GiftPurchaseEvent purchase={view.purchase} />}');
+  });
+});

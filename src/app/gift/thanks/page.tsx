@@ -4,6 +4,9 @@ import { stripe } from "@/lib/stripe";
 import { logger } from "@/lib/logger";
 import { GIFT_KIND, giftById, markGiftPaid, type GiftRow } from "@/lib/gift-codes";
 import { GiftReady } from "@/components/gift/GiftReady";
+import { GiftPurchaseEvent } from "@/components/gift/GiftPurchaseEvent";
+import { giftPurchaseFor } from "@/lib/gift-ad";
+import type { ConfirmedPurchase } from "@/lib/ad-events";
 
 // The giver lands here from Stripe Checkout. The session id in the link is the
 // only key to the code, and only Stripe and the giver have it. The page checks
@@ -20,7 +23,7 @@ const serif = "var(--font-playfair), var(--font-lora), serif";
 const sans = "var(--font-inter), var(--font-manrope), sans-serif";
 const SESSION_SHAPE = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 
-type View = { state: "ready"; gift: GiftRow } | { state: "processing" } | { state: "refunded" } | { state: "missing" };
+type View = { state: "ready"; gift: GiftRow; purchase: ConfirmedPurchase | null } | { state: "processing" } | { state: "refunded" } | { state: "missing" };
 
 async function load(sessionId: string | undefined): Promise<View> {
   if (!sessionId || !SESSION_SHAPE.test(sessionId)) return { state: "missing" };
@@ -31,7 +34,7 @@ async function load(sessionId: string | undefined): Promise<View> {
     if (session.payment_status === "paid") await markGiftPaid(session);
     const gift = await giftById(giftId);
     if (!gift) return { state: "missing" };
-    if (gift.status === "paid" || gift.status === "redeemed") return { state: "ready", gift };
+    if (gift.status === "paid" || gift.status === "redeemed") return { state: "ready", gift, purchase: giftPurchaseFor(session) };
     if (gift.status === "pending") return { state: "processing" };
     return { state: "refunded" };
   } catch (err) {
@@ -52,6 +55,7 @@ export default async function GiftThanksPage({ searchParams }: { searchParams: P
         </Link>
 
         {view.state === "ready" && <GiftReady gift={view.gift} />}
+        {view.state === "ready" && view.purchase && <GiftPurchaseEvent purchase={view.purchase} />}
 
         {view.state === "processing" && (
           <Note title="Your payment is still going through.">

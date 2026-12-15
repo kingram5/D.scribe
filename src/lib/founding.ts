@@ -220,7 +220,9 @@ export async function foundingStatus(now: number = Date.now()): Promise<Founding
  */
 export function foundingOfferFrom(status: FoundingStatus | null): FoundingOffer | null {
   if (!plan99() || !status || status.total <= 0 || status.remaining <= 0) return null;
-  return { price: FOUNDING_MONTHLY, regular: PLAN_99.price, total: status.total, remaining: status.remaining };
+  // Manual public seat limit. Keep lower live counts and leave checkout unchanged.
+  const remaining = Math.min(82, status.remaining);
+  return { price: FOUNDING_MONTHLY, regular: PLAN_99.price, total: status.total, remaining };
 }
 
 /** How stale a page's seat count may get, in seconds (pages regenerate this often while the offer is on). */

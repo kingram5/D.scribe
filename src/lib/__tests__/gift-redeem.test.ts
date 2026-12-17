@@ -17,6 +17,11 @@ const h = vi.hoisted(() => ({
   customer: { invoice_settings: { default_payment_method: null as string | null } } as Record<string, unknown>,
   failOn: null as null | string,
   logged: { error: [] as unknown[], warn: [] as unknown[] },
+  // Founding offer (src/lib/founding.ts): null = off. Off by default so the
+  // older cases keep their exact Stripe call lists.
+  founding: null as null | { promoId: string; total: number; remaining: number },
+  hadSubBefore: false,
+  promoCoupon: "coupon_founding" as string | null,
 }));
 
 const NOW = Date.UTC(2026, 11, 12, 18, 0, 0); // 2026-12-12 18:00Z
@@ -34,6 +39,7 @@ function record(fn: string) {
     if (fn === "subscriptions.retrieve") return Promise.resolve(h.sub);
     if (fn === "customers.retrieve") return Promise.resolve(h.customer);
     if (fn === "customers.createBalanceTransaction") return Promise.resolve({ id: "cbtxn_1" });
+    if (fn === "promotionCodes.retrieve") return Promise.resolve({ id: args[0], promotion: { type: "coupon", coupon: h.promoCoupon } });
     return Promise.resolve({});
   };
 }
@@ -51,6 +57,7 @@ vi.mock("@/lib/stripe", () => ({
       update: record("subscriptions.update"),
       cancel: record("subscriptions.cancel"),
     },
+    promotionCodes: { retrieve: record("promotionCodes.retrieve") },
   },
   planPriceFor: () => ({ ok: true, price: "price_plan99" }),
 }));
@@ -75,6 +82,15 @@ vi.mock("@/lib/subscription-activation", () => ({
   activateSubscription: (...args: unknown[]) => {
     h.activated.push(args);
     return h.failOn === "activate" ? Promise.reject(new Error("activate failed")) : Promise.resolve();
+  },
+}));
+
+vi.mock("@/lib/founding", () => ({ foundingStatus: () => Promise.resolve(h.founding) }));
+
+vi.mock("@/lib/partners", () => ({
+  hadSubscriptionBefore: (...args: unknown[]) => {
+    h.calls.push({ fn: "hadSubscriptionBefore", args });
+    return Promise.resolve(h.hadSubBefore);
   },
 }));
 
@@ -106,6 +122,9 @@ beforeEach(() => {
   h.customer = { invoice_settings: { default_payment_method: null } };
   h.failOn = null;
   h.logged = { error: [], warn: [] };
+  h.founding = null;
+  h.hadSubBefore = false;
+  h.promoCoupon = "coupon_founding";
 });
 
 describe("redeemGiftForUser", () => {
@@ -130,8 +149,8 @@ describe("redeemGiftForUser", () => {
 
     expect(h.activated).toEqual([[USER.id, "premium", "sub_new", "cus_new"]]);
     const until = new Date(NOW + 30 * DAY * 1000).toISOString();
-    expect(h.finished).toEqual([["gift-1", USER.id, { kind: "trial", premiumUntil: until, subscriptionId: "sub_new", balanceTxn: null }]]);
-    expect(r).toEqual({ ok: true, already: false, landing: { kind: "trial", premiumUntil: until } });
+    expect(h.finished).toEqual([["gift-1", USER.id, { kind: "trial", premiumUntil: until, subscriptionId: "sub_new", balanceTxn: null, founding: false }]]);
+    expect(r).toEqual({ ok: true, already: false, landing: { kind: "trial", premiumUntil: until, founding: false } });
   });
 
   it("reuses the Stripe customer they already have", async () => {
@@ -164,7 +183,7 @@ describe("redeemGiftForUser", () => {
     expect(upd.args[2]).toEqual({ idempotencyKey: "gift-gift-1-extend" });
     expect(call("subscriptions.create")).toBeUndefined();
     expect(h.activated).toEqual([]);
-    expect(r).toEqual({ ok: true, already: false, landing: { kind: "extended", premiumUntil: new Date((trialEnd + 30 * DAY) * 1000).toISOString() } });
+    expect(r).toEqual({ ok: true, already: false, landing: { kind: "extended", premiumUntil: new Date((trialEnd + 30 * DAY) * 1000).toISOString(), founding: false } });
   });
 
   it("already paying: the gift's price lands as a credit on their next bill, plan untouched", async () => {
@@ -204,7 +223,7 @@ describe("redeemGiftForUser", () => {
     const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
     expect(call("subscriptions.update")).toBeUndefined();
     expect(call("subscriptions.create")).toBeUndefined();
-    expect(r).toEqual({ ok: true, already: false, landing: { kind: "trial", premiumUntil: new Date(trialEnd * 1000).toISOString() } });
+    expect(r).toEqual({ ok: true, already: false, landing: { kind: "trial", premiumUntil: new Date(trialEnd * 1000).toISOString(), founding: false } });
   });
 
   it("a retry that finds this gift's own extension does not extend again", async () => {
@@ -214,7 +233,7 @@ describe("redeemGiftForUser", () => {
     const { redeemGiftForUser } = await import("@/lib/gift-redeem");
     const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
     expect(call("subscriptions.update")).toBeUndefined();
-    expect(r.ok && r.landing).toEqual({ kind: "extended", premiumUntil: new Date(trialEnd * 1000).toISOString() });
+    expect(r.ok && r.landing).toEqual({ kind: "extended", premiumUntil: new Date(trialEnd * 1000).toISOString(), founding: false });
   });
 
   it("refusals pass straight through without touching Stripe", async () => {
@@ -297,5 +316,111 @@ describe("endRefundedGift", () => {
     const { endRefundedGift } = await import("@/lib/gift-redeem");
     await expect(endRefundedGift(refund)).resolves.toBeUndefined();
     expect(h.logged.error).toHaveLength(1);
+  });
+});
+
+describe("Founding price on a gift trial (Kyle 2026-12-16, tg 16965/16968)", () => {
+  const FOUNDING = { promoId: "promo_founding", total: 100, remaining: 60 };
+  const foundingUpdates = () =>
+    h.calls.filter((c) => c.fn === "subscriptions.update" && (c.args[1] as { discounts?: unknown }).discounts);
+
+  it("Founding on, first-timer: the trial gets the Founding coupon directly (not the capped code), reported back", async () => {
+    h.founding = FOUNDING;
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+
+    // The trial itself is created with the same parameters as before (retry-safe).
+    expect(call("subscriptions.create")!.args[0]).not.toHaveProperty("discounts");
+    expect(call("hadSubscriptionBefore")!.args).toEqual(["cus_new", { except: "sub_new" }]);
+    expect(call("promotionCodes.retrieve")!.args[0]).toBe("promo_founding");
+    const upd = foundingUpdates();
+    expect(upd).toHaveLength(1);
+    expect(upd[0].args[0]).toBe("sub_new");
+    expect(upd[0].args[1]).toEqual({ discounts: [{ coupon: "coupon_founding" }], metadata: { founding: "1" } });
+    expect(upd[0].args[2]).toEqual({ idempotencyKey: "gift-gift-1-founding" });
+    expect(r.ok && r.landing.founding).toBe(true);
+    expect((h.finished[0] as unknown[])[2]).toMatchObject({ kind: "trial", founding: true });
+  });
+
+  it("Founding off, full, or they paid for a plan before: plain trial at the plan price", async () => {
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    for (const setup of [
+      () => { h.founding = null; },
+      () => { h.founding = { ...FOUNDING, remaining: 0 }; },
+      () => { h.founding = FOUNDING; h.hadSubBefore = true; },
+    ]) {
+      h.calls = [];
+      h.founding = null;
+      h.hadSubBefore = false;
+      setup();
+      const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+      expect(foundingUpdates()).toHaveLength(0);
+      expect(r.ok && r.landing.founding).toBe(false);
+      expect(call("subscriptions.create")).toBeDefined();
+    }
+  });
+
+  it("a failed lookup never blocks the gift: trial still starts, logged as an error", async () => {
+    h.founding = FOUNDING;
+    h.failOn = "promotionCodes.retrieve";
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+    expect(r.ok && r.landing.kind).toBe("trial");
+    expect(r.ok && r.landing.founding).toBe(false);
+    expect(h.activated).toHaveLength(1);
+    expect(h.logged.error.length).toBeGreaterThan(0);
+  });
+
+  it("a promotion code with no coupon: no discount, logged", async () => {
+    h.founding = FOUNDING;
+    h.promoCoupon = null;
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+    expect(foundingUpdates()).toHaveLength(0);
+    expect(r.ok && r.landing.founding).toBe(false);
+    expect(h.logged.error.length).toBeGreaterThan(0);
+  });
+
+  it("a retry on a trial that already has the Founding price does not touch it again", async () => {
+    h.founding = FOUNDING;
+    const trialEnd = NOW / 1000 + 30 * DAY;
+    h.wallet = { stripe_customer_id: "cus_old", stripe_subscription_id: "sub_gift" };
+    h.sub = { id: "sub_gift", status: "trialing", trial_end: trialEnd, customer: "cus_old", metadata: { kind: "gift", gift_id: "gift-1", founding: "1" } };
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+    expect(call("subscriptions.update")).toBeUndefined();
+    expect(call("promotionCodes.retrieve")).toBeUndefined();
+    expect(r.ok && r.landing).toEqual({ kind: "trial", premiumUntil: new Date(trialEnd * 1000).toISOString(), founding: true });
+  });
+
+  it("a gift on top of a gift trial: extended, and the trial gets the Founding price if it lacked it", async () => {
+    h.founding = FOUNDING;
+    const trialEnd = NOW / 1000 + 10 * DAY;
+    h.wallet = { stripe_customer_id: "cus_old", stripe_subscription_id: "sub_gift" };
+    h.sub = { id: "sub_gift", status: "trialing", trial_end: trialEnd, customer: "cus_old", metadata: { kind: "gift", gift_id: "gift-0" } };
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+    expect(r.ok && r.landing.kind).toBe("extended");
+    expect(r.ok && r.landing.founding).toBe(true);
+    expect(call("hadSubscriptionBefore")!.args).toEqual(["cus_old", { except: "sub_gift" }]);
+    expect(foundingUpdates()).toHaveLength(1);
+  });
+
+  it("a trial that is not a gift, or already carries another discount, is never given the Founding coupon", async () => {
+    h.founding = FOUNDING;
+    const { redeemGiftForUser } = await import("@/lib/gift-redeem");
+    const trialEnd = NOW / 1000 + 10 * DAY;
+    for (const sub of [
+      { id: "sub_t", status: "trialing", trial_end: trialEnd, customer: "cus_old", metadata: {} },
+      { id: "sub_t", status: "trialing", trial_end: trialEnd, customer: "cus_old", metadata: { kind: "gift", gift_id: "gift-0" }, discounts: ["di_creator"] },
+    ]) {
+      h.calls = [];
+      h.wallet = { stripe_customer_id: "cus_old", stripe_subscription_id: "sub_t" };
+      h.sub = sub;
+      const r = await redeemGiftForUser("7KQ2M9XHTR4C", USER);
+      expect(r.ok && r.landing.kind).toBe("extended");
+      expect(r.ok && r.landing.founding).toBe(false);
+      expect(foundingUpdates()).toHaveLength(0);
+    }
   });
 });

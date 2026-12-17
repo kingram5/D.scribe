@@ -47,6 +47,8 @@ export async function POST(req: NextRequest) {
         already: result.already,
         kind: result.landing.kind,
         premium_until: result.landing.premiumUntil,
+        // true = their trial renews at the Founding price once they add a card.
+        founding: result.landing.founding ?? false,
       });
     }
     const m = MESSAGES[result.outcome] ?? MESSAGES.not_found;

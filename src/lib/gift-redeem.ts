@@ -8,8 +8,12 @@
 //   like any plan; if not, Stripe cancels it and the existing
 //   customer.subscription.deleted handler drops them back to free.
 // - Already in a trial (an earlier gift): 30 more days on the same trial.
-// - Already paying: the gift's price as a credit on their Stripe balance, so
-//   their next bill is covered.
+// - Already paying: the gift's price as a credit on their Stripe balance,
+//   taken off their next bill.
+// - Founding price (Kyle 2026-12-16, tg 16965/16968): while the Founding offer
+//   runs, a gift trial carries the Founding coupon itself, so a card added by
+//   day 30 renews at $49 a month for as long as they stay. See
+//   giveGiftTrialFoundingPrice below.
 //
 // Money-path guards (keep through any refactor):
 // - The code is claimed for one user in SQL BEFORE any Stripe call
@@ -29,6 +33,8 @@ import { createServerClient } from "@/lib/supabase";
 import { logger } from "@/lib/logger";
 import { activateSubscription } from "@/lib/subscription-activation";
 import { GIFT_PRICE_CENTS, formatGiftCode } from "@/lib/gift-rules";
+import { foundingStatus } from "@/lib/founding";
+import { hadSubscriptionBefore } from "@/lib/partners";
 import {
   claimGift,
   finishGiftRedeem,
@@ -39,7 +45,8 @@ import {
 
 const DAY_SECONDS = 86_400;
 
-export type GiftLanding = { kind: GiftKind; premiumUntil: string | null };
+/** founding: this gift's trial renews at the Founding price once a card is added. */
+export type GiftLanding = { kind: GiftKind; premiumUntil: string | null; founding?: boolean };
 
 export type RedeemResult =
   | { ok: true; already: boolean; landing: GiftLanding }
@@ -76,7 +83,11 @@ export async function redeemGiftForUser(code: string, user: { id: string; email?
         meta: { gift_id: giftId, user_id: user.id, kind: applied.kind },
       });
     }
-    return { ok: true, already: false, landing: { kind: applied.kind, premiumUntil: applied.premiumUntil } };
+    return {
+      ok: true,
+      already: false,
+      landing: { kind: applied.kind, premiumUntil: applied.premiumUntil, founding: applied.founding ?? false },
+    };
   } catch (err) {
     if (!state.stripeChanged) {
       await releaseGiftClaim(giftId, user.id).catch((releaseErr) =>
@@ -113,11 +124,18 @@ async function applyGift(
     const mark = `gift_${gift.giftId}`;
     if (sub.metadata?.gift_id === gift.giftId) {
       // This gift's own trial (a retry after the code row failed to update).
-      return { kind: "trial", premiumUntil: iso(sub.trial_end), subscriptionId: sub.id, balanceTxn: null };
+      const founding = await giveGiftTrialFoundingPrice(sub, customerOf(sub), key);
+      return { kind: "trial", premiumUntil: iso(sub.trial_end), subscriptionId: sub.id, balanceTxn: null, founding };
     }
     if (sub.metadata?.[mark]) {
       // This gift already extended the trial (a retry).
-      return { kind: "extended", premiumUntil: iso(sub.trial_end), subscriptionId: sub.id, balanceTxn: null };
+      return {
+        kind: "extended",
+        premiumUntil: iso(sub.trial_end),
+        subscriptionId: sub.id,
+        balanceTxn: null,
+        founding: sub.metadata?.founding === "1",
+      };
     }
 
     if (sub.status === "trialing") {
@@ -128,7 +146,9 @@ async function applyGift(
         { trial_end: trialEnd, proration_behavior: "none", metadata: { [mark]: "extended" } },
         { idempotencyKey: `${key}-extend` },
       );
-      return { kind: "extended", premiumUntil: iso(trialEnd), subscriptionId: sub.id, balanceTxn: null };
+      // A gift on top of a gift: the trial keeps (or gets) the Founding price.
+      const founding = sub.metadata?.kind === "gift" ? await giveGiftTrialFoundingPrice(sub, customerOf(sub), key) : false;
+      return { kind: "extended", premiumUntil: iso(trialEnd), subscriptionId: sub.id, balanceTxn: null, founding };
     }
 
     // Any other subscription that still exists (paying, behind on payment,
@@ -176,9 +196,61 @@ async function applyGift(
     },
     { idempotencyKey: `${key}-trial` },
   );
+  // A separate write, so the trial above keeps identical parameters on a retry
+  // (its idempotency key) whatever the Founding seat count says by then.
+  const founding = await giveGiftTrialFoundingPrice(sub, customerId, key);
 
   await activateSubscription(user.id, PLAN_99_TIER, sub.id, customerId);
-  return { kind: "trial", premiumUntil: iso(sub.trial_end), subscriptionId: sub.id, balanceTxn: null };
+  return { kind: "trial", premiumUntil: iso(sub.trial_end), subscriptionId: sub.id, balanceTxn: null, founding };
+}
+
+/**
+ * The Founding price on a gift trial (Kyle 2026-12-16, tg 16965 + 16968 "Ok"):
+ * the gift is $49, and the person who receives it can stay on at the Founding
+ * price, $49 a month, by adding a card before day 30. Without a card the trial
+ * still cancels and they drop to free; Founding is theirs later only if seats
+ * remain (an unpaid gift month does not count as having subscribed).
+ *
+ * The coupon goes on directly, NOT through the capped promotion code, so a
+ * recipient who never adds a card does not use up one of the 100 seats. Same
+ * gates as checkout: the offer is on with seats left, and the customer never
+ * paid for a plan before (this trial itself does not count).
+ *
+ * Never throws: a failed lookup leaves the trial at the plan price, logged as
+ * an error so someone can add the coupon by hand before day 30.
+ */
+async function giveGiftTrialFoundingPrice(sub: Stripe.Subscription, customerId: string, key: string): Promise<boolean> {
+  if (sub.metadata?.founding === "1") return true;
+  // Some other discount already on it: never stack or replace it.
+  if ((sub.discounts?.length ?? 0) > 0) return false;
+  try {
+    const status = await foundingStatus();
+    if (!status || status.remaining <= 0) return false;
+    if (await hadSubscriptionBefore(customerId, { except: sub.id })) return false;
+    const promo = await stripe.promotionCodes.retrieve(status.promoId);
+    const coupon = promo.promotion?.coupon;
+    const couponId = typeof coupon === "string" ? coupon : coupon?.id;
+    if (!couponId) {
+      logger.error("Founding promotion code has no coupon; gift trial left at the plan price", {
+        route: "gift-redeem",
+        meta: { subscription_id: sub.id, promo_id: status.promoId },
+      });
+      return false;
+    }
+    await stripe.subscriptions.update(
+      sub.id,
+      { discounts: [{ coupon: couponId }], metadata: { founding: "1" } },
+      { idempotencyKey: `${key}-founding` },
+    );
+    return true;
+  } catch (err) {
+    logger.error("Gift trial could not get the Founding price; it would renew at the plan price", {
+      route: "gift-redeem",
+      meta: { subscription_id: sub.id, customer_id: customerId },
+      error: err,
+    });
+    return false;
+  }
 }
 
 /**

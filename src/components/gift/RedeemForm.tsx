@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { normalizeGiftCode, formatGiftCode, GIFT_PRICE_CENTS } from "@/lib/gift-rules";
+import { FOUNDING_MONTHLY } from "@/lib/founding-offer";
 
 const sans = "var(--font-inter), var(--font-manrope), sans-serif";
 const serif = "var(--font-playfair), var(--font-lora), serif";
@@ -21,7 +22,7 @@ const primary: React.CSSProperties = {
   display: "inline-block",
 };
 
-type Done = { kind: "trial" | "extended" | "credit"; premiumUntil: string | null; already: boolean };
+type Done = { kind: "trial" | "extended" | "credit"; premiumUntil: string | null; already: boolean; founding: boolean };
 
 const longDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : null;
@@ -29,13 +30,17 @@ const longDate = (iso: string | null) =>
 /** What the gift did, in plain words (src/lib/gift-redeem.ts decides the kind). */
 function doneText(done: Done): string {
   const until = longDate(done.premiumUntil);
+  // Founding (Kyle 2026-12-16): the trial renews at the Founding price once a card is added.
+  const keep = done.founding
+    ? ` Add a card under Billing in your settings before then and you keep the Founding price: $${FOUNDING_MONTHLY} a month for as long as you stay. No card and you drop to free, and the Founding price may be gone by the time you come back.`
+    : " To keep going after that, add a card under Billing in your settings before then.";
   if (done.kind === "credit") {
-    return `You already have a plan, so the gift is a ${GIFT_PRICE_CENTS / 100} credit on your account: your next bill is covered.`;
+    return `You already have a plan, so the gift is a $${GIFT_PRICE_CENTS / 100} credit on your account, taken off your next bill.`;
   }
   if (done.kind === "extended") {
-    return `Your Premium now runs until ${until ?? "30 days from your last gift"}. No card needed until then.`;
+    return `Your Premium now runs until ${until ?? "30 days from your last gift"}. No card needed until then.${done.founding ? keep : ""}`;
   }
-  return `You're on D.scribe Premium until ${until ?? "30 days from today"}. No card is on file, so nothing will charge you. To keep going after that, add a card under Billing in your settings before then.`;
+  return `You're on D.scribe Premium until ${until ?? "30 days from today"}. No card is on file, so nothing will charge you.${keep}`;
 }
 
 export function RedeemForm({ initialCode, signedIn, email }: { initialCode: string; signedIn: boolean; email: string | null }) {
@@ -69,7 +74,12 @@ export function RedeemForm({ initialCode, signedIn, email }: { initialCode: stri
       }
       if (data.ok) {
         const kind = data.kind === "credit" || data.kind === "extended" ? data.kind : "trial";
-        setDone({ kind, premiumUntil: typeof data.premium_until === "string" ? data.premium_until : null, already: Boolean(data.already) });
+        setDone({
+          kind,
+          premiumUntil: typeof data.premium_until === "string" ? data.premium_until : null,
+          already: Boolean(data.already),
+          founding: data.founding === true,
+        });
       } else {
         setError(typeof data.error === "string" ? data.error : "Couldn't redeem that code. Please try again.");
       }

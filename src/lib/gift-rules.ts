@@ -4,8 +4,14 @@
 
 import { PLAN_99 } from "@/lib/tiers";
 
-/** What a giver pays, in cents. One price, one gift. */
-export const GIFT_PRICE_CENTS = 9900;
+/**
+ * What a giver pays, in cents. One price, one gift. $49 since 2026-12-16
+ * (Kyle tg 16965: "make the gift also be $49", the Founding price; it was $99).
+ * While the Founding offer runs, the recipient's month also carries the
+ * Founding price, so a card added by day 30 keeps it at $49 a month
+ * (src/lib/gift-redeem.ts, giveGiftTrialFoundingPrice).
+ */
+export const GIFT_PRICE_CENTS = 4900;
 
 /**
  * What the recipient gets: 30 days of Premium, starting the day they redeem

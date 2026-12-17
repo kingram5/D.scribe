@@ -196,9 +196,10 @@ export async function setPromotionCodeActive(promotionCodeId: string | null, act
 }
 
 /** Has this Stripe customer ever had a subscription? The 50% is for first-time subscribers. */
-export async function hadSubscriptionBefore(customerId: string): Promise<boolean> {
+export async function hadSubscriptionBefore(customerId: string, opts: { except?: string } = {}): Promise<boolean> {
   const subs = await stripe.subscriptions.list({ customer: customerId, status: "all", limit: 20 });
-  return subs.data.some((s) => !isUnpaidGiftMonth(s));
+  // except: a gift trial asking about itself (src/lib/gift-redeem.ts) does not count.
+  return subs.data.some((s) => (opts.except === undefined || s.id !== opts.except) && !isUnpaidGiftMonth(s));
 }
 
 // A gifted Premium month that ended without them ever paying (no card at day

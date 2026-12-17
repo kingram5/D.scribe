@@ -6,6 +6,7 @@ import PageShell from "@/components/ui/PageShell";
 import UsageWidget from "@/components/ui/UsageWidget";
 import Bookshelf, { type ShelfBook, type ShelfFilter } from "@/components/dashboard/Bookshelf";
 import Wordmark from "@/components/dashboard/Wordmark";
+import GiftEndingBanner from "@/components/gift/GiftEndingBanner";
 import { useAuth } from "@/hooks/useAuth";
 
 // ── Rotating quotes ────────────────────────────────────────────────────────
@@ -118,6 +119,7 @@ export default function Dashboard() {
 
   return (
     <PageShell>
+      <GiftEndingBanner />
       <Bookshelf
         ownerName={firstName}
         books={books}

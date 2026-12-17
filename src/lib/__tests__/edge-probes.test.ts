@@ -515,6 +515,7 @@ describe("architecture: service-role routes must self-enforce ownership", () => 
     "attribution/visit", // anonymous visit count: rate-limited, bots/declines dropped, one RPC adds 1 to a daily per-channel count, reads and returns no user data
     "gift/checkout",    // guest gift purchase: per-IP rate-limited, writes one pending gift row (no user data), hands off to Stripe Checkout; the code only works once Stripe says paid
     "founding",         // Founding 100 seat count: GET only, reads one Stripe promotion code's counts, CDN-cached 60 s, no user data, no table reads
+    "cron/gift-reminders", // Vercel Cron only: refuses unless "Bearer $CRON_SECRET" matches (timing-safe), and refuses everyone when CRON_SECRET is unset; no table reads
   ]);
   // Admin-only routes: every handler calls requirePartnerAdmin (Kyle's signed-in
   // email or, where allowed, the machine key). They read across users by design.

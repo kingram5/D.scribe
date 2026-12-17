@@ -29,6 +29,7 @@ describe("/gift renewal line", () => {
     expect(t).toContain("$49, one time");
     expect(t).toContain("If they redeem while Founding seats last, they can keep it after that at the Founding price, $49/month for as long as they stay, or simply stop.");
     expect(t).not.toContain("$99");
+    expect(t).toContain("the gift becomes a $49 credit toward their next bill instead");
   });
 
   it("Founding off: the $49 gift, and the plan's own price after the month", async () => {

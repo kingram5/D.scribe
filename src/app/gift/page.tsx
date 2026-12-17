@@ -80,7 +80,7 @@ export default async function GiftPage() {
           </ol>
           <GiftBuyForm price={price} />
           <p style={{ fontFamily: sans, fontSize: 13, lineHeight: 1.6, color: "#8F8677", marginTop: 20 }}>
-            Gift codes never expire and can&apos;t be exchanged for cash. If they already pay for D.scribe, the gift covers their next bill instead. If the code hasn&apos;t been used yet, we&apos;ll refund it in
+            Gift codes never expire and can&apos;t be exchanged for cash. If they already pay for D.scribe, the gift becomes a {price} credit toward their next bill instead. If the code hasn&apos;t been used yet, we&apos;ll refund it in
             full: write to <a href="mailto:kyle@d-scribe.app" style={{ color: "#C8C0B4" }}>kyle@d-scribe.app</a>.
             Already have a code? <Link href="/redeem" style={{ color: "#C17A47" }}>Redeem it here</Link>.
           </p>

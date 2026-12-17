@@ -49,7 +49,7 @@ export const TUTORIALS: Record<string, StepTutorial> = {
   upload: {
     slides: [
       {
-        title: "Four ways to give us your voice",
+        title: "Four ways to capture your voice",
         body: "This step collects the raw material for your book. Use any of the four sources — or all of them. A rough voice note, a brainstorm session, and a three-hour interview can all belong to the same book.",
         art: <IlUploadFour />,
       },

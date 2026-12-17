@@ -240,7 +240,7 @@ export default function IntakeGrid(p: IntakeGridProps) {
           />
         </div>
         <h3 style={{ ...serifH3, fontSize: 30, textAlign: "center", marginTop: 22 }}>
-          Give it your voice, live.
+          Capture your voice, live.
         </h3>
         <p style={{ fontSize: 13, color: "var(--text-secondary)", maxWidth: 300, textAlign: "center", lineHeight: 1.55, marginBottom: 18 }}>
           Hit record and speak naturally. The AI handles the rest.

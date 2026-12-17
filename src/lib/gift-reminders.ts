@@ -13,9 +13,10 @@
 // - Founding wording only when the trial carries the Founding price
 //   (metadata.founding "1", set in src/lib/gift-redeem.ts); otherwise the plan's
 //   own price.
-// - Each reminder once: the subscription's metadata records it after the send,
-//   and the email itself carries an idempotency key, so a rerun or a retry never
-//   sends twice.
+// - Each reminder once per gift month: the subscription's metadata records it
+//   after the send, stamped with the trial end it was for, and the email carries
+//   an idempotency key with that trial end, so a rerun or a retry never sends
+//   twice. A second gift moves the trial end, so the new month gets its own two.
 // - No RESEND_API_KEY: nothing is sent and nothing is marked, so the reminders
 //   start on their own the day the key is added.
 
@@ -51,7 +52,7 @@ export function dueReminder(sub: Stripe.Subscription, nowSec: number): GiftRemin
   if (left <= 0) return null;
   for (const r of GIFT_REMINDERS) {
     if (left <= r.days * DAY) {
-      if (sub.metadata?.[r.key]) return null; // this window's reminder already went
+      if (sub.metadata?.[r.key] === String(sub.trial_end)) return null; // already sent for this trial end
       return r.key;
     }
   }
@@ -155,11 +156,13 @@ export async function runGiftReminders(nowSec: number = Math.floor(Date.now() / 
         endsOn: giftEndDate(sub.trial_end!),
         founding: sub.metadata?.founding === "1",
       });
-      await sendViaResend({ to: customer.email, ...mail, idempotencyKey: `gift-reminder-${sub.id}-${due}` });
+      await sendViaResend({ to: customer.email, ...mail, idempotencyKey: `gift-reminder-${sub.id}-${due}-${sub.trial_end}` });
       // The 2-day reminder also closes the 7-day window, so a late first run never sends both.
-      const marks: Record<string, string> = { [due]: new Date(nowSec * 1000).toISOString() };
-      if (due === "reminded_2" && !sub.metadata?.reminded_7) marks.reminded_7 = "skipped";
-      await stripe.subscriptions.update(sub.id, { metadata: marks }, { idempotencyKey: `gift-reminder-${sub.id}-${due}-mark` });
+      // Marked with the trial end it was for (a later gift moves it and re-arms both).
+      const end = String(sub.trial_end);
+      const marks: Record<string, string> = { [due]: end };
+      if (due === "reminded_2") marks.reminded_7 = end;
+      await stripe.subscriptions.update(sub.id, { metadata: marks }, { idempotencyKey: `gift-reminder-${sub.id}-${due}-${end}-mark` });
       out.sent += 1;
     } catch (err) {
       out.failed += 1;

@@ -68,10 +68,13 @@ describe("which reminder is due", () => {
     const { dueReminder } = await import("@/lib/gift-reminders");
     expect(dueReminder(giftSub(10) as never, NOW)).toBeNull();
     expect(dueReminder(giftSub(6.5) as never, NOW)).toBe("reminded_7");
-    expect(dueReminder(giftSub(6.5, {}, { reminded_7: "x" }) as never, NOW)).toBeNull();
-    expect(dueReminder(giftSub(1.5, {}, { reminded_7: "x" }) as never, NOW)).toBe("reminded_2");
+    const end = (d: number) => String(NOW + d * DAY);
+    expect(dueReminder(giftSub(6.5, {}, { reminded_7: end(6.5) }) as never, NOW)).toBeNull();
+    expect(dueReminder(giftSub(1.5, {}, { reminded_7: end(1.5) }) as never, NOW)).toBe("reminded_2");
     expect(dueReminder(giftSub(1.5) as never, NOW)).toBe("reminded_2");
-    expect(dueReminder(giftSub(1.5, {}, { reminded_2: "x" }) as never, NOW)).toBeNull();
+    expect(dueReminder(giftSub(1.5, {}, { reminded_2: end(1.5) }) as never, NOW)).toBeNull();
+    // A second gift moved the trial end: the old marks no longer count, the new month gets its reminders.
+    expect(dueReminder(giftSub(6.5, {}, { reminded_7: end(-23.5), reminded_2: end(-23.5) }) as never, NOW)).toBe("reminded_7");
     expect(dueReminder(giftSub(-0.1) as never, NOW)).toBeNull();
     expect(dueReminder(giftSub(3, { status: "active" }) as never, NOW)).toBeNull();
     expect(dueReminder(giftSub(3, { metadata: {} }) as never, NOW)).toBeNull();
@@ -114,12 +117,13 @@ describe("the daily run", () => {
     expect(h.fetches).toHaveLength(1);
     expect(h.fetches[0].url).toBe("https://api.resend.com/emails");
     const headers = h.fetches[0].init.headers as Record<string, string>;
-    expect(headers["Idempotency-Key"]).toBe("gift-reminder-sub_g-reminded_7");
+    expect(headers["Idempotency-Key"]).toBe(`gift-reminder-sub_g-reminded_7-${NOW + 6.5 * DAY}`);
     expect(headers.Authorization).toBe("Bearer re_test");
     const body = JSON.parse(String(h.fetches[0].init.body));
     expect(body).toMatchObject({ from: "Kyle at D.Scribe <kyle@d-scribe.app>", to: ["pastor@example.com"] });
     expect(body.text).toContain("Hi Jim,");
-    expect(h.updates).toEqual([["sub_g", { metadata: { reminded_7: new Date(NOW * 1000).toISOString() } }, { idempotencyKey: "gift-reminder-sub_g-reminded_7-mark" }]]);
+    const end = String(NOW + 6.5 * DAY);
+    expect(h.updates).toEqual([["sub_g", { metadata: { reminded_7: end } }, { idempotencyKey: `gift-reminder-sub_g-reminded_7-${end}-mark` }]]);
   });
 
   it("a late first run in the 2-day window sends one email and closes both windows", async () => {
@@ -127,7 +131,8 @@ describe("the daily run", () => {
     const { runGiftReminders } = await import("@/lib/gift-reminders");
     await runGiftReminders(NOW);
     expect(h.fetches).toHaveLength(1);
-    expect((h.updates[0][1] as { metadata: Record<string, string> }).metadata).toMatchObject({ reminded_7: "skipped" });
+    const end = String(NOW + 1 * DAY);
+    expect((h.updates[0][1] as { metadata: Record<string, string> }).metadata).toEqual({ reminded_2: end, reminded_7: end });
   });
 
   it("never emails someone who already added a card (on the plan or as their default)", async () => {

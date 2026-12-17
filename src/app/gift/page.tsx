@@ -20,11 +20,11 @@ const sans = "var(--font-inter), var(--font-manrope), sans-serif";
 // While Founding runs (Kyle 2026-12-16), a gift's month carries the Founding
 // price: the recipient keeps it at $49 a month by adding a card. Otherwise the
 // plan's regular price. The page regenerates with the seat count.
-export const revalidate = 60; // = FOUNDING_PAGE_REVALIDATE
+export const revalidate = 60; // = FOUNDING_PAGE_REVALIDATE in src/lib/founding.ts (a literal: Next reads it statically)
 
 function keepGoing(foundingPrice: number | null): string {
   return foundingPrice
-    ? `After that they can keep it at the Founding price, $${foundingPrice}/month for as long as they stay, or simply stop.`
+    ? `If they redeem while Founding seats last, they can keep it after that at the Founding price, $${foundingPrice}/month for as long as they stay, or simply stop.`
     : `After that they can keep going at $${PLAN_99.price}/month or simply stop.`;
 }
 

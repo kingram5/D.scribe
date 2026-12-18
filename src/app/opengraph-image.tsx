@@ -10,6 +10,6 @@ export default function Image() {
   return renderOgCard({
     eyebrow: "Voice to manuscript",
     title: "Turn Your Voice Into a Published Book.",
-    subtitle: "D.scribe transcribes your sermons, coaching calls, and keynotes, then writes your manuscript chapter by chapter in your voice.",
+    subtitle: "D.scribe transcribes your keynotes, sermons, stories, podcasts, brainstorms, etc., then analyzes your key points and voice profile to deliver a book that sounds like you, chapter by chapter!",
   });
 }

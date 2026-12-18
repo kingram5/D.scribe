@@ -1203,7 +1203,7 @@ export default function LandingV2() {
             There&rsquo;s an<br />Author<br /><span style={{ fontStyle: "italic", fontWeight: 400, color: "#D98B58" }}>Inside You</span>
           </h1>
           <p className="lv2-author-copy" style={{ fontSize: 17, lineHeight: 1.6, color: "rgba(249,247,242,0.72)" }}>
-            D.&thinsp;scribe transcribes your sermons, coaching calls, and keynotes, then writes your manuscript chapter by chapter in your voice.
+            D.&thinsp;scribe transcribes your keynotes, sermons, stories, podcasts, brainstorms, etc., then analyzes your key points and voice profile to deliver a book that sounds like you, chapter by chapter!
           </p>
           <a
             href="#how-it-works"

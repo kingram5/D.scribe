@@ -1,16 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GiftBuyForm } from "@/components/gift/GiftBuyForm";
-import { GIFT_BOOKS, GIFT_DAYS, GIFT_INK, GIFT_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
+import { GIFT_BOOKS, GIFT_DAYS, GIFT_INK, GIFT_ON_PROMO, GIFT_PRICE_CENTS, GIFT_PROMO_LABEL, GIFT_REGULAR_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
 import { SITE_URL } from "@/lib/site";
 import { foundingOfferForPage } from "@/lib/founding";
 import { PLAN_99 } from "@/lib/tiers";
 
 const price = `$${GIFT_PRICE_CENTS / 100}`;
+const regular = `$${GIFT_REGULAR_PRICE_CENTS / 100}`;
+// "for $49 (holiday special, regularly $99)" while the promo runs; plain price after.
+const priceWithPromo = GIFT_ON_PROMO ? `${price} (${GIFT_PROMO_LABEL.toLowerCase()}, regularly ${regular})` : price;
 
 export const metadata: Metadata = {
   title: "Give D.scribe as a Gift — Help Someone Write Their Book",
-  description: `Give someone the book they keep talking about: ${GIFT_DAYS} days of D.scribe Premium for ${price}, enough for ${GIFT_BOOKS}. No card needed to redeem. You get a code and a printable card right away.`,
+  description: `Give someone the book they keep talking about: ${GIFT_DAYS} days of D.scribe Premium for ${priceWithPromo}, enough for ${GIFT_BOOKS}. No card needed to redeem. You get a code and a printable card right away.`,
   alternates: { canonical: `${SITE_URL}/gift` },
 };
 
@@ -75,6 +78,11 @@ export default async function GiftPage() {
           <h2 style={{ fontFamily: serif, fontWeight: 400, fontStyle: "italic", fontSize: 32, margin: "0 0 8px" }}>
             {price}, one time
           </h2>
+          {GIFT_ON_PROMO && (
+            <p style={{ fontFamily: sans, fontSize: 14, color: "#E6C18B", margin: "0 0 16px" }}>
+              {GIFT_PROMO_LABEL}: regularly <s>{regular}</s>.
+            </p>
+          )}
           <ol style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.7, color: "#C8C0B4", marginTop: 0, marginBottom: 28, paddingLeft: 20, listStyle: "decimal" }}>
             {STEPS.map((s) => <li key={s}>{s}</li>)}
           </ol>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GIFT_BOOKS, GIFT_DAYS, GIFT_PRICE_CENTS } from "@/lib/gift-rules";
+import { GIFT_BOOKS, GIFT_DAYS, GIFT_ON_PROMO, GIFT_PRICE_CENTS, GIFT_PROMO_LABEL, GIFT_REGULAR_PRICE_CENTS } from "@/lib/gift-rules";
 
 const serif = "var(--font-playfair), var(--font-lora), serif";
 const sans = "var(--font-inter), var(--font-manrope), sans-serif";
@@ -30,7 +30,7 @@ export default function GiftSection() {
             Know someone with a book in them?
           </h2>
           <p style={{ fontFamily: sans, fontSize: 17, lineHeight: 1.7, color: "#A89F94", margin: "16px 0 0", maxWidth: 520 }}>
-            The parent with the stories, the pastor with the sermons. Give them {GIFT_DAYS} days of Premium for ${GIFT_PRICE_CENTS / 100},
+            The parent with the stories, the pastor with the sermons. Give them {GIFT_DAYS} days of Premium for ${GIFT_PRICE_CENTS / 100}{GIFT_ON_PROMO ? ` (${GIFT_PROMO_LABEL.toLowerCase()}, regularly $${GIFT_REGULAR_PRICE_CENTS / 100})` : ""},
             enough for {GIFT_BOOKS}. They redeem a code, talk it out, and D.scribe writes it down. No card needed, and nothing renews
             unless they choose to.
           </p>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GIFT_BOOKS, GIFT_DAYS, GIFT_INK, GIFT_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
+import { GIFT_BOOKS, GIFT_DAYS, GIFT_INK, GIFT_ON_PROMO, GIFT_PRICE_CENTS, GIFT_PROMO_LABEL, GIFT_REGULAR_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
 
 const sans = "var(--font-inter), var(--font-manrope), sans-serif";
 
@@ -25,9 +25,19 @@ export default function GiftPlanCard() {
     >
       <div style={{ fontFamily: "var(--font-manrope), sans-serif", fontSize: 14, fontWeight: 700, color: "#A89F94", letterSpacing: "0.04em", marginBottom: 12 }}>
         Give it as a gift
+        {GIFT_ON_PROMO && (
+          <span style={{ marginLeft: 10, padding: "3px 10px", borderRadius: 999, background: "rgba(193,122,71,0.18)", color: "#E6C18B", fontSize: 12, letterSpacing: "0.02em", whiteSpace: "nowrap" }}>
+            {GIFT_PROMO_LABEL}
+          </span>
+        )}
       </div>
       <div style={{ fontFamily: "var(--font-manrope), sans-serif", fontSize: 48, fontWeight: 800, color: "#F9F7F2", lineHeight: 1, marginBottom: 4 }}>
         ${GIFT_PRICE_CENTS / 100}
+        {GIFT_ON_PROMO && (
+          <s style={{ fontSize: 22, fontWeight: 600, color: "#7A7358", marginLeft: 10 }}>
+            ${GIFT_REGULAR_PRICE_CENTS / 100}
+          </s>
+        )}
         <span style={{ fontSize: 16, fontWeight: 500, color: "#A89F94" }}> one time</span>
       </div>
       <p style={{ fontFamily: sans, fontSize: 14, color: "#A89F94", lineHeight: 1.6, margin: "14px 0 22px" }}>

@@ -14,6 +14,17 @@ import { PLAN_99 } from "@/lib/tiers";
 export const GIFT_PRICE_CENTS = 4900;
 
 /**
+ * The gift's regular price. $49 is a holiday promotion (Kyle tg 17077,
+ * 2026-12-18: "In the future, gifts will also be $99 so I just want it to be
+ * clear that this $49 price is promotional"). While GIFT_PRICE_CENTS is below
+ * this, every price display shows the promo label and the regular price struck
+ * through; set GIFT_PRICE_CENTS back to 9900 and the label disappears.
+ */
+export const GIFT_REGULAR_PRICE_CENTS = 9900;
+export const GIFT_PROMO_LABEL = "Holiday special";
+export const GIFT_ON_PROMO = GIFT_PRICE_CENTS < GIFT_REGULAR_PRICE_CENTS;
+
+/**
  * What the recipient gets: 30 days of Premium, starting the day they redeem
  * (Kyle 2026-12-12). No card needed; on day 30 they add one to keep going or
  * drop back to free. GIFT_INK and GIFT_TTS_CHARS are the month's allotment, for copy.

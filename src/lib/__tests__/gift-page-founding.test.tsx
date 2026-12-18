@@ -28,7 +28,9 @@ describe("/gift renewal line", () => {
     const t = text(renderToStaticMarkup(await GiftPage()));
     expect(t).toContain("$49, one time");
     expect(t).toContain("If they redeem while Founding seats last, they can keep it after that at the Founding price, $49/month for as long as they stay, or simply stop.");
-    expect(t).not.toContain("$99");
+    // The renewal stays Founding; the only $99 is the gift's own regular price on the holiday promo line.
+    expect(t).not.toContain("$99/month");
+    expect(t).toContain("Holiday special: regularly $99");
     expect(t).toContain("the gift becomes a $49 credit toward their next bill instead");
   });
 

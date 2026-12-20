@@ -196,6 +196,11 @@ export function GiftGive(props: Props) {
     };
   }, [cardSrc, fileName]);
 
+  // Opening the email form from lower down the page: bring its top into view.
+  useEffect(() => {
+    if (mode === "email") document.getElementById("give")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [mode]);
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 7000);

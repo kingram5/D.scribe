@@ -1,5 +1,7 @@
 .wrap { position: relative; }
 .panel {
+  --text-primary: #30261c;
+  --ds-input-border: #d6cec1;
   position: absolute;
   top: calc(100% + 12px);
   right: 0;
@@ -18,6 +20,14 @@
 .panel button[role="switch"] { min-height: 0; }
 .panel h2 { font: 500 23px var(--font-lora), serif; }
 .panel label { display: flex; align-items: center; justify-content: space-between; cursor: pointer; min-height: 36px; }
+.replay {
+  border: 1px solid #cfc0ad;
+  border-radius: 999px;
+  min-height: 44px;
+  color: #583a26;
+  cursor: pointer;
+}
+.replay:hover { background: #f3e9da; }
 .panel small { text-align: center; color: #756452; }
 @media (max-width: 768px) {
   .panel { position: static; width: 100%; margin-top: 8px; max-height: 50dvh; }

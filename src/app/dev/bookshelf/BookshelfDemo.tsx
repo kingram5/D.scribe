@@ -110,7 +110,7 @@ export default function BookshelfDemo() {
           }}
         />
       )}
-      <div style={{ height: 44, flex: "none" }} />
+      <div style={{ height: motion ? 76 : 44, flex: "none" }} />
       <div className="ds-page-shell" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         <Bookshelf
           ownerName="Kyle"

@@ -834,8 +834,12 @@ const BOOKSHELF_CSS = `
 }
 @media (max-width: 660px) {
   .bs-toolbar .bs-theo-chip { display: none; }
-  .bs-search-field { margin-right: auto; }
   .bs-actions .bs-pill { padding-inline: 8px; }
+}
+@media (max-width: 380px) {
+  .bs-search-field[data-filled="true"] svg { opacity: 0; }
+  .bs-search-field[data-filled="true"] .bs-search-input { padding-left: 12px; }
+  .bs-search-input::placeholder { color: transparent; }
 }
 .bs-search-reset { background: none; border: 0; padding: 0; color: var(--bs-copper-hi); text-decoration: underline; cursor: pointer; font: inherit; min-height: 44px; }
 .bs-card-sub { margin-top: 1px; font-family: var(--font-geist-mono), monospace; font-size: 10.5px; color: rgba(249,247,242,0.65); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1110,7 +1114,8 @@ const BOOKSHELF_CSS = `
   .bs-quote { font-size: 15px; }
   .bs-kicker { font-size: 11px !important; }
   .bs-header { margin: 6px 0 14px; flex-direction: column; gap: 12px; }
-  .bs-header-left { gap: 8px; }
+  .bs-header-left { gap: 8px; max-width: 100%; }
+  .bs-brand, .bs-brand > div { max-width: 100%; }
   .bs-header-aside { position: static; width: 100%; }
   .bs-title-block { max-width: 100%; }
   .bs-case { padding: 20px 12px 16px; }

@@ -13,7 +13,7 @@ button.action, button.action:hover {
   background: var(--ds-accent-500);
 }
 .action:hover:not(:disabled) .track { background: var(--ds-accent-600); }
-.label { position: relative; white-space: nowrap; }
+.label { position: relative; color: #2c1d11; white-space: nowrap; }
 button.action[aria-busy="true"] {
   opacity: 1;
   cursor: wait;

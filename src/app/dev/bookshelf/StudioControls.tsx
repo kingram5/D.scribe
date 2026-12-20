@@ -44,7 +44,7 @@ export default function StudioControls({ reload }: { reload: () => void }) {
         Studio controls
       </button>
       {open && (
-        <div ref={menuRef} className={`paper-theme ${styles.panel}`}>
+        <div ref={menuRef} className={styles.panel}>
           <h2>Studio preview</h2>
           <label>Include a foreword <Switch label="Include a foreword" checked={foreword} onChange={setForeword} /></label>
           <label>Include quote <QuoteHeart checked={quote} onChange={setQuote} /></label>
@@ -60,7 +60,7 @@ export default function StudioControls({ reload }: { reload: () => void }) {
             uploadPercent={{ Sample: progress ?? 0 }}
             onClick={() => setProgress(0)}
           />
-          <button type="button" className="nodum-btn-ghost" onClick={() => { setOpen(false); reload(); }}>Replay shelf loading</button>
+          <button type="button" className={styles.replay} onClick={() => { setOpen(false); reload(); }}>Replay shelf loading</button>
           <small>Sample data only. No Ink used.</small>
         </div>
       )}

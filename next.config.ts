@@ -9,6 +9,15 @@ const nextConfig: NextConfig = {
   env: {
     ALLOWED_EMAILS: process.env.ALLOWED_EMAILS ?? "",
   },
+  // The gift card renderer (src/lib/gift-card/render.tsx) reads its baked art and
+  // fonts from disk, which the bundler can't see; ship them with every route that
+  // draws a card: the picture route, the email sends, the webhook (buyer copy) and
+  // the thanks page (buyer copy when it beats the webhook).
+  outputFileTracingIncludes: {
+    "/api/gift/*": ["./src/assets/gift-card/**/*"],
+    "/api/stripe/webhook": ["./src/assets/gift-card/**/*"],
+    "/gift/thanks": ["./src/assets/gift-card/**/*"],
+  },
   async headers() {
     // Baseline security headers on every route. Conservative, safe-for-Vercel set.
     //

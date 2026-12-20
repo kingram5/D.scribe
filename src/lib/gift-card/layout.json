@@ -1,0 +1,41 @@
+{
+  "_note": "One source of geometry for the gift card. scripts/gift-card-art.mjs bakes the static art from it and src/lib/gift-card/render.tsx lays the name, message, code and QR over that art at the same spots. Change a number here, then rebuild the art.",
+  "card": {
+    "width": 1200,
+    "height": 1500,
+    "book": { "left": 180, "top": 170, "width": 840, "height": 1180, "rotateDeg": 1.5 },
+    "coverLeft": 52,
+    "coverWidth": 788,
+    "eyebrowTop": 96,
+    "name": { "left": 64, "top": 124, "width": 660, "height": 150, "maxFont": 120 },
+    "subtitleTop": 292,
+    "starsTop": 344,
+    "markBottom": 62,
+    "plateLeft": 80,
+    "plateTop": 520
+  },
+  "cover": {
+    "width": 1100,
+    "height": 1700,
+    "eyebrowTop": 330,
+    "name": { "left": 90, "top": 372, "width": 920, "height": 210, "maxFont": 168 },
+    "subtitleTop": 606,
+    "starsTop": 680,
+    "markBottom": 110
+  },
+  "plate": {
+    "width": 628,
+    "height": 500,
+    "printScale": 2,
+    "labelTop": 34,
+    "message": { "left": 40, "top": 62, "width": 548, "height": 196 },
+    "codeRowTop": 272,
+    "codeLabelTop": 316,
+    "codeTop": 336,
+    "codeLeft": 40,
+    "detailTop": 384,
+    "qrTile": { "left": 420, "top": 272, "size": 168 },
+    "qr": { "left": 434, "top": 286, "size": 140 },
+    "qrLabelTop": 450
+  }
+}

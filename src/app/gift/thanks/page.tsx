@@ -7,6 +7,7 @@ import { GiftReady } from "@/components/gift/GiftReady";
 import { GiftPurchaseEvent } from "@/components/gift/GiftPurchaseEvent";
 import { giftPurchaseFor } from "@/lib/gift-ad";
 import type { ConfirmedPurchase } from "@/lib/ad-events";
+import { GIFT_SESSION_SHAPE } from "@/lib/gift-rules";
 
 // The giver lands here from Stripe Checkout. The session id in the link is the
 // only key to the code, and only Stripe and the giver have it. The page checks
@@ -21,12 +22,12 @@ export const metadata: Metadata = {
 
 const serif = "var(--font-playfair), var(--font-lora), serif";
 const sans = "var(--font-inter), var(--font-manrope), sans-serif";
-const SESSION_SHAPE = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
+
 
 type View = { state: "ready"; gift: GiftRow; purchase: ConfirmedPurchase | null } | { state: "processing" } | { state: "refunded" } | { state: "missing" };
 
 async function load(sessionId: string | undefined): Promise<View> {
-  if (!sessionId || !SESSION_SHAPE.test(sessionId)) return { state: "missing" };
+  if (!sessionId || !GIFT_SESSION_SHAPE.test(sessionId)) return { state: "missing" };
   try {
     const session = await stripe.checkout.sessions.retrieve(sessionId);
     const giftId = session.metadata?.gift_id;

@@ -37,6 +37,9 @@ export const GIFT_TTS_CHARS = 60000;
 export const GIFT_BOOKS = PLAN_99.books;
 export const GIFT_VOICE = PLAN_99.voiceMinutes;
 
+/** A Stripe Checkout session id. The giver's link to their gift carries one; it is the only key to the code. */
+export const GIFT_SESSION_SHAPE = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
+
 export const GIFT_NAME_MAX = 80;
 export const GIFT_MESSAGE_MAX = 300;
 

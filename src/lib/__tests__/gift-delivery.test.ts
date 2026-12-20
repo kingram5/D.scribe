@@ -83,6 +83,7 @@ function row(extra: Record<string, unknown> = {}) {
     to_name: "Harold",
     message: null,
     amount_cents: 4900,
+    paid_at: new Date().toISOString(),
     buyer_email: "buyer@example.com",
     buyer_copy_sent_at: null,
     buyer_copy_email_id: null,
@@ -124,7 +125,7 @@ afterEach(() => {
 describe("off until the key and migration 035 are both there", () => {
   it("without RESEND_API_KEY nothing is read or sent", async () => {
     delete process.env.RESEND_API_KEY;
-    expect(await giftEmailState(SESSION)).toEqual({ enabled: false, delivery: null, buyerEmail: null });
+    expect(await giftEmailState(SESSION)).toEqual({ enabled: false, delivery: null, buyerEmail: null, copyComing: false });
     expect(await sendGiftBuyerCopy(SESSION)).toBe("skipped");
     expect(await deliverGift(SESSION, { email: "harold@example.com", at: null, tz: null }, NOW)).toMatchObject({ ok: false, status: 404 });
     expect(calls).toHaveLength(0);
@@ -132,7 +133,7 @@ describe("off until the key and migration 035 are both there", () => {
 
   it("with the key but without the 035 columns, the page just hides email (no error, no send)", async () => {
     h.db.columnsMissing = true;
-    expect(await giftEmailState(SESSION)).toEqual({ enabled: false, delivery: null, buyerEmail: null });
+    expect(await giftEmailState(SESSION)).toEqual({ enabled: false, delivery: null, buyerEmail: null, copyComing: false });
     expect(await sendGiftBuyerCopy(SESSION)).toBe("skipped");
     expect(calls).toHaveLength(0);
   });
@@ -162,6 +163,13 @@ describe("the giver's copy", () => {
     expect(await sendGiftBuyerCopy(SESSION)).toBe("sent");
   });
 
+  it("never goes to gifts paid before it shipped (only right after payment)", async () => {
+    h.db.rows = [row({ paid_at: new Date(Date.now() - 2 * 60 * 60_000).toISOString() })];
+    expect(await sendGiftBuyerCopy(SESSION)).toBe("skipped");
+    expect(calls).toHaveLength(0);
+    expect(h.db.rows[0].buyer_copy_sent_at).toBeNull();
+  });
+
   it("skips unpaid gifts", async () => {
     h.db.rows = [row({ status: "pending" })];
     expect(await sendGiftBuyerCopy(SESSION)).toBe("skipped");
@@ -181,7 +189,7 @@ describe("Email it for me", () => {
     expect(c.body?.bcc).toEqual(["buyer@example.com"]);
     expect(c.body?.scheduled_at).toBeUndefined();
     expect(JSON.stringify(c.body)).not.toContain(SESSION);
-    expect(c.headers["Idempotency-Key"]).toBe("gift-deliver:g1:1");
+    expect(c.headers["Idempotency-Key"]).toMatch(/^gift-deliver:g1:1:[0-9a-f]{12}$/);
   });
 
   it("schedules for Christmas morning and tells the giver", async () => {
@@ -212,6 +220,24 @@ describe("Email it for me", () => {
     expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/emails/em_old/cancel"))).toBe(true);
     expect(posts()[0].body?.to).toEqual(["harold.new@example.com"]);
     expect(h.db.rows[0]).toMatchObject({ recipient_email: "harold.new@example.com", delivery_sends: 2, delivery_email_id: "em_1" });
+  });
+
+  it("new address that fails after the old one was cancelled: nothing reads as scheduled", async () => {
+    h.db.rows = [row({ recipient_email: "harold@example.com", deliver_at: XMAS, delivery_email_id: "em_old", delivery_status: "scheduled", delivery_sends: 1 })];
+    respond = (c) =>
+      c.url.endsWith("/emails")
+        ? { status: 422, json: { name: "validation_error", message: "Invalid `to` field. The email address needs to follow the `email@example.com` format." } }
+        : { status: 200, json: {} };
+    const r = await deliverGift(SESSION, { email: "harold.typo@example.con", at: XMAS, tz: "America/Chicago" }, NOW);
+    expect(r).toMatchObject({ ok: false, status: 400, delivery: { status: "cancelled" } });
+    if (!r.ok) expect(r.error).toContain("earlier scheduled email was cancelled");
+    expect(h.db.rows[0].delivery_status).toBe("cancelled");
+    expect(h.db.rows[0].delivery_sends).toBe(1);
+  });
+
+  it("only blames the address when Resend's refusal is about the recipient", async () => {
+    respond = (c) => (c.url.endsWith("/emails") ? { status: 422, json: { name: "validation_error", message: "Unable to process the attachment" } } : { status: 200, json: {} });
+    expect(await deliverGift(SESSION, { email: "harold@example.com", at: null, tz: null }, NOW)).toMatchObject({ ok: false, status: 502 });
   });
 
   it("a failed send doesn't use up one of the 3 sends", async () => {

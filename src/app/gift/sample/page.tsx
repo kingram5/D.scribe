@@ -29,7 +29,7 @@ export default function GiftSamplePage() {
           </Link>
           <span style={{ fontFamily: sans, fontSize: 15, color: "#8A8070" }}>Sample</span>
         </div>
-        <GiftReady gift={SAMPLE_GIFT} sessionId={null} email={{ enabled: true, delivery: null, buyerEmail: null }} />
+        <GiftReady gift={SAMPLE_GIFT} sessionId={null} email={{ enabled: true, delivery: null, buyerEmail: null, copyComing: false }} />
       </div>
     </main>
   );

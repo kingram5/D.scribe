@@ -323,6 +323,7 @@ export function GiftGive(props: Props) {
           buyerEmail={buyerEmail}
           current={delivery}
           onBack={() => setMode("choose")}
+          onState={setDelivery}
           onDone={(d, note) => {
             setDelivery(d);
             setMode("choose");
@@ -411,9 +412,11 @@ function EmailForm(props: {
   buyerEmail: string | null;
   current: GiftDeliveryView | null;
   onBack: () => void;
+  /** A failed change can still change what's set up (the old schedule cancelled): keep the page honest. */
+  onState: (d: GiftDeliveryView) => void;
   onDone: (d: GiftDeliveryView, note: string | null) => void;
 }) {
-  const { sessionId, code, cardSrc, toName, fromName, buyerEmail, current, onBack, onDone } = props;
+  const { sessionId, code, cardSrc, toName, fromName, buyerEmail, current, onBack, onState, onDone } = props;
   const [email, setEmail] = useState(current?.status === "scheduled" ? current.recipient ?? "" : "");
   const [later, setLater] = useState(true);
   const [day, setDay] = useState("");
@@ -432,7 +435,9 @@ function EmailForm(props: {
     setTime(d.time);
     setLimits({ min: ymd(now), max: ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 29)) });
     setZone(zoneLabel());
-  }, [current]);
+    // Set once when the form opens: a later state change must not wipe what the giver typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const label = later ? scheduleLabel(day, time) : `Send it to ${toName || "them"} now`;
   const field: React.CSSProperties = {
@@ -475,8 +480,9 @@ function EmailForm(props: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ session_id: sessionId, action: "send", email: email.trim(), at, tz }),
       });
-      const data = (await res.json().catch(() => ({}))) as { delivery?: GiftDeliveryView; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { delivery?: GiftDeliveryView | null; error?: string };
       if (!res.ok || !data.delivery) {
+        if (data.delivery) onState(data.delivery);
         setError(data.error ?? "Something went wrong. Try again in a minute.");
         return;
       }

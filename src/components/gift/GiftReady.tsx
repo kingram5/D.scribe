@@ -10,7 +10,7 @@ const sans = "var(--font-manrope), var(--font-inter), sans-serif";
 
 type CardGift = Pick<GiftRow, "code" | "status" | "to_name" | "from_name" | "message">;
 
-export type GiftEmailInfo = { enabled: boolean; delivery: GiftDeliveryView | null; buyerEmail: string | null };
+export type GiftEmailInfo = { enabled: boolean; delivery: GiftDeliveryView | null; buyerEmail: string | null; copyComing: boolean };
 
 /**
  * The giver's view of a paid gift: the A5 card picture and the ways to pass it on
@@ -32,7 +32,7 @@ export function GiftReady({ gift, sessionId, email }: { gift: CardGift; sessionI
       <p style={{ fontFamily: sans, fontSize: 17, lineHeight: 1.55, color: "#5C5345", margin: "10px 0 0" }}>
         {redeemed
           ? "The person you gave it to has already added it to their account."
-          : email.enabled && email.buyerEmail
+          : email.enabled && email.copyComing
             ? "Paid. A copy of the card is on its way to your email too."
             : "Paid. Keep this page: it\u2019s your way back to the code. Lose it? Write to kyle@d-scribe.app with the email you paid with."}
       </p>

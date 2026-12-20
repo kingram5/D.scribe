@@ -4,7 +4,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/client-ip";
 import { resendEnabled } from "@/lib/resend";
 import { GIFT_SESSION_SHAPE } from "@/lib/gift-rules";
-import { cancelGiftDelivery, deliverGift } from "@/lib/gift-delivery";
+import { cancelGiftDelivery, deliverGift, type DeliveryResult } from "@/lib/gift-delivery";
 
 // "Email it for me" on the giver's gift page (BMO 2026-12-20, Kyle tg 17182-17195).
 // The Stripe Checkout session id is the key, exactly as on the thanks page: only
@@ -30,8 +30,8 @@ export async function POST(req: NextRequest) {
         ? await cancelGiftDelivery(sessionId)
         : body.action === "send"
           ? await deliverGift(sessionId, { email: body.email, at: body.at, tz: body.tz })
-          : ({ ok: false, status: 400, error: "Unknown action" } as const);
-    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+          : ({ ok: false, status: 400, error: "Unknown action" } satisfies DeliveryResult as DeliveryResult);
+    if (!result.ok) return NextResponse.json({ error: result.error, delivery: result.delivery ?? null }, { status: result.status });
     return NextResponse.json({ delivery: result.delivery });
   } catch (err) {
     logger.error("Gift delivery request failed", { route: "/api/gift/deliver", error: err });

@@ -15,6 +15,7 @@
 // Only ever reads gift rows by the Stripe session id (the giver's key) or, on a
 // refund, by the payment intent Stripe names.
 
+import { createHash } from "node:crypto";
 import { createServerClient } from "@/lib/supabase";
 import { logger } from "@/lib/logger";
 import { SITE_URL } from "@/lib/site";
@@ -38,9 +39,15 @@ export const GIFT_DELIVERY_MAX_SENDS = 3;
 const MIN_LEAD_MS = 2 * 60_000;
 /** Resend's 30-day ceiling, less a margin for the clock and the request. */
 const MAX_LEAD_MS = RESEND_MAX_SCHEDULE_MS - 15 * 60_000;
+/**
+ * The giver's copy goes out at payment, not later: gifts paid before this ships
+ * (the first real one included) never get a surprise email when the page is
+ * reopened after the key and migration 035 go live.
+ */
+export const BUYER_COPY_WINDOW_MS = 60 * 60_000;
 
 const COLUMNS =
-  "id, code, status, stripe_session_id, stripe_payment_intent, from_name, to_name, message, amount_cents, buyer_email, buyer_copy_sent_at, recipient_email, deliver_at, deliver_tz, delivery_email_id, delivery_status, delivery_sends";
+  "id, code, status, stripe_session_id, stripe_payment_intent, from_name, to_name, message, amount_cents, paid_at, buyer_email, buyer_copy_sent_at, recipient_email, deliver_at, deliver_tz, delivery_email_id, delivery_status, delivery_sends";
 
 type Row = {
   id: string;
@@ -52,6 +59,7 @@ type Row = {
   to_name: string | null;
   message: string | null;
   amount_cents: number | null;
+  paid_at: string | null;
   buyer_email: string | null;
   buyer_copy_sent_at: string | null;
   recipient_email: string | null;
@@ -120,13 +128,17 @@ async function cardAttachment(row: Row) {
 }
 
 /** What the thanks page needs: whether to offer "Email it for me", and any send already set up. */
-export async function giftEmailState(sessionId: string): Promise<{ enabled: boolean; delivery: GiftDeliveryView | null; buyerEmail: string | null }> {
-  const off = { enabled: false, delivery: null, buyerEmail: null };
+export async function giftEmailState(
+  sessionId: string,
+): Promise<{ enabled: boolean; delivery: GiftDeliveryView | null; buyerEmail: string | null; copyComing: boolean }> {
+  const off = { enabled: false, delivery: null, buyerEmail: null, copyComing: false };
   if (!resendEnabled()) return off;
   try {
     const { row, available } = await lookup("stripe_session_id", sessionId);
     if (!available || !row) return off;
-    return { enabled: true, delivery: viewOf(row), buyerEmail: row.buyer_email };
+    const paidMs = row.paid_at ? Date.parse(row.paid_at) : NaN;
+    const copyComing = Boolean(row.buyer_copy_sent_at) || (isValidEmail(row.buyer_email) && Number.isFinite(paidMs) && Date.now() - paidMs <= BUYER_COPY_WINDOW_MS);
+    return { enabled: true, delivery: viewOf(row), buyerEmail: row.buyer_email, copyComing };
   } catch (err) {
     logger.error("Gift email state failed", { route: "gift-delivery", error: err });
     return off;
@@ -144,6 +156,8 @@ export async function sendGiftBuyerCopy(sessionId: string): Promise<"sent" | "sk
     const { row } = await lookup("stripe_session_id", sessionId);
     if (!row || (row.status !== "paid" && row.status !== "redeemed")) return "skipped";
     if (row.buyer_copy_sent_at || !isValidEmail(row.buyer_email)) return "skipped";
+    const paidMs = row.paid_at ? Date.parse(row.paid_at) : NaN;
+    if (!Number.isFinite(paidMs) || Date.now() - paidMs > BUYER_COPY_WINDOW_MS) return "skipped";
 
     // Claim first: whichever of the webhook and the thanks page gets here second finds it taken.
     const supabase = createServerClient();
@@ -195,7 +209,9 @@ export async function sendGiftBuyerCopy(sessionId: string): Promise<"sent" | "sk
   }
 }
 
-export type DeliveryResult = { ok: true; delivery: GiftDeliveryView } | { ok: false; status: number; error: string };
+export type DeliveryResult =
+  | { ok: true; delivery: GiftDeliveryView }
+  | { ok: false; status: number; error: string; /** what the page should now show, when a failure changed it */ delivery?: GiftDeliveryView };
 
 function fail(status: number, error: string): DeliveryResult {
   return { ok: false, status, error };
@@ -249,11 +265,20 @@ export async function deliverGift(sessionId: string, input: { email: unknown; at
   }
 
   // A different address (or "send now" instead of the scheduled time): the old email can't be redirected, so cancel it.
+  // Once the old one is cancelled the row must say so at once: if the new send then
+  // fails, the page must not keep showing a schedule that will never go out.
+  let earlier: Row["delivery_status"] = null;
   if (pending) {
     const cancelled = await cancelInResend(pending);
     if (cancelled === "error") return fail(502, "We couldn't change it. Try again in a minute.");
-    if (cancelled === "already_sent") await patchRow(row.id, { delivery_status: "sent", delivery_updated_at: stamp });
+    earlier = cancelled === "already_sent" ? "sent" : "cancelled";
+    await patchRow(row.id, { delivery_status: earlier, delivery_updated_at: stamp });
   }
+  const failAfterCancel = (status: number, error: string): DeliveryResult => {
+    if (!earlier) return fail(status, error);
+    const note = earlier === "cancelled" ? " Your earlier scheduled email was cancelled, so nothing is scheduled now." : " Your earlier email had already gone out.";
+    return { ok: false, status, error: error + note, delivery: viewOf({ ...row, delivery_status: earlier }, nowMs) };
+  };
 
   // Take a send slot before calling Resend, so two quick taps can't both slip under the cap.
   const supabase = createServerClient();
@@ -264,7 +289,7 @@ export async function deliverGift(sessionId: string, input: { email: unknown; at
     .eq("delivery_sends", used)
     .select("id");
   if (slotError) throw new Error(`gift delivery slot failed: ${slotError.message}`);
-  if (!Array.isArray(slot) || slot.length === 0) return fail(409, "Another change is going through. Refresh and try again.");
+  if (!Array.isArray(slot) || slot.length === 0) return failAfterCancel(409, "Another change is going through. Refresh and try again.");
 
   let emailId: string;
   try {
@@ -284,7 +309,8 @@ export async function deliverGift(sessionId: string, input: { email: unknown; at
         attachments: [await cardAttachment(row)],
         tags: [{ name: "kind", value: "gift_delivery" }],
       },
-      `gift-deliver:${row.id}:${used + 1}`,
+      // Same try, same key (a timed-out send isn't sent twice); a different address or time gets its own key.
+      `gift-deliver:${row.id}:${used + 1}:${createHash("sha256").update(`${email.toLowerCase()}|${when.at ?? "now"}`).digest("hex").slice(0, 12)}`,
     );
   } catch (err) {
     logger.error("Gift delivery send failed", { route: "gift-delivery", error: err });
@@ -295,8 +321,9 @@ export async function deliverGift(sessionId: string, input: { email: unknown; at
     } catch {
       /* logged above */
     }
-    const bad = err instanceof ResendError && err.status === 422;
-    return fail(bad ? 400 : 502, bad ? "That email address was turned down. Check it and try again." : "We couldn't send it. Try again in a minute.");
+    // Only blame the address when Resend's refusal is about the recipient.
+    const bad = err instanceof ResendError && err.status === 422 && /`to`|\bto\s+field|recipient|email address/i.test(err.message);
+    return failAfterCancel(bad ? 400 : 502, bad ? "That email address was turned down. Check it and try again." : "We couldn't send it. Try again in a minute.");
   }
 
   const next: Partial<Row> & { delivery_updated_at: string } = {

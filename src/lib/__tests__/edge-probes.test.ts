@@ -515,6 +515,8 @@ describe("architecture: service-role routes must self-enforce ownership", () => 
     "attribution/visit", // anonymous visit count: rate-limited, bots/declines dropped, one RPC adds 1 to a daily per-channel count, reads and returns no user data
     "gift/checkout",    // guest gift purchase: per-IP rate-limited, writes one pending gift row (no user data), hands off to Stripe Checkout; the code only works once Stripe says paid
     "founding",         // Founding 100 seat count: GET only, reads one Stripe promotion code's counts, CDN-cached 60 s, no user data, no table reads
+    "gift/card",        // the giver's card picture: keyed by the Stripe Checkout session id (only Stripe and the giver have it, same key as /gift/thanks), paid/redeemed gifts only, private no-store-shared cache; ?sample=1 only on previews/dev
+    "gift/deliver",     // "Email it for me": same session-id key, per-IP rate-limited, 404 until RESEND_API_KEY + migration 035, max 3 sends per gift, never on a redeemed gift
   ]);
   // Admin-only routes: every handler calls requirePartnerAdmin (Kyle's signed-in
   // email or, where allowed, the machine key). They read across users by design.

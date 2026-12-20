@@ -1,68 +1,61 @@
 import type { GiftRow } from "@/lib/gift-codes";
+import type { GiftDeliveryView } from "@/lib/gift-delivery";
 import { SITE_URL } from "@/lib/site";
-import { GIFT_BOOKS, GIFT_DAYS, formatGiftCode, giftRedeemUrl, giftShareText } from "@/lib/gift-rules";
-import { GiftCardActions } from "@/components/gift/GiftCardActions";
+import { formatGiftCode, giftRedeemUrl, giftShareText } from "@/lib/gift-rules";
+import { giftCardFileName } from "@/lib/gift-card/fit";
+import { GiftGive } from "@/components/gift/GiftGive";
 
 const serif = "var(--font-playfair), var(--font-lora), serif";
-const sans = "var(--font-inter), var(--font-manrope), sans-serif";
+const sans = "var(--font-manrope), var(--font-inter), sans-serif";
 
 type CardGift = Pick<GiftRow, "code" | "status" | "to_name" | "from_name" | "message">;
 
-/** The giver's view of a paid gift: headline, the printable card, and ways to pass it on. */
-export function GiftReady({ gift }: { gift: CardGift }) {
+export type GiftEmailInfo = { enabled: boolean; delivery: GiftDeliveryView | null; buyerEmail: string | null };
+
+/**
+ * The giver's view of a paid gift: the A5 card picture and the ways to pass it on
+ * (Kyle tg 17195). sessionId null = the preview-only sample (nothing real behind it).
+ */
+export function GiftReady({ gift, sessionId, email }: { gift: CardGift; sessionId: string | null; email: GiftEmailInfo }) {
   const code = formatGiftCode(gift.code);
   const link = giftRedeemUrl(SITE_URL, gift.code);
   const share = giftShareText({ code: gift.code, siteUrl: SITE_URL, toName: gift.to_name, fromName: gift.from_name, message: gift.message });
   const redeemed = gift.status === "redeemed";
+  const key = sessionId ? `session=${encodeURIComponent(sessionId)}` : "sample=1";
+  const cardSrc = `/api/gift/card?${key}`;
+  const printHref = sessionId ? `/gift/print?session_id=${encodeURIComponent(sessionId)}` : "/gift/print?sample=1";
+  const title = redeemed ? "Your gift has been claimed." : gift.to_name ? `${gift.to_name}\u2019s gift is ready` : "Your gift is ready";
 
   return (
     <>
-      <style>{`
-        @media print {
-          body * { visibility: hidden !important; }
-          .gift-card, .gift-card * { visibility: visible !important; }
-          .gift-card { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; }
-        }
-      `}</style>
-      <h1 style={{ fontFamily: serif, fontWeight: 400, fontStyle: "italic", fontSize: "clamp(32px, 5vw, 46px)", lineHeight: 1.1, margin: "48px 0 0" }}>
-        {redeemed ? "Your gift has been claimed." : "Your gift is ready."}
-      </h1>
-      <p style={{ fontFamily: sans, fontSize: 16, lineHeight: 1.6, color: "#C8C0B4", marginTop: 14 }}>
+      <h1 style={{ fontFamily: serif, fontWeight: 400, fontSize: "clamp(32px, 7vw, 44px)", lineHeight: 1.1, margin: "28px 0 0", overflowWrap: "anywhere" }}>{title}</h1>
+      <p style={{ fontFamily: sans, fontSize: 17, lineHeight: 1.55, color: "#5C5345", margin: "10px 0 0" }}>
         {redeemed
           ? "The person you gave it to has already added it to their account."
-          : "Pass the code on however you like: print the card, text it, or email it. Keep this page. Lose the code? Write to kyle@d-scribe.app with the email you paid with."}
+          : email.enabled && email.buyerEmail
+            ? "Paid. A copy of the card is on its way to your email too."
+            : "Paid. Keep this page: it\u2019s your way back to the code. Lose it? Write to kyle@d-scribe.app with the email you paid with."}
       </p>
 
-      <div
-        className="gift-card"
-        style={{
-          marginTop: 32,
-          background: "#F9F7F2",
-          color: "#2C2419",
-          borderRadius: 18,
-          padding: "36px 32px",
-          boxShadow: "0 20px 60px rgba(0,0,0,0.35)",
-        }}
-      >
-        <p style={{ fontFamily: serif, fontStyle: "italic", fontSize: 20, margin: 0 }}>
-          <span style={{ color: "#C17A47" }}>D.</span> scribe
-        </p>
-        <p style={{ fontFamily: serif, fontSize: 30, lineHeight: 1.2, margin: "24px 0 0" }}>
-          {gift.to_name ? `${gift.to_name}, your book starts here.` : "Your book starts here."}
-        </p>
-        {gift.message && (
-          <p style={{ fontFamily: sans, fontSize: 16, lineHeight: 1.6, margin: "16px 0 0", whiteSpace: "pre-wrap" }}>{gift.message}</p>
-        )}
-        {gift.from_name && <p style={{ fontFamily: sans, fontSize: 15, margin: "12px 0 0", color: "#5C5345" }}>From {gift.from_name}</p>}
-        <p style={{ fontFamily: sans, fontSize: 14, lineHeight: 1.6, margin: "24px 0 0", color: "#5C5345" }}>
-          {GIFT_DAYS} days of D.scribe Premium, enough for {GIFT_BOOKS}. Talk it out, and D.scribe turns it into a
-          written book. The {GIFT_DAYS} days start when you redeem.
-        </p>
-        <p style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 26, letterSpacing: "0.08em", margin: "24px 0 0" }}>{code}</p>
-        <p style={{ fontFamily: sans, fontSize: 14, margin: "8px 0 0", color: "#5C5345", wordBreak: "break-all" }}>Redeem at {SITE_URL.replace("https://www.", "")}/redeem</p>
-      </div>
-
-      {!redeemed && <GiftCardActions code={code} link={link} share={share} />}
+      {redeemed ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a private, per-gift picture
+        <img src={cardSrc} alt="Your gift card" width={1200} height={1500} style={{ display: "block", width: "100%", maxWidth: 400, height: "auto", margin: "28px auto 0", borderRadius: 16 }} />
+      ) : (
+        <GiftGive
+          sessionId={sessionId}
+          code={code}
+          link={link}
+          share={share}
+          cardSrc={cardSrc}
+          printHref={printHref}
+          fileName={giftCardFileName(gift.to_name)}
+          toName={gift.to_name}
+          fromName={gift.from_name}
+          emailEnabled={email.enabled}
+          buyerEmail={email.buyerEmail}
+          initialDelivery={email.delivery}
+        />
+      )}
     </>
   );
 }

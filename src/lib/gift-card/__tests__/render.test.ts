@@ -13,11 +13,11 @@ const SITE = "https://www.d-scribe.app";
 const OUT = process.env.GIFT_CARD_RENDER_DIR;
 
 const FIXTURES = {
-  "r5-replica": { code: "7KQ2M9XHTR4C", toName: "Russel", fromName: "Devon and Rex", message: null },
+  "short-name-default-message": { code: "7KQ2M9XHTR4C", toName: "Harold", fromName: "Tom and Ellie", message: null },
   "name-80": {
     code: "Q8ZT3KWM5RXA",
-    toName: "Maximiliana Alexandrina Bartholomew-Fitzgerald de la Montaigne-Worthington III",
-    fromName: "Your grandchildren Ava, Ben, Cole, Dani, Eli, Finn, Gus, Hal and little Ivy too",
+    toName: "Maximiliana Alexandrina Bartholomew-Fitzgerald de la Montaigne-Worthingtons, Sr.",
+    fromName: "Your grandchildren Ava, Ben, Cole, Dani, Eli, Finn, Gus, Hal and little Ivy too!",
     message: "Merry Christmas!",
   },
   "message-300-multiline": {
@@ -25,7 +25,7 @@ const FIXTURES = {
     toName: "Dad",
     fromName: "Sarah",
     message:
-      "Dad,\nEvery Christmas you tell the one about the snowstorm in '78 and the borrowed tractor.\n\nWe laugh every time, and every time I think: someone should write these down.\nSo this year, you will.\nStart with the tractor. Then the diner. Then Mom.\nLove you always,\nme",
+      "Dad,\nEvery Christmas you tell the one about the snowstorm in '78 and the borrowed tractor.\n\nWe laugh every time, and every time I think: someone should write these down.\nSo this year, you will.\nStart with the tractor. Then the diner. Then Mom. Then the dog who rode shotgun.\nLove you always,\nyour Sam",
   },
   "blank-message": { code: "M3RJ8WQK2ZNB", toName: "Grandma June", fromName: null, message: "" },
   "accents-emoji": { code: "T5KP9XB2HWQR", toName: "Zoë Ångström-Núñez 🎄", fromName: "Søren & Chloé", message: "Joyeux Noël 🎁 Ça va être génial." },
@@ -39,6 +39,12 @@ async function decodeQr(png: Buffer, region?: { left: number; top: number; width
 }
 
 describe("gift card renderer", () => {
+  it("fixtures hit the form's limits (80-char names, 300-char message)", () => {
+    expect(Array.from(FIXTURES["name-80"].toName)).toHaveLength(80);
+    expect(Array.from(FIXTURES["name-80"].fromName)).toHaveLength(80);
+    expect(Array.from(FIXTURES["message-300-multiline"].message)).toHaveLength(300);
+  });
+
   for (const [name, f] of Object.entries(FIXTURES)) {
     it(`renders ${name} as a 1200x1500 PNG whose QR opens the redeem page`, async () => {
       const png = await renderGiftCardPng({ ...f, siteUrl: SITE }, "card");
@@ -53,7 +59,7 @@ describe("gift card renderer", () => {
 
   for (const variant of ["cover", "plate"] as GiftCardVariant[]) {
     it(`renders the print ${variant}`, async () => {
-      const f = FIXTURES["r5-replica"];
+      const f = FIXTURES["short-name-default-message"];
       const png = await renderGiftCardPng({ ...f, siteUrl: SITE }, variant);
       const meta = await sharp(png).metadata();
       expect(meta.format).toBe("png");

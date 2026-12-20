@@ -9,6 +9,7 @@ import { attributeCheckout, recordInvoiceCommission, voidCommissionsForPayment }
 import { activateSubscription } from "@/lib/subscription-activation";
 import { GIFT_KIND, clawbackGiftPayment, markGiftPaid } from "@/lib/gift-codes";
 import { endRefundedGift } from "@/lib/gift-redeem";
+import { cancelGiftDeliveryForRefund, sendGiftBuyerCopy } from "@/lib/gift-delivery";
 
 // Creator-program bookkeeping always runs AFTER the entitlement work and can
 // never undo or fail it: a partner bug must not cost anyone their paid plan.
@@ -75,6 +76,8 @@ async function handleStripeEvent(event: Stripe.Event) {
     const session = event.data.object as Stripe.Checkout.Session;
     if (session.metadata?.kind === GIFT_KIND) {
       await markGiftPaid(session);
+      // The giver's own copy of the card (once per gift, claimed in the DB; never throws).
+      await sendGiftBuyerCopy(session.id);
       return;
     }
   }
@@ -294,6 +297,8 @@ async function handleStripeEvent(event: Stripe.Event) {
           meta: { payment_intent: pi, type: event.type, result: gift.outcome },
         });
         if (gift.outcome === "refunded_used") await endRefundedGift(gift);
+        // A card scheduled to email the recipient later must not go out for a refunded gift (never throws).
+        await cancelGiftDeliveryForRefund(pi);
         return;
       }
       await partnerSideEffect("void commission", event.id, () => voidCommissionsForPayment(pi));

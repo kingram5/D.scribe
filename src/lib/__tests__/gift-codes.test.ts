@@ -91,7 +91,8 @@ describe("webhook keeps gifts on their own path", () => {
     expect(gift).toBeLessThan(handler.indexOf("await activateSubscription("));
     expect(gift).toBeLessThan(handler.indexOf("attributeCheckout(session)"));
     const block = handler.slice(gift, handler.indexOf('kind === "topup"'));
-    expect(block).toMatch(/await markGiftPaid\(session\);\s*return;/);
+    // 2026-12-20: the giver's copy of the card goes out right after (never throws), then return.
+    expect(block).toMatch(/await markGiftPaid\(session\);\s*(?:\/\/[^\n]*\s*)?await sendGiftBuyerCopy\(session\.id\);\s*return;/);
   });
 
   it("a refunded gift stops before commissions, top-up clawback and plan revocation", () => {

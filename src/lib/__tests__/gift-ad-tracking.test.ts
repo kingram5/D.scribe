@@ -14,7 +14,7 @@ vi.mock("@/lib/consent", () => ({
 }));
 
 import { trackAdPurchase } from "@/lib/ad-events";
-import { GIFT_PURCHASE_WINDOW_S, giftPurchaseFor } from "@/lib/gift-ad";
+import { GIFT_PURCHASE_WINDOW_S, giftPurchaseFor, giftPurchaseForVisit } from "@/lib/gift-ad";
 import { REDIRECT_AD_BUDGET_MS, startGiftCheckoutAdEvent } from "@/lib/upgrade-ad";
 
 type Listener = () => void;
@@ -55,6 +55,15 @@ afterEach(() => {
 
 const NOW = 1_797_120_000;
 const paid = { id: "cs_live_abc123def456", payment_status: "paid", amount_total: 9900, currency: "usd", created: NOW - 60 };
+
+describe("giftPurchaseForVisit (a link from our own email is a revisit)", () => {
+  it("sends nothing for via=email, even inside the window on another device", () => {
+    expect(giftPurchaseForVisit(paid, "email", NOW)).toBeNull();
+  });
+  it("is the confirmed purchase on the Stripe return", () => {
+    expect(giftPurchaseForVisit(paid, undefined, NOW)).toEqual(giftPurchaseFor(paid, NOW));
+  });
+});
 
 describe("giftPurchaseFor (what the server confirmed)", () => {
   it("a fresh paid gift session becomes a $99 purchase keyed on the session id", () => {
@@ -120,7 +129,8 @@ describe("wiring", () => {
 
   it("the thank-you page sends the purchase only for a ready gift with a server-confirmed purchase", () => {
     const s = read("src/app/gift/thanks/page.tsx");
-    expect(s).toContain("purchase: giftPurchaseFor(session)");
+    // 2026-12-20: links in our own emails carry via=email and never re-send the purchase.
+    expect(s).toContain("purchase: giftPurchaseForVisit(session, via)");
     expect(s).toContain('{view.state === "ready" && view.purchase && <GiftPurchaseEvent purchase={view.purchase} />}');
   });
 });

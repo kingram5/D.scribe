@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import MeetTheoPanel from "@/components/upload/MeetTheoPanel";
 import BrainstormChat from "@/components/upload/BrainstormChat";
 import PageShell from "@/components/ui/PageShell";
+import TranscribeButton from "@/components/upload/TranscribeButton";
 import IntakeGrid from "@/components/upload/IntakeGrid";
 import ResearchCorpusList from "@/components/upload/ResearchCorpusList";
 import { useUploadEngine } from "./useUploadEngine";
@@ -221,14 +222,14 @@ export default function UploadPage() {
               </svg>
               End-to-End Encrypted
             </span>
-            <button
+            <TranscribeButton
               onClick={handleInitialize}
-              disabled={(!engine.canInitialize && !engine.allDone) || engine.uploading}
-              className={`transcribe-btn${engine.allDone ? " ds-cta-pulse" : ""}`}
-              data-tut="upload-transcribe"
-            >
-              {engine.uploading ? "Processing..." : engine.allDone ? "View Transcripts →" : "Transcribe →"}
-            </button>
+              uploading={engine.uploading}
+              allDone={engine.allDone}
+              canInitialize={engine.canInitialize}
+              progressEntries={engine.progressEntries}
+              uploadPercent={engine.uploadPercent}
+            />
           </div>
         </div>
       )}

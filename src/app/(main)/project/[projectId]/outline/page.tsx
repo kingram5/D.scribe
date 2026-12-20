@@ -6,6 +6,7 @@ import { KeyPoint, Chapter, Enrichment } from "@/types";
 import dynamic from "next/dynamic";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
+import QuoteHeart from "@/components/ui/QuoteHeart";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
@@ -239,40 +240,35 @@ export default function OutlinePage() {
               {activeChapterEnrichments.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {activeChapterEnrichments.map((e) => (
-                    <div
+                    <label
                       key={e.id}
                       style={{
                         display: "flex",
                         alignItems: "flex-start",
                         gap: 12,
+                        cursor: "pointer",
+                        color: "#fff",
                         padding: 12,
                         borderRadius: "var(--radius-sm)",
                         borderLeft: e.included ? "3px solid #E05D3A" : "3px solid rgba(255,255,255,0.08)",
                         background: e.included ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.03)",
-                        opacity: e.included ? 1 : 0.5,
+                        opacity: e.included ? 1 : 0.78,
                         transition: "all 0.15s",
                       }}
                     >
-                      <input
-                        type="checkbox"
-                        checked={e.included}
-                        onChange={(ev) =>
-                          toggleEnrichment(e.id, ev.target.checked)
-                        }
-                        style={{ marginTop: 3, cursor: "pointer" }}
-                      />
-                      <div>
-                        <p style={{ fontSize: 13, fontStyle: "italic", color: "#FFFFFF", marginBottom: 4 }}>
+                      <QuoteHeart checked={e.included} onChange={(checked) => toggleEnrichment(e.id, checked)} />
+                      <span>
+                        <span style={{ display: "block", fontSize: 13, fontStyle: "italic", color: "#FFFFFF", marginBottom: 4 }}>
                           &ldquo;{e.quote_text}&rdquo;
-                        </p>
-                        <p style={{ fontSize: 11, color: "rgba(255,255,255,0.6)" }}>
+                        </span>
+                        <span style={{ display: "block", fontSize: 11, color: "rgba(255,255,255,0.6)" }}>
                           — {e.source_author}, <em>{e.source_title}</em>
-                        </p>
-                        <p style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginTop: 2 }}>
+                        </span>
+                        <span style={{ display: "block", fontSize: 11, color: "rgba(255,255,255,0.4)", marginTop: 2 }}>
                           {e.relevance_note}
-                        </p>
-                      </div>
-                    </div>
+                        </span>
+                      </span>
+                    </label>
                   ))}
                 </div>
               )}

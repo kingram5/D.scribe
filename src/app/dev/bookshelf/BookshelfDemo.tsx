@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import Bookshelf, { type ShelfBook, type ShelfFilter } from "@/components/dashboard/Bookshelf";
 import Wordmark, { WORDMARK_VARIANTS, type WordmarkVariant } from "@/components/dashboard/Wordmark";
 import { readConsent, writeConsent } from "@/lib/consent";
+import EraseDialog from "@/components/dashboard/EraseDialog";
+import StudioControls from "./StudioControls";
 import OsBar from "@/components/ui/OsBar";
 
 /** ?logos=1: every wordmark reading on its own sign, side by side, for picking. */
@@ -44,6 +46,16 @@ export default function BookshelfDemo() {
   const params = useSearchParams();
   const empty = params.get("empty") === "1";
   const [filter, setFilter] = useState<ShelfFilter>("all");
+  const motion = params.get("motion") === "1";
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<ShelfBook | null>(null);
+  const [erased, setErased] = useState<string[]>([]);
+  const [loading, setLoading] = useState(motion);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setLoading(false), 1600);
+    return () => clearTimeout(timer);
+  }, [loading]);
   const [eraseMode, setEraseMode] = useState(false);
   // Dev harness only: decline non-essential cookies up front so the consent banner
   // (a sibling mounted after this page) does not cover the shelf in screenshots.
@@ -63,16 +75,18 @@ export default function BookshelfDemo() {
   }, [debug]);
   // ?n=3 seeds a part-filled shelf, for checking when the step pads drop away.
   const n = Number(params.get("n"));
-  const all = empty ? [] : (Number.isFinite(n) && n > 0 ? MOCK.slice(0, n) : MOCK);
+  const all = (empty ? [] : Number.isFinite(n) && n > 0 ? MOCK.slice(0, n) : MOCK)
+    .map((b) => erased.includes(b.id) ? { ...b, status: "erased" as const } : b);
   const logo = (params.get("logo") as WordmarkVariant | null) ?? "underline";
   const active = all.filter((b) => b.status !== "erased");
-  const books = filter === "all" ? active : all.filter((b) => b.status === filter);
+  const books = (filter === "all" ? active : all.filter((b) => b.status === filter))
+    .filter((b) => b.title.toLowerCase().includes(search.toLowerCase().trim()));
   const counts = {
     all: active.length,
     draft: all.filter((b) => b.status === "draft").length,
     in_progress: all.filter((b) => b.status === "in_progress").length,
     complete: all.filter((b) => b.status === "complete").length,
-    erased: 0,
+    erased: erased.length,
   };
   if (params.get("logos") === "1") {
     return (
@@ -85,7 +99,17 @@ export default function BookshelfDemo() {
   return (
     <div className="ds-main-layout" style={{ height: "100dvh", overflow: "hidden", display: "flex", flexDirection: "column" }}>
       {debug && <pre style={{ position: "fixed", top: 0, left: 0, zIndex: 9999, background: "#000", color: "#0f0", fontSize: 11, margin: 0, padding: 6, whiteSpace: "pre-wrap" }}>{measure || "measuring…"}</pre>}
-      <OsBar />
+      <OsBar rightSlot={motion && <StudioControls reload={() => setLoading(true)} />} />
+      {selected && (
+        <EraseDialog
+          title={selected.title}
+          onCancel={() => setSelected(null)}
+          onErase={async () => {
+            setErased((ids) => ids.includes(selected.id) ? ids : [...ids, selected.id]);
+            setEraseMode(false);
+          }}
+        />
+      )}
       <div style={{ height: 44, flex: "none" }} />
       <div className="ds-page-shell" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         <Bookshelf
@@ -96,15 +120,17 @@ export default function BookshelfDemo() {
           onFilter={setFilter}
           eraseMode={eraseMode}
           onToggleErase={() => setEraseMode((v) => !v)}
-          onEraseClick={() => setEraseMode(false)}
+          onEraseClick={setSelected}
+          search={search}
+          onSearch={setSearch}
           erasingId={null}
-          loading={params.get("loading") === "1"}
+          loading={loading || params.get("loading") === "1"}
           quote={{ text: "Write what should not be forgotten.", author: "Isabel Allende" }}
           progressOverride={PROGRESS}
           brand={<Wordmark variant={logo} width={390} />}
           hoverPreviewId={params.get("hover") ?? undefined}
           openPreviewId={params.get("open") ?? undefined}
-          aside={
+          aside={!motion &&
             <div className="plate-card" style={{ padding: "12px 16px", background: "#FBF9F3", color: "#2C2419" }}>
               <div className="ds-label">Usage widget renders here</div>
               <div style={{ fontFamily: "var(--font-manrope), sans-serif", fontSize: 13, marginTop: 6 }}>Ink 42.0 &middot; Voice 12 min left</div>

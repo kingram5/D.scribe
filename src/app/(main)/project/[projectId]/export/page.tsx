@@ -1,5 +1,7 @@
 "use client";
 
+import Switch from "@/components/ui/Switch";
+
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import BookDesignStudio from "@/components/book-design/BookDesignStudio";
@@ -839,37 +841,7 @@ export default function ExportPage() {
               >
                 {isPublic ? "Published" : "Private"}
               </span>
-              <button
-                role="switch"
-                aria-checked={isPublic}
-                aria-label="Publish to the community"
-                className="ds-switch"
-                onClick={() => setIsPublic(!isPublic)}
-                style={{
-                  width: 44,
-                  height: 24,
-                  borderRadius: 12,
-                  border: "none",
-                  cursor: "pointer",
-                  background: isPublic ? "#C17A47" : "var(--ds-input-border, rgba(168,159,148,0.3))",
-                  position: "relative",
-                  transition: "background 0.2s",
-                  flexShrink: 0,
-                }}
-              >
-                <div
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: "50%",
-                    background: "white",
-                    position: "absolute",
-                    top: 3,
-                    left: isPublic ? 23 : 3,
-                    transition: "left 0.2s",
-                  }}
-                />
-              </button>
+              <Switch label="Publish to the community" checked={isPublic} onChange={setIsPublic} />
             </div>
           </div>
 

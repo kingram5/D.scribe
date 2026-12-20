@@ -1,5 +1,7 @@
 "use client";
 
+import Switch from "@/components/ui/Switch";
+
 import { useEffect, useRef, useState } from "react";
 import type { TutorialSlide } from "./tutorial-content";
 import { isTutorialAutoShowOn, setTutorialAutoShow } from "./tutorial-state";
@@ -325,35 +327,13 @@ export default function StepTutorialModal({ stepLabel, slides, hasTour, onClose 
             userSelect: "none",
             width: "fit-content",
           }}>
-            <button
-              role="switch"
-              aria-checked={autoShow}
-              onClick={toggleAutoShow}
-              style={{
-                width: 34,
-                height: 19,
-                borderRadius: 10,
-                border: "none",
-                cursor: "pointer",
-                background: autoShow ? "#C17A47" : "rgba(44,36,25,0.2)",
-                position: "relative",
-                transition: "background 0.2s",
-                flexShrink: 0,
-                padding: 0,
-              }}
-            >
-              <span style={{
-                position: "absolute",
-                top: 2.5,
-                left: autoShow ? 17 : 3,
-                width: 14,
-                height: 14,
-                borderRadius: "50%",
-                background: "#fff",
-                transition: "left 0.2s",
-              }} />
-            </button>
-            <span onClick={toggleAutoShow}>
+            <Switch
+              label="Show these guides automatically on new pages"
+              checked={autoShow}
+              onChange={toggleAutoShow}
+              compact
+            />
+            <span>
               Show these guides automatically on new pages
             </span>
           </label>

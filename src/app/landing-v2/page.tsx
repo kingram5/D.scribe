@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { magnetic } from "@/components/ui/motion";
 import { CinematicMurmurWaveform, CinematicCircularText } from "@/components/landing/CinematicClient";
 import { useLandingData } from "@/components/landing/LandingDataContext";
 import { FAQ_ITEMS } from "@/components/landing/faq";
@@ -1139,7 +1140,9 @@ export default function LandingV2() {
         <div style={{ display: "flex", alignItems: "center", gap: 32 }}>
           <Link href="/pricing" className="lv2-nav-link ds-pubnav-desktop">Pricing</Link>
           <Link href="/login" className="lv2-nav-link ds-pubnav-desktop">Sign in</Link>
-          <Link href="/login" className="lv2-pill-cta">Get Started <span style={{ fontSize: 15 }}>→</span></Link>
+          <Link href="/login" className="lv2-pill-cta ds-magnetic" {...magnetic}>
+            <span>Get Started <span style={{ fontSize: 15 }}>→</span></span>
+          </Link>
           <PublicMobileMenu />
         </div>
       </nav>
@@ -1207,7 +1210,8 @@ export default function LandingV2() {
           </p>
           <a
             href="#how-it-works"
-            className="lv2-author-cta"
+            className="lv2-author-cta ds-magnetic"
+            {...magnetic}
             style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "13px 24px", background: "#E6C18B", color: "#1A140E", fontSize: 15, lineHeight: "22px", fontWeight: "bold", borderRadius: 4, textDecoration: "none", textTransform: "uppercase", letterSpacing: "0.05em", minHeight: 50 }}
             onClick={(e) => {
               const target = document.getElementById("how-it-works");
@@ -1217,7 +1221,7 @@ export default function LandingV2() {
               history.replaceState(null, "", "#how-it-works");
             }}
           >
-            See how it works
+            <span>See how it works</span>
           </a>
           <HeroPriceLink founding={founding} />
         </div>

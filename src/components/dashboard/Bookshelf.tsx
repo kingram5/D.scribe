@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import BookReader, { type ReaderStage } from "./BookReader";
+import { magnetic } from "@/components/ui/motion";
+import { ShelfFilters, ShelfSearch } from "./ShelfControls";
 import TheoPresence from "./TheoPresence";
 
 /** The studio's typing idiom: text arrives a character at a time behind a copper cursor. */
@@ -232,6 +234,10 @@ export default function Bookshelf(props: BookshelfProps) {
     window.addEventListener("pointermove", onMove, { passive: true });
     return () => { window.removeEventListener("pointermove", onMove); if (raf) cancelAnimationFrame(raf); };
   }, []);
+  // Keep the placeholders under the last shimmer until it has revealed the books.
+  const [keepSkeleton, setKeepSkeleton] = useState(loading);
+  useEffect(() => { if (loading) setKeepSkeleton(true); }, [loading]);
+  const revealing = keepSkeleton && !loading;
   const isEmptyLibrary = !loading && counts.all === 0 && filter === "all";
   const isEmptyFilter = !loading && books.length === 0 && !isEmptyLibrary;
 
@@ -242,14 +248,6 @@ export default function Bookshelf(props: BookshelfProps) {
     .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0];
 
   if (stylesOnly) return <style>{BOOKSHELF_CSS}</style>;
-
-  const pills: { key: ShelfFilter; label: string; n: number }[] = [
-    { key: "all", label: "All", n: counts.all },
-    { key: "draft", label: "Draft", n: counts.draft },
-    { key: "in_progress", label: "In progress", n: counts.in_progress },
-    { key: "complete", label: "Complete", n: counts.complete },
-    { key: "erased", label: "Erased", n: counts.erased },
-  ];
 
   return (
     <div className="bs-root" ref={rootRef}>
@@ -297,24 +295,12 @@ export default function Bookshelf(props: BookshelfProps) {
         </header>
 
         {/* Toolbar: parchment filter pills + actions */}
-        <div className="bs-toolbar" role="tablist" aria-label="Filter books">
-          <div className="bs-pills">
-            {pills.map((p, i) => (
-              <button
-                key={p.key}
-                role="tab"
-                aria-selected={filter === p.key}
-                className={`bs-pill${filter === p.key ? " is-active" : ""}`}
-                style={{ ["--i" as string]: i }}
-                onClick={() => onFilter(p.key)}
-              >
-                {p.label} <span className="bs-pill-n">{p.n}</span>
-              </button>
-            ))}
-          </div>
+        <div className="bs-toolbar">
+          <ShelfFilters counts={counts} filter={filter} onFilter={onFilter} />
+          {onSearch && <ShelfSearch search={search} onSearch={onSearch} />}
           <div className="bs-actions">
             <span className="bs-theo-chip ds-label" aria-label="THEO is available"><i className="bs-theo-chip-dot" />THEO is in</span>
-            <Link href="/project/new" className="bs-pill bs-pill-primary">+ New book</Link>
+            <Link href="/project/new" className="bs-pill bs-pill-primary ds-magnetic" {...magnetic}><span>+ New book</span></Link>
             <button
               className={`bs-pill bs-pill-ghost${eraseMode ? " is-danger" : ""}`}
               onClick={onToggleErase}
@@ -325,45 +311,33 @@ export default function Bookshelf(props: BookshelfProps) {
           </div>
         </div>
         {eraseMode && <p className="bs-erase-hint">Pick a book to move it to the Erased shelf.</p>}
-        {onSearch && (
-          <div className="bs-search" role="search">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" />
-            </svg>
-            <input
-              type="search"
-              className="bs-search-input"
-              placeholder="Search your books by title"
-              aria-label="Search your books by title"
-              value={search}
-              onChange={(e) => onSearch(e.target.value)}
-              autoComplete="off"
-              enterKeyHint="search"
-            />
-            {search && (
-              <button type="button" className="bs-search-clear" onClick={() => onSearch("")} aria-label="Clear search">✕</button>
-            )}
-          </div>
-        )}
 
         {/* The bookcase: a piece of furniture, not planks on a wall */}
         <div className="bs-case">
           <div className="bs-case-top" aria-hidden="true" />
           <div className="bs-case-side bs-case-side-l" aria-hidden="true" />
           <div className="bs-case-side bs-case-side-r" aria-hidden="true" />
-        <div className="bs-shelves" ref={shelvesRef}>
-          {loading && (
-            <Shelf perShelf={perShelf} cards={[
-              ...Array.from({ length: perShelf }).map((_, i) => <div key={i} className="bs-card bs-card-ghost" />),
-              <div key="label" className="bs-loading ds-label">Dusting the shelves&hellip;</div>,
-            ]}>
-              {Array.from({ length: perShelf }).map((_, i) => (
-                <div key={i} className="bs-book-slot bs-book-ghost" style={{ ["--i" as string]: i }}>
-                  <div className="bs-book"><div className="bs-cover bs-cover-ghost" /></div>
-                  <div className="bs-book-shadow" />
-                </div>
-              ))}
-            </Shelf>
+        <div className={`bs-shelves${revealing ? " is-revealing" : ""}${pageKey ? " has-paged" : ""}`} ref={shelvesRef} aria-busy={loading}>
+          {(loading || keepSkeleton) && (
+            <div
+              className="bs-placeholder"
+              aria-hidden={revealing}
+              onAnimationEnd={(e) => {
+                if (e.animationName === "bs-wipe-out") setKeepSkeleton(false);
+              }}
+            >
+              <Shelf perShelf={perShelf} cards={[
+                ...Array.from({ length: perShelf }).map((_, i) => <div key={i} className="bs-card bs-card-ghost" />),
+                <div key="label" className="bs-loading ds-label">Dusting the shelves&hellip;</div>,
+              ]}>
+                {Array.from({ length: perShelf }).map((_, i) => (
+                  <div key={i} className="bs-book-slot bs-book-ghost" style={{ ["--i" as string]: i }}>
+                    <div className="bs-book"><div className="bs-cover bs-cover-ghost" /></div>
+                    <div className="bs-book-shadow" />
+                  </div>
+                ))}
+              </Shelf>
+            </div>
           )}
 
           {isEmptyLibrary && (
@@ -506,6 +480,13 @@ function Book({ book, cover, eraseMode, erasing, onEraseClick, lit, onHover, onO
         onClick={() => !erasing && onEraseClick(book)}
         style={{ cursor: erasing ? "wait" : "pointer" }}
         role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (!erasing) onEraseClick(book);
+          }
+        }}
         aria-label={`Erase ${book.title}`}
       >
         <div className="bs-book bs-book-erase">
@@ -803,31 +784,59 @@ const BOOKSHELF_CSS = `
   padding: 9px 12px; border-radius: 9px; cursor: pointer; text-decoration: none;
   color: var(--bs-ink); background: rgba(249,247,242,0.08); border: 1px solid var(--bs-line-soft);
   transition: transform 220ms var(--bs-spring), background 160ms ease, border-color 160ms ease;
-  animation: bs-pop 520ms var(--bs-spring) both; animation-delay: calc(200ms + var(--i, 0) * 45ms);
+  display: inline-flex; align-items: center; justify-content: center;
   -webkit-tap-highlight-color: transparent;
 }
 .bs-pill:hover { background: rgba(249,247,242,0.14); transform: translateY(-1px); }
 .bs-pill:active { transform: translateY(1px); }
-.bs-pill.is-active { background: var(--bs-copper); color: #fff; border-color: transparent; }
+.bs-pills { position: relative; isolation: isolate; }
+.bs-pills .bs-pill { position: relative; }
+.bs-pills .bs-pill[aria-selected="true"] { background: transparent; color: #fff; border-color: transparent; }
+.bs-indicator {
+  position: absolute; z-index: -1; border-radius: 9px; background: var(--bs-copper); pointer-events: none;
+  --lead: cubic-bezier(.15,.78,.25,1); --trail: cubic-bezier(.55,.02,.3,1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bs-indicator { transition: top 330ms var(--bs-soft), left 330ms var(--bs-soft), right 330ms var(--bs-soft); }
+  .bs-indicator[data-direction="right"] { transition-timing-function: ease, var(--trail), var(--lead); }
+  .bs-indicator[data-direction="left"] { transition-timing-function: ease, var(--lead), var(--trail); }
+}
 .bs-pill-n { display: inline-block; margin-left: 7px; font-family: var(--font-geist-mono), monospace; font-size: 11px; opacity: 0.7; }
 .bs-pill-primary { background: var(--bs-copper); color: #fff; border-color: transparent; }
 .bs-pill-primary:hover { background: #CE8A57; }
 .bs-pill-ghost { background: none; color: var(--bs-ink-dim); border-color: rgba(249,247,242,0.25); }
 .bs-pill-ghost.is-danger { color: #ffb4ad; border-color: #dc2626; background: rgba(220,38,38,0.12); }
-/* Title search: a glass strip between the toolbar and the case. */
-.bs-search {
-  display: flex; align-items: center; gap: 8px; padding: 6px 12px; position: relative; z-index: 4;
-  background: var(--bs-glass); border: 1px solid var(--bs-line); border-top: 1px solid var(--bs-line-soft); border-bottom: 0;
-  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: var(--bs-ink-dim);
+/* Let the field unroll into reserved space so the books never move. */
+.bs-search { display: flex; flex: 1 1 44px; justify-content: flex-end; min-width: 44px; }
+.bs-search-field {
+  position: relative; width: 44px; height: 44px; border-radius: 24px;
+  background: rgba(249,247,242,.08); color: var(--bs-ink); box-shadow: inset 0 0 0 1px var(--bs-line);
+  transition: width 380ms var(--bs-soft);
 }
+.bs-search-field svg { position: absolute; top: 13px; left: 13px; pointer-events: none; }
+.bs-search-field:is(:focus-within, [data-filled="true"]) { width: min(100%, 340px); }
+.bs-search-field:focus-within { box-shadow: inset 0 0 0 1.5px var(--bs-copper-hi); }
 .bs-search-input {
-  flex: 1; min-width: 0; min-height: 44px; background: transparent; border: 0; outline: none;
-  color: var(--bs-ink); font: 500 14px/1.2 var(--font-manrope), sans-serif;
+  width: 100%; height: 100%; padding: 0; box-sizing: border-box; background: transparent; border: 0; outline: none;
+  font: 500 14px/1.2 var(--font-manrope), sans-serif; color: var(--bs-ink); cursor: pointer; opacity: 0;
 }
-.bs-search-input::placeholder { color: var(--bs-ink-dim); opacity: 0.8; }
+.bs-search-field:is(:focus-within, [data-filled="true"]) .bs-search-input {
+  cursor: text; padding: 0 10px 0 38px; opacity: 1; transition: opacity 150ms 100ms;
+}
+.bs-search-field[data-filled="true"] .bs-search-input { padding-right: 40px; }
+.bs-search-input::placeholder { color: var(--bs-ink-dim); }
 .bs-search-input::-webkit-search-cancel-button { display: none; }
-.bs-search:focus-within { border-color: rgba(193,122,71,0.6); }
-.bs-search-clear { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--bs-ink-dim); cursor: pointer; font-size: 14px; }
+.bs-search-clear { position: absolute; right: 0; top: 0; width: 44px; height: 44px; border: 0; background: none; color: var(--bs-ink); cursor: pointer; font-size: 14px; }
+@media (max-width: 1100px) {
+  .bs-pills { flex-basis: 100%; }
+  .bs-search { justify-content: flex-start; }
+  .bs-search-input { font-size: 16px; }
+}
+@media (max-width: 660px) {
+  .bs-toolbar .bs-theo-chip { display: none; }
+  .bs-search-field { margin-right: auto; }
+  .bs-actions .bs-pill { padding-inline: 8px; }
+}
 .bs-search-reset { background: none; border: 0; padding: 0; color: var(--bs-copper-hi); text-decoration: underline; cursor: pointer; font: inherit; min-height: 44px; }
 .bs-card-sub { margin-top: 1px; font-family: var(--font-geist-mono), monospace; font-size: 10.5px; color: rgba(249,247,242,0.65); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bs-erase-hint { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: #ffb4ad; margin: 0; padding: 6px 12px; background: rgba(220,38,38,0.12); border: 1px solid rgba(220,38,38,0.35); border-top: 0; position: relative; z-index: 4; }
@@ -877,7 +886,7 @@ const BOOKSHELF_CSS = `
   background: linear-gradient(180deg, #2E1A0A 0%, #1E1006 100%);
   box-shadow: 0 12px 24px rgba(0,0,0,0.65), 0 1px 0 rgba(217,164,92,0.3);
 }
-.bs-arrive { animation: bs-pop 640ms var(--bs-spring) both; animation-delay: calc(240ms + var(--i, 0) * 110ms); }
+.has-paged > .bs-arrive { animation: bs-pop 640ms var(--bs-spring) both; animation-delay: calc(240ms + var(--i, 0) * 110ms); }
 @keyframes bs-pop { 0% { opacity: 0; transform: translateY(18px) scale(0.96); } 100% { opacity: 1; transform: none; } }
 @keyframes bs-drop { 0% { opacity: 0; transform: translateY(-24px); } 100% { opacity: 1; transform: none; } }
 .bs-loading, .bs-empty-note { grid-column: 1 / -1; justify-self: center; align-self: end; padding-bottom: 28px; color: var(--bs-ink-soft); font-family: var(--font-lora), serif; font-style: italic; font-size: 15px; }
@@ -971,6 +980,21 @@ const BOOKSHELF_CSS = `
 .bs-book-ghost { animation: bs-pop 600ms var(--bs-spring) both; animation-delay: calc(var(--i, 0) * 80ms); }
 .bs-cover-ghost { background: linear-gradient(160deg, rgba(249,247,242,0.10), rgba(249,247,242,0.04)); border: 1px dashed rgba(249,247,242,0.25); box-shadow: none; overflow: hidden; }
 .bs-cover-ghost::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255,214,150,0.14) 50%, transparent 70%); animation: bs-shimmer 1.8s ease-in-out infinite; }
+/* The same edge uncovers the loaded row and retires the placeholders.
+   Skip the usual page entrance here so the shelf itself stays still. */
+.bs-placeholder { pointer-events: none; }
+.bs-placeholder .bs-shelf { animation: none; }
+.bs-shelves.is-revealing { --wipe: 640ms cubic-bezier(.3,0,.2,1) both; }
+.bs-shelves.is-revealing .bs-placeholder { position: absolute; inset: 0; animation: bs-wipe-out var(--wipe); }
+.bs-shelves.is-revealing > .bs-shelf { animation: bs-wipe-in var(--wipe); }
+.bs-shelves.is-revealing::after {
+  content: ""; pointer-events: none; position: absolute; z-index: 4; inset: 0;
+  background: linear-gradient(90deg, transparent 43%, rgba(255,217,157,.28) 50%, transparent 57%);
+  animation: bs-wipe-shine var(--wipe);
+}
+@keyframes bs-wipe-out { from { clip-path: inset(-10% -5% -10% -8%); } to { clip-path: inset(-10% -5% -10% 108%); } }
+@keyframes bs-wipe-in { from { clip-path: inset(-10% 108% -10% -5%); } to { clip-path: inset(-10% -8% -10% -5%); } }
+@keyframes bs-wipe-shine { from { transform: translateX(-58%); } to { transform: translateX(58%); } }
 @keyframes bs-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 
 /* ── Cards: the studio's glass, one per book ──────────────────────────── */

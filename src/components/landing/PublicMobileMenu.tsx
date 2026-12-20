@@ -1,4 +1,5 @@
 "use client";
+import { useMenuOrigin } from "@/components/ui/motion";
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -36,7 +37,7 @@ const SERIF = "var(--font-playfair), var(--font-lora), serif";
 export default function PublicMobileMenu() {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const { buttonRef, menuRef } = useMenuOrigin(open);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => { setMounted(true); }, []);
@@ -54,7 +55,7 @@ export default function PublicMobileMenu() {
       document.removeEventListener("keydown", onKey);
       btn?.focus();
     };
-  }, [open]);
+  }, [open, buttonRef]);
 
   const close = () => setOpen(false);
 
@@ -89,6 +90,7 @@ export default function PublicMobileMenu() {
           style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(20,15,10,0.55)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" }}
         >
           <div
+            ref={menuRef}
             onClick={(e) => e.stopPropagation()}
             style={{
               position: "absolute", top: 0, left: 0, right: 0, maxHeight: "100dvh", overflowY: "auto",

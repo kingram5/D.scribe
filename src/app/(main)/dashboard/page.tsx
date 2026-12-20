@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Project } from "@/types";
 import PageShell from "@/components/ui/PageShell";
 import UsageWidget from "@/components/ui/UsageWidget";
+import EraseDialog from "@/components/dashboard/EraseDialog";
 import Bookshelf, { type ShelfBook, type ShelfFilter } from "@/components/dashboard/Bookshelf";
 import Wordmark from "@/components/dashboard/Wordmark";
 import { useAuth } from "@/hooks/useAuth";
@@ -106,14 +107,18 @@ export default function Dashboard() {
 
   async function eraseProject(projectId: string) {
     setErasingId(projectId);
-    await fetch(`/api/project/${projectId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "erased" }),
-    });
-    setProjects((prev) => prev.map((p) => p.id === projectId ? { ...p, status: "erased" as const } : p));
-    setErasingId(null);
-    setEraseMode(false);
+    try {
+      const response = await fetch(`/api/project/${projectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "erased" }),
+      });
+      if (!response.ok) throw new Error("Could not move project");
+      setProjects((prev) => prev.map((p) => p.id === projectId ? { ...p, status: "erased" as const } : p));
+      setEraseMode(false);
+    } finally {
+      setErasingId(null);
+    }
   }
 
   return (
@@ -140,82 +145,12 @@ export default function Dashboard() {
         aside={<UsageWidget />}
       />
 
-      {/* Erase confirmation modal */}
       {confirmEraseProject && (
-        <div style={{
-          position: "fixed",
-          inset: 0,
-          zIndex: "var(--z-modal)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "rgba(0,0,0,0.5)",
-          backdropFilter: "blur(4px)",
-        }}
-          onClick={() => setConfirmEraseProject(null)}
-          onKeyDown={(e) => { if (e.key === "Escape") setConfirmEraseProject(null); }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="erase-project-title"
-            style={{
-              background: "#fff",
-              borderRadius: 16,
-              padding: "32px 28px",
-              maxWidth: 380,
-              width: "90%",
-              boxShadow: "0 24px 64px rgba(0,0,0,0.2)",
-              textAlign: "center",
-            }}
-          >
-            <div style={{ fontSize: 32, marginBottom: 12 }} aria-hidden="true">⌫</div>
-            <h2 id="erase-project-title" style={{ fontSize: 18, fontWeight: 700, color: "#2C2419", marginBottom: 8 }}>
-              Erase this project?
-            </h2>
-            <p style={{ fontSize: 14, color: "#7A7358", lineHeight: 1.6, marginBottom: 24 }}>
-              Are you sure you want to erase <strong>&ldquo;{confirmEraseProject.title}&rdquo;</strong>? It will be moved to your Erased tab.
-            </p>
-            <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-              <button
-                onClick={() => setConfirmEraseProject(null)}
-                style={{
-                  padding: "10px 20px",
-                  fontSize: 14,
-                  fontWeight: 600,
-                  background: "transparent",
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  borderRadius: 8,
-                  cursor: "pointer",
-                  color: "#7A7358",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  const p = confirmEraseProject;
-                  setConfirmEraseProject(null);
-                  eraseProject(p.id);
-                }}
-                disabled={erasingId === confirmEraseProject.id}
-                style={{
-                  padding: "10px 20px",
-                  fontSize: 14,
-                  fontWeight: 600,
-                  background: "#dc2626",
-                  border: "none",
-                  borderRadius: 8,
-                  cursor: "pointer",
-                  color: "#fff",
-                }}
-              >
-                Yes, Erase It
-              </button>
-            </div>
-          </div>
-        </div>
+        <EraseDialog
+          title={confirmEraseProject.title}
+          onCancel={() => setConfirmEraseProject(null)}
+          onErase={() => eraseProject(confirmEraseProject.id)}
+        />
       )}
     </PageShell>
   );

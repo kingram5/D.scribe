@@ -1,0 +1,48 @@
+button.action, button.action:hover {
+  position: relative;
+  background: transparent;
+  min-height: 44px;
+  min-width: 186px;
+  justify-content: center;
+}
+.track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ds-accent-500);
+}
+.action:hover:not(:disabled) .track { background: var(--ds-accent-600); }
+.label { position: relative; white-space: nowrap; }
+button.action[aria-busy="true"] {
+  opacity: 1;
+  cursor: wait;
+  box-shadow: none;
+}
+.action[aria-busy="true"] .label { opacity: 0; }
+.action[aria-busy="true"] .track { inset: 8px 0 calc(100% - 15px); background: #c17a4733; }
+.status {
+  position: absolute;
+  bottom: 2px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fill, .waiting {
+  display: block;
+  height: 100%;
+  background: var(--ds-accent-500);
+  border-radius: inherit;
+  transform-origin: left center;
+}
+.waiting { width: 40%; margin: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .track { transition: inset 310ms cubic-bezier(.2,.8,.2,1), background 220ms; }
+  .label { transition: opacity 140ms 140ms; }
+  .action[aria-busy="true"] .label { transition-delay: 0ms; }
+  .fill { transition: transform 180ms linear; }
+  .waiting { animation: sweep 1.15s ease-in-out infinite; }
+  .status { animation: appear 180ms 160ms both; }
+}
+@keyframes sweep { from { transform: translateX(-180%); } to { transform: translateX(180%); } }
+@keyframes appear { from { opacity: 0; } to { opacity: 1; } }

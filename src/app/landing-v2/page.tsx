@@ -1777,6 +1777,12 @@ export default function LandingV2() {
           .lv2-hero-tagline { position: absolute; top: 53%; left: 50%; transform: translateX(-50%); text-align: center; width: 100%; z-index: 2; }
           .lv2-hero-author { position: absolute; top: 47%; left: 33px; max-width: 480px; z-index: 2; }
           .lv2-hero-author h1 { margin-top: 16px; }
+          /* Start free beside See how it works, the note under both. */
+          .lv2-hero-author { display: flex; flex-wrap: wrap; align-items: center; }
+          .lv2-hero-author h1, .lv2-hero-author .lv2-author-copy { flex: 0 0 100%; }
+          .lv2-start-free { order: 1; width: auto; padding: 14px 36px; margin-right: 14px; }
+          .lv2-author-cta, .lv2-hero-price { order: 1; }
+          .lv2-start-note { order: 2; flex: 0 0 100%; max-width: none; margin: 10px 0 0; text-align: left; }
         }
 
         @media (max-width: 1279px) {

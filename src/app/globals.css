@@ -1175,8 +1175,10 @@ input[type=range] {
   }
   .lv2-start-free { max-width: none !important; }
   .lv2-start-note { max-width: none !important; margin: 6px 0 22px !important; }
-  /* The price is in the line under Start free; the founding bar above links to /pricing. */
-  .lv2-hero-price { display: none !important; }
+  .lv2-hero-price {
+    display: flex !important;
+    margin: 4px 0 0 !important;
+  }
 
   .lv2-hero-tagline {
     position: relative !important;
@@ -1821,6 +1823,9 @@ input[type=range] {
   .ds-founding-bar { padding: 0 10px; }
   .ds-founding-bar__line { gap: 6px; }
 }
+/* While the offer is on, the line under Start free names the price and this bar links
+   to /pricing, so the hero's own price link would say it a second time. */
+.landing-v2.lv2-founding-on .lv2-hero-price { display: none !important; }
 /* Home: the phone hero pads 84px for the 64px nav; the bar adds 40px above it. */
 @media (max-width: 768px) {
   .landing-v2.lv2-founding-on .lv2-hero { padding-top: 124px !important; }

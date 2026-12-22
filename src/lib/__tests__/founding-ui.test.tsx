@@ -267,6 +267,45 @@ describe("pricing page", () => {
     expect(html).not.toContain("Priority generation");
   });
 
+  // showFoundingFor: Starter and Pro would be switched at $99, so nothing on the page may say $49 to them.
+  async function renderFor(tier: string) {
+    env();
+    vi.doMock("@/components/pricing/PlanButton", async () => {
+      const React = await import("react");
+      const paying = tier !== "free";
+      return {
+        default: () => React.createElement("button", null, "PLAN BUTTON"),
+        PlanFooter: () => null,
+        NotPaying: ({ children }: { children: React.ReactNode }) => (paying ? null : children),
+        usePlanTier: () => ({ tier, loaded: true }),
+      };
+    });
+    try { return clean(await renderPricing()); } finally { vi.doUnmock("@/components/pricing/PlanButton"); }
+  }
+
+  it.each(["starter", "pro"])("%s subscriber: $99 wording only, no founding price, one plan button", async (tier) => {
+    const html = await renderFor(tier);
+    expect(html).toContain("Write your book.<br/>$99 a month.");
+    expect(html).toContain("D.scribe is $99/month and delivers");
+    expect(html).toContain("One plan with 1,500 Ink a month");
+    expect(html).toContain("Partial months are not refunded.</p>");
+    expect(html).not.toMatch(/founding price/i);
+    expect(html.split("PLAN BUTTON").length - 1).toBe(1);
+    expect(html).not.toContain("Start free, no card");
+  });
+
+  it("premium subscriber: keeps the founding wording, but no top plan button and no free start", async () => {
+    const html = await renderFor("premium");
+    expect(html).toContain("Write your book.<br/>$49 a month.");
+    expect(html.split("PLAN BUTTON").length - 1).toBe(1);
+    expect(html).not.toContain("Start free, no card");
+  });
+
+  it("the real NotPaying shows its children until a paid plan is known", async () => {
+    const { NotPaying } = await import("@/components/pricing/PlanButton");
+    expect(renderToStaticMarkup(<NotPaying><i>x</i></NotPaying>)).toBe("<i>x</i>");
+  });
+
   it.each(OFF_CASES.filter(([label]) => label !== "$99 plan off"))(
     "%s: the $99 page exactly as before",
     async (_label, opts) => {

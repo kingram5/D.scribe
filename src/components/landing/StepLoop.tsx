@@ -23,7 +23,7 @@ export const HOW_STEPS: { title: string; short: string; desc: string; optional?:
   { title: "First Draft", short: "Every chapter, drafted in your voice.", desc: "D.scribe drafts every chapter in your voice, not a robot’s. Read each one as it lands." },
   { title: "Editor Review", short: "An editor flags what still feels thin.", desc: "An editor reads the whole draft and flags what is thin, while you pick how you’d say things.", optional: true },
   { title: "Interview", short: "T.H.E.O asks. You just talk.", desc: "T.H.E.O asks the editor’s questions out loud. Only you can answer them.", optional: true },
-  { title: "Final Draft", short: "Your answers go in. You have the last word.", desc: "Your answers go into the book. Then review every sentence, refine, and make it yours." },
+  { title: "Final Draft", short: "Your answers go in. Then edit any line.", desc: "Your answers go into the book. Then review every sentence, refine, and make it yours." },
 ];
 const EXPORT_DESC = "Download your finished book as PDF or DOCX. Print-ready. Publisher-ready. Yours.";
 export const HOW_STEP_COUNT = HOW_STEPS.length;
@@ -165,7 +165,7 @@ function Scene({ n }: { n: number }) {
             <p>For years I thought silence meant I’d lost them. Then Denver. <span className="sl-insert">Two thousand people, and I lost my place.</span> Twelve seconds of nothing. And a room that leaned in instead of checking out.</p>
             <span className="sl-from sl-pop" style={at(2.1)}>From your answer</span>
           </div>
-          <span className="sl-ok sl-pop" style={at(3.2)}>✓ Approved by you</span>
+          <span className="sl-ok sl-pop" style={at(3.2)}>✓ You have the last word</span>
         </div>
       );
   }

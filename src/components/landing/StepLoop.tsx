@@ -18,7 +18,7 @@ import "./step-loop.css";
 export const HOW_STEPS: { title: string; short: string; desc: string; optional?: boolean }[] = [
   { title: "Upload", short: "Record, upload, or paste a YouTube link.", desc: "Record live with T.H.E.O, our ghostwriting interviewer, upload an audio file, or paste a YouTube link. Any spoken word becomes raw material." },
   { title: "Transcribe", short: "Every word, captured.", desc: "D.scribe captures every word exactly as spoken — speaker detection, timestamps, the full picture." },
-  { title: "Structure", short: "You pick the chapters, length and tone.", desc: "Set your chapter count, word targets, and tone. The blueprint for your book, built before a word is written." },
+  { title: "Structure", short: "You pick the chapters, length and reader.", desc: "Set your chapter count, word targets, and reader. The blueprint for your book, built before a word is written." },
   { title: "Analyze", short: "It finds the ideas already in your talk.", desc: "Key themes extracted, voice profile built, narrative arcs identified. Your ideas, mapped." },
   { title: "First Draft", short: "Every chapter, drafted in your voice.", desc: "D.scribe drafts every chapter in your voice, not a robot’s. Read each one as it lands." },
   { title: "Editor Review", short: "An editor flags what still feels thin.", desc: "An editor reads the whole draft and flags what is thin, while you pick how you’d say things.", optional: true },
@@ -102,12 +102,12 @@ function Scene({ n }: { n: number }) {
             <div className="sl-chaps">{[1, 2, 3, 4, 5, 6, 7, 8].map((c, i) => <b key={c} className="sl-pop" style={at(0.5 + i * 0.13)}>{c}</b>)}</div>
           </div>
           <div className="sl-set sl-rise" style={at(1.5)}>
-            <span>Words per chapter<em>1,600</em></span>
+            <span>Words per chapter<em>1,500</em></span>
             <div className="sl-slider"><i /><b /></div>
           </div>
           <div className="sl-set sl-rise" style={at(2.7)}>
-            <span>Tone</span>
-            <div className="sl-tones"><b>Formal</b><b className="sl-choose">Warm</b><b>Bold</b></div>
+            <span>Target reader</span>
+            <div className="sl-readers"><b>Christian Living</b><b className="sl-choose">Leadership</b><b>Self-Help</b></div>
           </div>
         </div>
       );

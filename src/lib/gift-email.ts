@@ -109,8 +109,8 @@ export function giftDeliveryEmail(input: GiftEmailInput): { subject: string; htm
   const subject = from ? `${from} sent you a gift \u{1F381}` : "You've been sent a gift \u{1F381}";
   const giver = from || "Someone";
   const lead = to ? `${to}, ${giver} gave you something to start your book.` : `${giver} gave you something to start your book.`;
-  const about = `${GIFT_DAYS} days of D.scribe Premium. Talk about your life, and D.scribe writes the chapters in your own voice. Enough for ${GIFT_BOOKS}.`;
-  const how = `Or enter ${code} at ${host}/redeem. The ${GIFT_DAYS} days start when you open it. No card needed.`;
+  const about = `For ${GIFT_DAYS} days, tell your stories out loud. T.H.E.O., our interviewer, asks the questions and D.scribe writes the chapters. Enough for ${GIFT_BOOKS}.`;
+  const how = `Or enter ${code} at ${host}/redeem. The ${GIFT_DAYS} days start when you sign in and open it. No password, no card.`;
 
   const html = shell(
     [

@@ -15,6 +15,8 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const rawNext = searchParams.get("next") || "/dashboard";
   const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard";
+  // A gift recipient, sent here by /redeem: plain words about their gift, not the sales copy.
+  const isGift = next === "/redeem" || next.startsWith("/redeem?");
   const vercelShare = searchParams.get("_vercel_share");
   const authError = searchParams.get("error");
   const errorMessage = searchParams.get("message");
@@ -81,7 +83,11 @@ function LoginContent() {
       if (!res.ok) {
         setEmailError(data.error || "Could not send sign-in link. Please try again.");
       } else {
-        setEmailSuccess("Check your email for a sign-in link.");
+        setEmailSuccess(
+          isGift
+            ? "Check your email and tap the sign-in link. Don\u2019t see it in a minute? Look in Promotions or Spam."
+            : "Check your email for a sign-in link.",
+        );
       }
     } catch {
       setLoading(false);
@@ -126,7 +132,7 @@ function LoginContent() {
           color: "#2C2419",
           marginBottom: 8,
         }}>
-          Dictate the draft.<br /><span style={{ fontFamily: "var(--font-lora), serif", fontStyle: "italic", fontWeight: 400, color: "#7A7358" }}>Let AI master the manuscript.</span>
+          {isGift ? "Open your gift" : <>Dictate the draft.<br /><span style={{ fontFamily: "var(--font-lora), serif", fontStyle: "italic", fontWeight: 400, color: "#7A7358" }}>Let AI master the manuscript.</span></>}
         </h1>
         <p style={{
           fontSize: 15,
@@ -134,7 +140,9 @@ function LoginContent() {
           lineHeight: 1.6,
           marginBottom: 32,
         }}>
-          Upload sermons, keynotes, or podcast episodes — your words, your voice, edited into a finished manuscript.
+          {isGift
+            ? "Type your email and we\u2019ll send you a sign-in link. No password, no card."
+            : "Upload sermons, keynotes, or podcast episodes — your words, your voice, edited into a finished manuscript."}
         </p>
 
         {(authError || emailError) && (
@@ -211,7 +219,7 @@ function LoginContent() {
               transition: "all 0.15s",
             }}
           >
-            {loading ? "Sending..." : "Sign in with Email"}
+            {loading ? "Sending..." : isGift ? "Email me my link" : "Sign in with Email"}
           </button>
         </form>
 
@@ -251,7 +259,7 @@ function LoginContent() {
           {loading ? "Redirecting..." : "Continue with Google"}
         </button>
 
-        <p style={{
+        {!isGift && <p style={{
           fontSize: 12,
           color: "#A39B7D",
           textAlign: "center",
@@ -259,7 +267,7 @@ function LoginContent() {
           lineHeight: 1.5,
         }}>
           10 free Ink to start. No payment required.
-        </p>
+        </p>}
         <p style={{ fontSize: 11.5, color: "#A39B7D", textAlign: "center", marginTop: 10, lineHeight: 1.6 }}>
           By continuing you agree to the{" "}
           <Link href="/legal/terms" style={{ color: "#6B5F4A", textDecoration: "underline" }}>Terms of Service</Link>
@@ -267,7 +275,7 @@ function LoginContent() {
           <Link href="/legal/privacy" style={{ color: "#6B5F4A", textDecoration: "underline" }}>Privacy Policy</Link>.
           Your book is drafted with AI from your own words.
         </p>
-        <p style={{
+        {!isGift && <p style={{
           fontSize: 11,
           color: "#A39B7D",
           textAlign: "center",
@@ -276,7 +284,7 @@ function LoginContent() {
           fontFamily: "var(--font-lora), serif",
         }}>
           Used by professional speakers and thought leaders worldwide
-        </p>
+        </p>}
       </div>
     </div>
   );

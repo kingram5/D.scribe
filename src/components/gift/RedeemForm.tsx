@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { normalizeGiftCode, formatGiftCode, GIFT_PRICE_CENTS } from "@/lib/gift-rules";
 import { FOUNDING_MONTHLY } from "@/lib/founding-offer";
@@ -43,33 +43,32 @@ function doneText(done: Done): string {
   return `You're on D.scribe Premium until ${until ?? "30 days from today"}. No card is on file, so nothing will charge you.${keep}`;
 }
 
-export function RedeemForm({ initialCode, signedIn, email }: { initialCode: string; signedIn: boolean; email: string | null }) {
+/**
+ * autoClaim = they pressed "Open your gift", signed in, and came straight back
+ * (claim=1 in the link): finish the job instead of asking for the same tap
+ * twice. Claiming is idempotent on the server; any failure falls back to the button.
+ */
+export function RedeemForm({ initialCode, signedIn, email, autoClaim = false }: { initialCode: string; signedIn: boolean; email: string | null; autoClaim?: boolean }) {
   const [code, setCode] = useState(initialCode);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(autoClaim);
+  const autoStarted = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
 
   const normalized = normalizeGiftCode(code);
-  const back = `/redeem${normalized ? `?code=${formatGiftCode(normalized)}` : ""}`;
+  const back = `/redeem${normalized ? `?code=${formatGiftCode(normalized)}&claim=1` : ""}`;
   const loginHref = `/login?next=${encodeURIComponent(back)}`;
 
-  async function claim(e: React.FormEvent) {
-    e.preventDefault();
-    if (!normalized) {
-      setError("That doesn't look like a gift code. It's 12 letters and numbers, like ABCD-1234-EFGH.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
+  const redeem = useCallback(async (giftCode: string, signInHref: string) => {
     try {
       const res = await fetch("/api/gift/redeem", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: normalized }),
+        body: JSON.stringify({ code: giftCode }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
-        window.location.assign(loginHref);
+        window.location.assign(signInHref);
         return;
       }
       if (data.ok) {
@@ -87,7 +86,28 @@ export function RedeemForm({ initialCode, signedIn, email }: { initialCode: stri
       setError("Couldn't reach D.scribe. Check your connection and try again.");
     }
     setBusy(false);
+  }, []);
+
+  function claim(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    if (!normalized) {
+      setError("That doesn't look like a gift code. It's 12 letters and numbers, like ABCD-1234-EFGH.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    void redeem(normalized, loginHref);
   }
+
+  useEffect(() => {
+    if (!autoClaim || !normalized || autoStarted.current) return;
+    autoStarted.current = true;
+    // Drop claim=1 so a reload or a shared link never claims by itself.
+    window.history.replaceState(null, "", `/redeem?code=${formatGiftCode(normalized)}`);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the state only changes after the request comes back
+    void redeem(normalized, loginHref);
+  }, [autoClaim, normalized, loginHref, redeem]);
 
   if (done) {
     return (
@@ -101,9 +121,10 @@ export function RedeemForm({ initialCode, signedIn, email }: { initialCode: stri
     );
   }
 
-  return (
-    <form onSubmit={claim} style={{ marginTop: 36 }}>
-      <label style={{ fontFamily: sans, fontSize: 14, color: "#C8C0B4", display: "block" }}>
+  // The cookie banner covers the lower part of a phone screen: with the code already in the link, the button comes first.
+  const linkHasCode = Boolean(normalizeGiftCode(initialCode));
+  const codeBox = (
+    <label style={{ fontFamily: sans, fontSize: 14, color: "#C8C0B4", display: "block" }}>
         Gift code
         <input
           value={code}
@@ -128,24 +149,31 @@ export function RedeemForm({ initialCode, signedIn, email }: { initialCode: stri
           }}
         />
       </label>
-      {error && <p role="alert" style={{ fontFamily: sans, fontSize: 14, color: "#E8A07A", margin: "12px 0 0" }}>{error}</p>}
-      <div style={{ marginTop: 20 }}>
+  );
+  const action = (
+    <div style={{ marginTop: linkHasCode ? 0 : 20 }}>
         {signedIn ? (
           <>
             <button type="submit" disabled={busy} style={{ ...primary, opacity: busy ? 0.7 : 1 }}>
-              {busy ? "Adding it…" : "Add it to my account"}
+              {busy ? "Opening your gift…" : "Open my gift"}
             </button>
             {email && <p style={{ fontFamily: sans, fontSize: 13, color: "#8F8677", marginTop: 12 }}>Signed in as {email}.</p>}
           </>
         ) : (
           <>
-            <Link href={loginHref} style={primary}>Sign in or create a free account</Link>
+            <Link href={loginHref} style={primary}>Open your gift</Link>
             <p style={{ fontFamily: sans, fontSize: 13, lineHeight: 1.6, color: "#8F8677", marginTop: 12 }}>
-              You&apos;ll come straight back here, code and all. Creating an account is free and asks for no card.
+              Next, type your email and we&apos;ll send you a sign-in link. No password, no card. Your gift starts once you&apos;re signed in.
             </p>
           </>
         )}
       </div>
+  );
+
+  return (
+    <form onSubmit={claim} style={{ marginTop: linkHasCode ? 22 : 36 }}>
+      {error && <p role="alert" style={{ fontFamily: sans, fontSize: 14, color: "#E8A07A", margin: "0 0 14px" }}>{error}</p>}
+      {linkHasCode ? <>{action}<div style={{ marginTop: 28 }}>{codeBox}</div></> : <>{codeBox}{action}</>}
     </form>
   );
 }

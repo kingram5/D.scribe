@@ -129,6 +129,16 @@ export default async function GiftPage() {
           Nothing is billed to them. {season.arrival}
         </p>
 
+        {/* Kyle's picture (change 5). It sits under the first button on purpose: above it, the button drops behind the cookie banner. */}
+        <Image
+          src="/gift/porch-story.jpg"
+          alt="A father laughs as he tells his son a story on a porch swing, with D.Scribe recording on the phone in his hand."
+          width={1240}
+          height={827}
+          sizes="(max-width: 660px) 92vw, 620px"
+          style={{ display: "block", width: "100%", height: "auto", borderRadius: 12, marginTop: 32, boxShadow: "0 10px 30px rgba(0,0,0,0.35)" }}
+        />
+
         <Section>
           <h2 style={h2Style}>What you get the minute you pay</h2>
           <Image

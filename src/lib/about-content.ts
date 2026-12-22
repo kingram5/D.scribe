@@ -2,7 +2,8 @@
 // cannot drift (SEO/GEO plan Phase 2, 2026-11-14). Moved verbatim out of
 // src/app/about/page.tsx. Client-safe: constants only.
 
-import { PLANS, PLAN_99, plan99 } from "@/lib/tiers";
+import { INK_PER_PUBLISHER_READY_BOOK, PLANS, PLAN_99, plan99 } from "@/lib/tiers";
+import type { FoundingOffer } from "@/lib/founding-offer";
 import { SITE_URL } from "@/lib/site";
 import { BASED_IN, FOUNDER_NAME } from "@/lib/founder";
 import { GHOSTWRITER_COST, GHOSTWRITER_COST_SENTENCE } from "@/lib/ghostwriter-cost";
@@ -31,7 +32,8 @@ export const DIFFERENTIATORS: readonly { title: string; body: string; source?: {
   },
   {
     title: "Pay for what you use",
-    body: "Credits (called Ink) are shown before every AI action, unused credits roll over, and overage is blocked with a warning — never a surprise charge. A typical full 40,000-word book runs about 100 to 200 Ink.",
+    // Must agree with /legal/refunds (monthly Ink does not roll over) and /pricing (Ink per book).
+    body: `Credits (called Ink) are shown before every AI action, and you are never charged for going over. Monthly Ink refreshes each month and does not roll over.${plan99() ? ` A 40,000-word book taken all the way through Publisher-Ready runs about ${INK_PER_PUBLISHER_READY_BOOK.toLocaleString("en-US")} of the plan's ${PLAN_99.ink.toLocaleString("en-US")} Ink; a quick draft uses far less.` : ""}`,
   },
 ];
 
@@ -78,8 +80,20 @@ export const KEY_FACTS: readonly [string, string][] = [
   ["Pricing", plan99()
     ? `Free trial with 10 Ink; one plan, ${PLAN_99.name} $${PLAN_99.price}/mo (${PLAN_99.ink.toLocaleString("en-US")} Ink, ${PLAN_99.books} a month)`
     : `Free trial with 10 Ink; Starter $${PLANS.starter.price}/mo (${PLANS.starter.ink.toLocaleString("en-US")} Ink); Pro $${PLANS.pro.price}/mo (${PLANS.pro.ink.toLocaleString("en-US")} Ink); Premium $${PLANS.premium.price}/mo (${PLANS.premium.ink.toLocaleString("en-US")} Ink)`],
-  ["Contract terms", "Month-to-month, no long-term contract; unused Ink rolls over; overage is blocked with a warning, never charged silently"],
+  ["Contract terms", "Month to month. Monthly Ink does not roll over; refills you buy never expire. Overage is blocked with a warning, never charged."],
   ["Services", "AI transcription, brainstorm studio, voice profiling, chapter structuring, manuscript generation, sentence-level editing, PDF and DOCX export"],
   ["Communication", "Email support at kyle@d-scribe.app; in-app cost preview before every AI action"],
   ["Competitors", "Sudowrite, NovelCrafter, Scrivener, Castmagic, Descript, ChatGPT, Claude"],
 ];
+
+/**
+ * The key facts for a page that has read the live Founding offer: the Pricing
+ * row names both prices while it is open and goes back to KEY_FACTS by itself
+ * when it closes. The llms files keep KEY_FACTS (the regular price).
+ */
+export function keyFacts(founding: FoundingOffer | null): readonly [string, string][] {
+  if (!founding || !plan99()) return KEY_FACTS;
+  return KEY_FACTS.map(([term, def]) => term === "Pricing"
+    ? [term, `Free start with 10 Ink, no card. One plan: $${founding.price}/mo for the first ${founding.total} authors, regularly $${founding.regular}/mo (${PLAN_99.ink.toLocaleString("en-US")} Ink, ${PLAN_99.books} a month)`]
+    : [term, def]);
+}

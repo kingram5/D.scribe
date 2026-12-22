@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import PlanButton, { PlanFooter, type Tier } from "@/components/pricing/PlanButton";
+import type { ReactNode } from "react";
+import PlanButton, { NotPaying, PlanFooter, type Tier } from "@/components/pricing/PlanButton";
 import { CreatorCodeBox } from "@/components/partners/CreatorCodeBox";
 import { PLANS, PLAN_99, PLAN_99_TIER, plan99, plansV2, INK_PER_PUBLISHER_READY_BOOK } from "@/lib/tiers";
 import Plan99Note from "@/components/pricing/Plan99Note";
@@ -136,6 +137,60 @@ const INCLUDED_FEATURES = [
   "Priority generation",
   "PDF / DOCX export",
 ];
+
+// Plan 99: what the plan does, in plain words (Kyle 2026-12-22, pricing fix 2).
+const PLAN_LINES = [
+  "Upload audio, video or a YouTube link",
+  "Chapters drafted from your words, in your voice",
+  "An AI editor's read and a final check on the whole book",
+  "About 80 minutes a month talking with our AI interviewer",
+  "You edit every line, then download PDF or Word",
+];
+
+const SANS = "var(--font-inter), var(--font-manrope), sans-serif";
+/** The line under the headline when there is no founding price to explain. */
+const PLAN_LINE = `One plan with ${INK_99} Ink a month, enough for one Publisher-Ready book.`;
+
+function StartFreeLink() {
+  return (
+    <Link
+      href="/login"
+      style={{ display: "block", boxSizing: "border-box", width: "100%", textAlign: "center", padding: "12px 20px", borderRadius: 14, border: "1px solid rgba(230,193,139,0.55)", color: "#E6C18B", fontFamily: SANS, fontSize: 15, fontWeight: 600, lineHeight: "20px", textDecoration: "none" }}
+    >
+      Start free, no card
+    </Link>
+  );
+}
+
+/** The five questions that stop a card (Kyle 2026-12-22, pricing fix 3). Each answer shortens /legal/terms, /privacy or /refunds: change them together. */
+function BeforeYouPay({ founding }: { founding: FoundingOffer | null }) {
+  const items: { q: string; a: ReactNode }[] = [
+    {
+      q: "What happens if I cancel?",
+      a: <>Your plan runs to the end of the month you paid for, then stops. Your books stay in your account and you can still download them. Partial months are not refunded{founding ? <FoundingGate>{`, and the $${founding.price} price ends`}</FoundingGate> : null}.</>,
+    },
+    { q: "Who owns the book?", a: "You keep everything you record and upload, and we claim no rights in your book." },
+    { q: "Do you train AI on my sermons?", a: "No. We do not sell your content or use it to train AI models." },
+    { q: "What does free get me?", a: "10 Ink, no card. That is about 20 minutes of audio written out, so you can see how it works. Most people will need the plan to draft chapters." },
+    { q: "Is one month enough for a book?", a: "The plan covers one Publisher-Ready book of about 40,000 words a month. You can cancel after it." },
+  ];
+  return (
+    <div style={{ maxWidth: 560, margin: "64px auto 0", textAlign: "center" }}>
+      <h2 style={{ fontFamily: "var(--font-playfair), var(--font-lora), serif", fontSize: "clamp(26px, 3vw, 36px)", fontWeight: 400, fontStyle: "italic", color: "#F9F7F2", margin: "0 0 12px" }}>
+        Before you pay
+      </h2>
+      {items.map((item) => (
+        <div key={item.q} style={{ padding: "14px 0", borderTop: "1px solid rgba(249,247,242,0.1)" }}>
+          <h3 style={{ fontFamily: SANS, fontSize: 16, fontWeight: 600, color: "#F9F7F2", margin: "0 0 6px" }}>{item.q}</h3>
+          <p style={{ fontFamily: SANS, fontSize: 14.5, lineHeight: 1.55, color: "#C8C0B4", margin: 0 }}>{item.a}</p>
+        </div>
+      ))}
+      <NotPaying>
+        <div style={{ maxWidth: 400, margin: "8px auto 0" }}><StartFreeLink /></div>
+      </NotPaying>
+    </div>
+  );
+}
 
 function bonusInkPct(ink: number, price: number): number {
   const base = TIERS_ALL[0].ink / TIERS_ALL[0].price; // Starter = baseline Ink-per-dollar
@@ -292,7 +347,7 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
         style={{
           maxWidth: 1100,
           margin: "0 auto",
-          padding: "80px 24px 120px",
+          padding: ONE ? "clamp(16px, 5vw, 80px) 24px 120px" : "80px 24px 120px",
           position: "relative",
           zIndex: 10,
         }}
@@ -306,7 +361,7 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
               letterSpacing: "0.1em",
               textTransform: "uppercase",
               color: "#C17A47",
-              marginBottom: 16,
+              marginBottom: ONE ? 6 : 16,
             }}
           >
             Pricing
@@ -319,29 +374,50 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
               fontStyle: "italic",
               color: "#F9F7F2",
               lineHeight: 1.15,
-              marginBottom: 20,
+              marginBottom: ONE ? 10 : 20,
             }}
           >
-            {ONE ? <>Write your book.<br />One plan. {`$${FROM}`} a month.</> : <>Write your book.<br />Pick the plan that fits.</>}
+            {ONE ? <>Write your book.<br />{founding ? <FoundingGate fallback={`$${FROM} a month.`}>{`$${founding.price} a month.`}</FoundingGate> : `$${FROM} a month.`}</> : <>Write your book.<br />Pick the plan that fits.</>}
           </h1>
-          <p
-            style={{
-              fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
-              fontSize: 18,
-              color: "#A89F94",
-              maxWidth: 520,
-              margin: "0 auto",
-              lineHeight: 1.7,
-            }}
-          >
-            {ONE
-              ? `One plan with the full D.scribe toolkit and ${INK_99} Ink a month, enough for one Publisher-Ready book. Cancel anytime.`
-              : <>Every plan includes the full D.scribe toolkit — you just choose the
-            monthly Ink that matches how much you write. Cancel anytime.</>}{" "}
-            <Link href="/legal/refunds" style={{ color: "#C17A47", textDecoration: "underline" }}>Refund policy</Link>.{" "}
-            Buying for someone else?{" "}
-            <Link href="/gift" style={{ color: "#C17A47", textDecoration: "underline" }}>Give it as a gift</Link>.
-          </p>
+          {ONE ? (
+            <div style={{ maxWidth: 420, margin: "0 auto" }}>
+              <p style={{ fontFamily: SANS, fontSize: 16, lineHeight: 1.45, color: "#C8C0B4", margin: "0 0 12px" }}>
+                {founding ? (
+                  <FoundingGate fallback={PLAN_LINE}>
+                    {`Founding price for the first ${founding.total} authors, instead of $${founding.regular}. It stays $${founding.price} for as long as you stay subscribed.`}
+                  </FoundingGate>
+                ) : PLAN_LINE}
+              </p>
+              {/* The phone cookie banner starts at y = 409 on a 393 x 660 screen: this button has to end above it. */}
+              <NotPaying>
+                <PlanButton tier={PLAN_99_TIER} highlight large startLabel={founding ? "Claim founding price" : undefined} />
+                <p style={{ fontFamily: SANS, fontSize: 14, lineHeight: 1.5, color: "#C8C0B4", margin: "4px 0 0" }}>
+                  Or <Link href="/login" style={{ color: "#E6C18B", textDecoration: "underline" }}>start free</Link>, no card.
+                </p>
+              </NotPaying>
+              <p style={{ fontFamily: SANS, fontSize: 14, lineHeight: 1.7, color: "#A89F94", margin: "18px 0 0" }}>
+                Cancel anytime. <Link href="/legal/refunds" style={{ color: "#C17A47", textDecoration: "underline" }}>Refund policy</Link>.{" "}
+                Buying for someone else? <Link href="/gift" style={{ color: "#C17A47", textDecoration: "underline", whiteSpace: "nowrap" }}>Give it as a gift</Link>.
+              </p>
+            </div>
+          ) : (
+            <p
+              style={{
+                fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
+                fontSize: 18,
+                color: "#A89F94",
+                maxWidth: 520,
+                margin: "0 auto",
+                lineHeight: 1.7,
+              }}
+            >
+              Every plan includes the full D.scribe toolkit — you just choose the
+              monthly Ink that matches how much you write. Cancel anytime.{" "}
+              <Link href="/legal/refunds" style={{ color: "#C17A47", textDecoration: "underline" }}>Refund policy</Link>.{" "}
+              Buying for someone else?{" "}
+              <Link href="/gift" style={{ color: "#C17A47", textDecoration: "underline" }}>Give it as a gift</Link>.
+            </p>
+          )}
 
           {/* HeyCatch item 5: price anchor against the traditional alternative */}
           <p
@@ -364,7 +440,7 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
             <a href={GHOSTWRITER_COST.url} rel="noopener" style={{ color: "#F9F7F2", textDecoration: "underline" }}>{GHOSTWRITER_COST.source}</a>,
             and the writing takes months.{" "}
             {ONE
-              ? <span style={{ color: "#F0A878" }}>{`D.scribe is $${FROM}/month and delivers your first draft in under an hour.`}</span>
+              ? <span style={{ color: "#F0A878" }}>D.scribe is {founding ? <FoundingGate fallback={`$${FROM}`}>{`$${founding.price}`}</FoundingGate> : `$${FROM}`}/month and delivers your first draft in under an hour.</span>
               : <span style={{ color: "#F0A878" }}>D.scribe starts at ${FROM}/month and delivers your first draft in under an hour.</span>}
           </p>
         </div>
@@ -478,14 +554,14 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
 
               <div
                 style={{
-                  fontFamily: "var(--font-geist-mono), monospace",
-                  fontSize: 13,
-                  color: "#A89F94",
+                  ...(ONE
+                    ? { fontFamily: SANS, fontSize: 15, lineHeight: 1.4, color: "#F9F7F2" }
+                    : { fontFamily: "var(--font-geist-mono), monospace", fontSize: 13, color: "#A89F94" }),
                   marginBottom: 6,
                   marginTop: 8,
                 }}
               >
-                {tier.ink.toLocaleString()} Ink &middot; {tier.books}
+                {ONE ? "One book a month, up to about 40,000 words" : <>{tier.ink.toLocaleString()} Ink &middot; {tier.books}</>}
               </div>
               {ONE ? (
                 <div style={{ height: 14 }} />
@@ -520,80 +596,93 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
                 </div>
               )}
 
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 9, marginBottom: 20 }}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={tier.talk ? "#F0A878" : "#5C5249"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginTop: 2, flexShrink: 0 }}>
-                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                  <line x1="12" y1="19" x2="12" y2="23" />
-                </svg>
-                <div>
-                  <div
-                    style={{
-                      fontFamily: "var(--font-manrope), sans-serif",
-                      fontSize: 13,
-                      fontWeight: 700,
-                      color: tier.talk ? "#F0A878" : "#7A7358",
-                    }}
-                  >
-                    {tier.talk ? "Talk it out with your ghostwriter" : "Speak or type your answers"}
-                  </div>
-                  <div
-                    style={{
-                      fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
-                      fontSize: 12,
-                      color: "#A89F94",
-                      marginTop: 2,
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    {tier.talk
-                      ? `${tier.talk.minutes} of spoken AI brainstorming (${tier.talk.chars})`
-                      : "Use the mic in the studio on any plan. T.H.E.O reading his replies back to you unlocks on Pro and Premium."}
+              {ONE ? (
+                <ul style={{ listStyle: "none", margin: "0 0 22px", padding: "18px 0 0", borderTop: "1px solid rgba(249,247,242,0.08)" }}>
+                  {PLAN_LINES.map((line) => (
+                    <li key={line} style={{ display: "flex", gap: 10, marginBottom: 10, fontFamily: SANS, fontSize: 14.5, lineHeight: 1.4, color: "#C8C0B4" }}>
+                      <span aria-hidden="true" style={{ color: "#C17A47", fontWeight: 700 }}>✓</span>
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 9, marginBottom: 20 }}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={tier.talk ? "#F0A878" : "#5C5249"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginTop: 2, flexShrink: 0 }}>
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" y1="19" x2="12" y2="23" />
+                  </svg>
+                  <div>
+                    <div
+                      style={{
+                        fontFamily: "var(--font-manrope), sans-serif",
+                        fontSize: 13,
+                        fontWeight: 700,
+                        color: tier.talk ? "#F0A878" : "#7A7358",
+                      }}
+                    >
+                      {tier.talk ? "Talk it out with your ghostwriter" : "Speak or type your answers"}
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
+                        fontSize: 12,
+                        color: "#A89F94",
+                        marginTop: 2,
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {tier.talk
+                        ? `${tier.talk.minutes} of spoken AI brainstorming (${tier.talk.chars})`
+                        : "Use the mic in the studio on any plan. T.H.E.O reading his replies back to you unlocks on Pro and Premium."}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <p
-                style={{
-                  fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
-                  fontSize: 14,
-                  color: "#C8C0B4",
-                  lineHeight: 1.6,
-                  margin: "0 0 24px",
-                  minHeight: 44,
-                }}
-              >
-                {tier.tagline}
-              </p>
+                <p
+                  style={{
+                    fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
+                    fontSize: 14,
+                    color: "#C8C0B4",
+                    lineHeight: 1.6,
+                    margin: "0 0 24px",
+                    minHeight: 44,
+                  }}
+                >
+                  {tier.tagline}
+                </p>
 
-              <div
-                style={{
-                  height: 1,
-                  background: "rgba(249,247,242,0.08)",
-                  marginBottom: 20,
-                }}
-              />
+                <div
+                  style={{
+                    height: 1,
+                    background: "rgba(249,247,242,0.08)",
+                    marginBottom: 20,
+                  }}
+                />
 
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
-                  fontSize: 13,
-                  color: "#A89F94",
-                  marginBottom: 32,
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C17A47" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-                Full D.scribe toolkit included
-              </div>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
+                    fontSize: 13,
+                    color: "#A89F94",
+                    marginBottom: 32,
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C17A47" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                  Full D.scribe toolkit included
+                </div>
+                </>
+              )}
 
               {/* Plan-aware: checkout for new customers, an in-place switch for
                   subscribers (a second checkout would open a second subscription). */}
-              <PlanButton tier={tier.key} highlight={tier.highlight} startLabel={f ? "Claim founding price" : undefined} />
+              <PlanButton tier={tier.key} highlight={tier.highlight} large={ONE} startLabel={f ? "Claim founding price" : undefined} />
               {ONE ? <Plan99Note /> : null}
 
               {/* HeyCatch item 5: payment trust marks under every tier CTA */}
@@ -626,6 +715,14 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
                   Pay
                 </span>
               </div>
+              {ONE ? (
+                <NotPaying>
+                  <p style={{ fontFamily: SANS, fontSize: 13, lineHeight: 1.45, color: "#C8C0B4", textAlign: "center", margin: "12px 0" }}>
+                    You sign in first, then pay on Stripe. Cancel any time in Settings.
+                  </p>
+                  <StartFreeLink />
+                </NotPaying>
+              ) : null}
             </div>
             );
           })}
@@ -653,7 +750,8 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
             {ONE ? "The plan includes" : "Every plan includes"}
           </p>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "12px 24px" }}>
-            {INCLUDED_FEATURES.map((f) => (
+            {/* Nothing in the code gives one plan faster generation, so the one-plan page does not claim it. */}
+            {INCLUDED_FEATURES.filter((f) => !ONE || f !== "Priority generation").map((f) => (
               <span key={f} style={{ display: "inline-flex", alignItems: "center", gap: 8, fontFamily: "var(--font-inter), var(--font-manrope), sans-serif", fontSize: 14, color: "#C8C0B4" }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C17A47" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
                 {f}
@@ -667,19 +765,19 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
           </p>
         </div>
 
-        <div style={{ textAlign: "center", marginTop: 48 }}>
-          <p
-            style={{
-              fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
-              fontSize: 14,
-              color: "#7A7358",
-            }}
-          >
-            {ONE
-              ? <>Start with a 10 Ink free trial &middot; No payment required to start</>
-              : <>All plans include a 10 Ink free trial &middot; No payment required to start</>}
-          </p>
-        </div>
+        {ONE ? <BeforeYouPay founding={founding} /> : (
+          <div style={{ textAlign: "center", marginTop: 48 }}>
+            <p
+              style={{
+                fontFamily: "var(--font-inter), var(--font-manrope), sans-serif",
+                fontSize: 14,
+                color: "#7A7358",
+              }}
+            >
+              All plans include a 10 Ink free trial &middot; No payment required to start
+            </p>
+          </div>
+        )}
 
         {/* How Ink Works */}
         <div style={{ maxWidth: 720, margin: "96px auto 0", borderTop: "1px solid rgba(249,247,242,0.08)", paddingTop: 72 }}>
@@ -695,7 +793,7 @@ function PricingContent({ founding }: { founding: FoundingOffer | null }) {
               ONE
                 ? {
                     title: `One Publisher-Ready book ≈ ${INK_PER_PUBLISHER_READY_BOOK.toLocaleString("en-US")} Ink`,
-                    body: `A 40,000-word book taken all the way through Publisher-Ready (drafted, read by an editor, your answers to the editor's questions worked in, then a final check) runs roughly ${INK_PER_PUBLISHER_READY_BOOK.toLocaleString("en-US")} Ink. The plan's ${INK_99} Ink covers one of those a month, with the rest going to that month's interview sessions with T.H.E.O. A quick draft without the editor pass uses far less, so the same Ink stretches across several drafts. Need more in a month? Add a one-time refill.`,
+                    body: `A 40,000-word book taken all the way through Publisher-Ready (drafted, read by an AI editor, your answers to the editor's questions worked in, then a final check) runs roughly ${INK_PER_PUBLISHER_READY_BOOK.toLocaleString("en-US")} Ink. The plan's ${INK_99} Ink covers one of those a month, with the rest going to that month's interview sessions with T.H.E.O. A quick draft without the editor pass uses far less, so the same Ink stretches across several drafts. Need more in a month? Add a one-time refill.`,
                   }
                 : plansV2()
                 ? {

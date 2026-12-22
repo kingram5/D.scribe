@@ -1200,10 +1200,15 @@ export default function LandingV2() {
           {/* 2026-09-10: Kyle's call — the original h1 stays. HeyCatch item 1
               proposed naming the category/buyer here; he keeps the brand line. */}
           <h1 style={{ fontFamily: "var(--font-playfair), 'Playfair Display', serif", fontWeight: 700, lineHeight: 0.95, color: "#F9F7F2", margin: 0, textWrap: "balance" }}>
-            There&rsquo;s an<br />Author<br /><span style={{ fontStyle: "italic", fontWeight: 400, color: "#D98B58" }}>Inside You</span>
+            There&rsquo;s an<br className="lv2-h1-break" /> Author<br /><span style={{ fontStyle: "italic", fontWeight: 400, color: "#D98B58" }}>Inside You</span>
           </h1>
           <p className="lv2-author-copy" style={{ fontSize: 17, lineHeight: 1.6, color: "rgba(249,247,242,0.72)" }}>
-            D.&thinsp;scribe transcribes your keynotes, sermons, stories, podcasts, brainstorms, etc., then analyzes your key points and voice profile to deliver a book that sounds like you, chapter by chapter!
+            Upload the sermons and talks you already have. D.scribe drafts the chapters from your words, in your voice.
+          </p>
+          {/* The phone cookie banner starts at y = 409 on a 393 x 660 screen: this button has to end above it. */}
+          <Link href="/login" className="lv2-start-free">Start free</Link>
+          <p className="lv2-start-note">
+            No card needed.{founding ? ` $${founding.price} a month if you subscribe.` : ""}
           </p>
           <a
             href="#how-it-works"
@@ -1755,7 +1760,11 @@ export default function LandingV2() {
         .lv2-hero-waveform { pointer-events: none; text-align: center; position: relative; }
         /* Original brand headline, restored 2026-09-10. */
         .lv2-hero-author h1 { font-size: clamp(40px, 4.4vw, 66px); }
-        .lv2-author-copy { max-width: 46ch; margin: 14px 0 22px; }
+        .lv2-author-copy { max-width: 46ch; margin: 14px 0 18px; }
+        .lv2-start-free { display: block; box-sizing: border-box; width: 100%; max-width: 360px; padding: 14px 20px; border-radius: 14px; background: #C17A47; color: #1A140E; font-family: var(--font-inter), var(--font-manrope), sans-serif; font-size: 17px; font-weight: 700; line-height: 22px; text-align: center; text-decoration: none; }
+        .lv2-start-free:hover { background: #D98B58; }
+        .lv2-start-free:focus-visible { outline: 2px solid #F9F7F2; outline-offset: 3px; }
+        .lv2-start-note { max-width: 360px; margin: 8px 0 18px; font-family: var(--font-inter), var(--font-manrope), sans-serif; font-size: 13px; line-height: 18px; color: #F9F7F2; text-align: center; }
         .lv2-tagline-main { font-size: clamp(34px, 4vw, 57px); }
         .lv2-tagline-sub { font-size: clamp(17px, 1.9vw, 25px); }
         .lv2-tagline-kick { font-size: clamp(16px, 1.8vw, 24px); }

@@ -1124,7 +1124,7 @@ input[type=range] {
     justify-content: center !important;
     align-items: center !important;
     text-align: center !important;
-    padding: 84px 16px 32px !important;
+    padding: 84px 16px 64px !important;
     gap: 16px !important;
     position: relative !important;
   }
@@ -1151,19 +1151,32 @@ input[type=range] {
     max-width: 560px !important;
     width: 100% !important;
   }
+  /* 2026-12-22: two-line headline, one sentence, Start free. Every size here keeps
+     that button above the cookie banner on a 393 x 660 phone; measure before changing. */
+  .lv2-hero-author::before {
+    content: "";
+    position: absolute;
+    inset: -36px -16px;
+    z-index: -1;
+    background: radial-gradient(closest-side, rgba(24, 18, 12, 0.72), rgba(24, 18, 12, 0.45) 75%, transparent);
+    pointer-events: none;
+  }
   .lv2-hero-author h1 {
-    font-size: 42px !important;
+    font-size: 35px !important;
+    line-height: 1.08 !important;
     margin: 0 !important;
   }
+  .lv2-h1-break { display: none; }
   .lv2-author-copy {
-    margin: 12px 0 8px !important;
+    margin: 10px 0 12px !important;
     font-size: 16px !important;
+    line-height: 1.35 !important;
+    color: #F9F7F2 !important;
   }
-  .lv2-author-cta { margin-top: 4px; }
-  .lv2-hero-price {
-    display: flex !important;
-    margin: 4px 0 0 !important;
-  }
+  .lv2-start-free { max-width: none !important; }
+  .lv2-start-note { max-width: none !important; margin: 6px 0 22px !important; }
+  /* The price is in the line under Start free; the founding bar above links to /pricing. */
+  .lv2-hero-price { display: none !important; }
 
   .lv2-hero-tagline {
     position: relative !important;

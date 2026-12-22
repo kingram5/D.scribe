@@ -8,7 +8,7 @@ import { foundingOfferForPage } from "@/lib/founding";
 import { SITE_URL } from "@/lib/site";
 import { DEFAULT_OG_IMAGE } from "@/lib/seo";
 import { DEFINITION, DISAMBIGUATION, ORG_ID, graph, jsonLd, webPageNode } from "@/lib/structured-data";
-import { DIFFERENTIATORS, FOUNDING_LINE, HOW_IT_WORKS, KEY_FACTS, WHO_USES } from "@/lib/about-content";
+import { DIFFERENTIATORS, FOUNDING_LINE, HOW_IT_WORKS, WHO_USES, keyFacts } from "@/lib/about-content";
 
 /**
  * /about — the founding story (HeyCatch 2026-09-10 item 2), expanded into a
@@ -163,23 +163,13 @@ export default async function AboutPage() {
           </div>
         </nav>
 
-        <article style={{ maxWidth: 720, margin: "0 auto", padding: "64px 24px 96px", position: "relative", zIndex: 10 }}>
+        <article style={{ maxWidth: 720, margin: "0 auto", padding: "clamp(28px, 5vw, 64px) 24px 96px", position: "relative", zIndex: 10 }}>
           <p style={{ fontFamily: SANS, fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: COLORS.accent, margin: "0 0 16px" }}>
             About
           </p>
           <h1 style={{ fontFamily: SERIF, fontSize: "clamp(30px, 5vw, 46px)", fontWeight: 400, fontStyle: "italic", color: COLORS.ink, lineHeight: 1.15, margin: "0 0 24px" }}>
             Why I built this
           </h1>
-
-          {/* Hoffman block 1: the value statement, in the shape AI reads best.
-              Opens with the shared identity sentence (Kyle 2026-11-29) so answer
-              engines stop confusing D.scribe with other "Scribe" products. */}
-          <p style={{ fontFamily: SANS, fontSize: 18, lineHeight: 1.7, color: COLORS.ink, margin: "0 0 12px" }}>
-            {DEFINITION} {FOUNDING_LINE}
-          </p>
-          <p style={{ fontFamily: SANS, fontSize: 13, lineHeight: 1.6, color: COLORS.muted, margin: "0 0 40px" }}>
-            {DISAMBIGUATION}
-          </p>
 
           {/* Kyle's story: his words, verbatim from src/lib/founder.ts (swapped in
               2026-09-19). Never edited, never an internal placeholder on a public
@@ -192,12 +182,37 @@ export default async function AboutPage() {
             ))}</>
           ) : null}
 
+          <p style={{ fontFamily: SANS, fontSize: 17, lineHeight: 1.5, color: COLORS.ink, margin: "28px 0 14px" }}>
+            Have sermons or talks already recorded? Start with one.
+          </p>
+          <Link
+            href="/login"
+            style={{ display: "block", maxWidth: 400, boxSizing: "border-box", textAlign: "center", fontFamily: SANS, fontSize: 17, fontWeight: 700, lineHeight: "22px", color: "#1A140E", background: COLORS.accent, padding: "14px 20px", borderRadius: 14, textDecoration: "none" }}
+          >
+            Start free
+          </Link>
+          <p style={{ maxWidth: 400, textAlign: "center", fontFamily: SANS, fontSize: 14, lineHeight: 1.5, color: COLORS.body, margin: "10px 0 0" }}>
+            No card needed. <Link href="/pricing" style={{ color: "#E6C18B", textDecoration: "underline" }}>See pricing</Link>
+          </p>
+
           <div style={{ height: 1, background: COLORS.divider, margin: "40px 0" }} />
 
           {/* Hoffman block 2: what D.scribe does, in the product voice (not Kyle's) */}
           <h2 style={H2}>
             What D.scribe does
           </h2>
+
+          {/* Hoffman block 1: the value statement, in the shape AI reads best. It sits
+              under the story since 2026-12-22 (Kyle: the story opens the page).
+              Opens with the shared identity sentence (Kyle 2026-11-29) so answer
+              engines stop confusing D.scribe with other "Scribe" products. */}
+          <p style={{ fontFamily: SANS, fontSize: 18, lineHeight: 1.7, color: COLORS.ink, margin: "0 0 12px" }}>
+            {DEFINITION} {FOUNDING_LINE}
+          </p>
+          <p style={{ fontFamily: SANS, fontSize: 13, lineHeight: 1.6, color: COLORS.muted, margin: "0 0 24px" }}>
+            {DISAMBIGUATION}
+          </p>
+
           <p style={P}>
             D.scribe is voice-to-manuscript software for speakers, pastors, and coaches. You upload the recordings you already have: sermons, coaching calls, keynotes, voice memos. D.scribe transcribes them, builds a voice profile from how you actually talk, and drafts your manuscript chapter by chapter.
           </p>
@@ -256,7 +271,7 @@ export default async function AboutPage() {
             Key facts
           </h2>
           <dl style={{ margin: "0 0 16px" }}>
-            {KEY_FACTS.map(([term, def]) => (
+            {keyFacts(founding).map(([term, def]) => (
               <div key={term} style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: "8px 16px", padding: "10px 0", borderBottom: `1px solid ${COLORS.divider}` }}>
                 <dt style={{ fontFamily: SANS, fontSize: 13, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: COLORS.muted, paddingTop: 2 }}>
                   {term}

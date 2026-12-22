@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 // The plan controls on /pricing, aware of what the visitor already pays for.
 //
@@ -49,7 +49,8 @@ function usePlan(): [Plan, (t: string) => void] {
 
 // startLabel: wording for signed-out and free visitors only ("Get Started" when
 // unset). Subscribers keep "Your current plan" / "Upgrade to" / "Switch to".
-export default function PlanButton({ tier, highlight, startLabel }: { tier: Tier; highlight: boolean; startLabel?: string }) {
+// large: the one-plan page (dark text, 16px, easier to read on the copper).
+export default function PlanButton({ tier, highlight, startLabel, large = false }: { tier: Tier; highlight: boolean; startLabel?: string; large?: boolean }) {
   const [plan, announce] = usePlan();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,10 +102,10 @@ export default function PlanButton({ tier, highlight, startLabel }: { tier: Tier
           padding: "13px 0",
           borderRadius: 12,
           background: isCurrent ? "rgba(249,247,242,0.06)" : highlight ? "#C17A47" : "rgba(249,247,242,0.08)",
-          color: isCurrent ? "#A89F94" : highlight ? "#fff" : "#F9F7F2",
+          color: isCurrent ? "#A89F94" : highlight ? (large ? "#1A140E" : "#fff") : "#F9F7F2",
           fontFamily: "var(--font-manrope), sans-serif",
-          fontSize: 14,
-          fontWeight: 600,
+          fontSize: large ? 16 : 14,
+          fontWeight: large ? 700 : 600,
           border: isCurrent ? "1px dashed rgba(249,247,242,0.25)" : highlight ? "none" : "1px solid rgba(249,247,242,0.15)",
           cursor: isCurrent ? "default" : busy ? "wait" : "pointer",
           opacity: busy ? 0.7 : 1,
@@ -119,6 +120,16 @@ export default function PlanButton({ tier, highlight, startLabel }: { tier: Tier
       )}
     </>
   );
+}
+
+/**
+ * Hides its children from anyone already paying. The plan button at the top of
+ * /pricing sits in here: for a subscriber that button switches the plan and
+ * bills at once, and the note that explains it is only on the card.
+ */
+export function NotPaying({ children }: { children: ReactNode }) {
+  const [plan] = usePlan();
+  return plan.loaded && plan.tier !== "free" ? null : <>{children}</>;
 }
 
 /** Under the cards: cancel, and the payment-details link into Stripe. */

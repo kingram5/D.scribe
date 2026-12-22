@@ -221,9 +221,22 @@ describe("home page (landing)", () => {
     expect(on).toContain('<nav style="position:fixed;top:40px;left:0;right:0;z-index:100');
     expect(on).toContain("scroll-margin-top:120px");
     expect(on.replace(/<!-- -->/g, "")).toContain('Founding price: <b style="color:#F9F7F2">$49/mo for life</b> →</a>');
+    expect(on).toContain("No card needed. $49 a month if you subscribe.");
     expect(on).not.toContain('lv2-hero-price" href="/pricing">See pricing');
     // the second, lower "See pricing" link (pricing teaser section) is not part of the offer UI
     expect(on.split(">See pricing →</a>").length - 1).toBe(1);
+  });
+});
+
+describe("about page key facts", () => {
+  it("names both prices while the offer is on, and only the regular one when it is off", async () => {
+    env();
+    const { keyFacts, KEY_FACTS } = await import("@/lib/about-content");
+    const pricing = (rows: readonly [string, string][]) => rows.find(([t]) => t === "Pricing")![1];
+    expect(pricing(keyFacts(ON))).toContain("$49/mo for the first 100 authors, regularly $99/mo");
+    expect(keyFacts(null)).toBe(KEY_FACTS);
+    expect(pricing(keyFacts(null))).not.toContain("$49");
+    expect(JSON.stringify(KEY_FACTS)).not.toMatch(/rolls over|roll over;.*unused/);
   });
 });
 
@@ -245,6 +258,13 @@ describe("pricing page", () => {
     expect(html).toMatch(/<span style="font-size:0\.42em;color:#A89F94;text-decoration:line-through;margin-right:10px;vertical-align:middle"><span class="sr-only">Regular price <\/span>\$99<\/span><span class="sr-only">Founding price <\/span>\$49<span/);
     expect(html).toContain(">Claim founding price</button>");
     expect(html).not.toContain(">Get Started</button>");
+    // 2026-12-22: the first screen and the ghostwriter line say what a new subscriber pays today
+    expect(html).toContain("Write your book.<br/>$49 a month.");
+    expect(html).toContain("It stays $49 for as long as you stay subscribed.");
+    expect(html).toContain("D.scribe is $49/month and delivers");
+    expect(html).toContain("Partial months are not refunded, and the $49 price ends.");
+    expect(html.split(">Claim founding price</button>").length - 1).toBe(2);
+    expect(html).not.toContain("Priority generation");
   });
 
   it.each(OFF_CASES.filter(([label]) => label !== "$99 plan off"))(
@@ -258,6 +278,8 @@ describe("pricing page", () => {
       expect(html).not.toMatch(/founding/i);
       expect(html).toContain(">Get Started</button>");
       expect(clean(html)).toContain(">$99<span");
+      expect(clean(html)).toContain("Write your book.<br/>$99 a month.");
+      expect(clean(html)).not.toMatch(/\$49 (a month\.|price|for as long)/);
     },
   );
 });

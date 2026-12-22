@@ -6,11 +6,10 @@ import { clientIp } from "@/lib/client-ip";
 import { SITE_URL } from "@/lib/site";
 import { GIFT_KIND, attachGiftSession, createPendingGift } from "@/lib/gift-codes";
 import {
-  GIFT_INK,
+  GIFT_DAYS,
   GIFT_MESSAGE_MAX,
   GIFT_NAME_MAX,
   GIFT_PRICE_CENTS,
-  GIFT_TTS_CHARS,
   cleanGiftText,
   formatGiftCode,
 } from "@/lib/gift-rules";
@@ -49,8 +48,8 @@ export async function POST(req: NextRequest) {
             currency: "usd",
             unit_amount: GIFT_PRICE_CENTS,
             product_data: {
-              name: "D.Scribe gift",
-              description: `${GIFT_INK.toLocaleString("en-US")} Ink + ${GIFT_TTS_CHARS.toLocaleString("en-US")} voice characters for the person you give it to. Never expires.`,
+              name: `D.Scribe gift: ${GIFT_DAYS} days of Premium`,
+              description: "For the person you give it to. You pay once. Nothing is billed to them. The code never expires.",
             },
           },
         },

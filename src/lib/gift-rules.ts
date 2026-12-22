@@ -43,6 +43,9 @@ export const GIFT_SESSION_SHAPE = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 export const GIFT_NAME_MAX = 80;
 export const GIFT_MESSAGE_MAX = 300;
 
+/** What the card says when the giver leaves the note blank. */
+export const DEFAULT_GIFT_MESSAGE = "You\u2019ve told these stories for years. Time to write them down.";
+
 /** Crockford base32: no I, L, O or U, so a code read aloud or by hand survives. */
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const GIFT_CODE_LENGTH = 12; // 60 bits

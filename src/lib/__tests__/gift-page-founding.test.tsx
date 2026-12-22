@@ -17,6 +17,7 @@ vi.mock("@/components/gift/GiftBuyForm", () => ({ GiftBuyForm: ({ price }: { pri
 const text = (html: string) => html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 afterEach(() => {
+  vi.useRealTimers();
   h.offer = null;
   vi.resetModules();
 });
@@ -27,7 +28,7 @@ describe("/gift renewal line", () => {
     const { default: GiftPage } = await import("@/app/gift/page");
     const t = text(renderToStaticMarkup(await GiftPage()));
     expect(t).toContain("$49, one time");
-    expect(t).toContain("If they redeem while Founding seats last, they can keep it after that at the Founding price, $49/month for as long as they stay, or simply stop.");
+    expect(t).toContain("Afterwards they can stop, or keep going at the Founding price of $49/month if they redeemed while Founding seats last.");
     // The renewal stays Founding; the only $99 is the gift's own regular price on the holiday promo line.
     expect(t).not.toContain("$99/month");
     expect(t).toContain("Holiday special: regularly $99");
@@ -38,7 +39,43 @@ describe("/gift renewal line", () => {
     const { default: GiftPage } = await import("@/app/gift/page");
     const t = text(renderToStaticMarkup(await GiftPage()));
     expect(t).toContain("$49, one time");
-    expect(t).toContain("After that they can keep going at $99/month or simply stop.");
+    expect(t).toContain("Afterwards they can stop, or keep going at $99/month.");
     expect(t).not.toContain("Founding");
+  });
+});
+
+describe("/gift first screen and Christmas copy (Kyle 2026-12-22, tg 17283)", () => {
+  const at = async (iso: string) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(iso));
+    const { default: GiftPage } = await import("@/app/gift/page");
+    return text(renderToStaticMarkup(await GiftPage()));
+  };
+
+  it("price, terms and a buy link come before anything else, and the first price is the one-time one", async () => {
+    h.offer = { price: 49 };
+    const t = await at("2026-12-22T18:00:00Z");
+    expect(t).toContain("Gift it - $49");
+    expect(t).toContain("Holiday price: $49 once. Nothing is billed to them.");
+    expect(t.indexOf("Gift it for $49")).toBeLessThan(t.indexOf("Everyone knows someone"));
+    expect(t.indexOf("$49 once")).toBeLessThan(t.indexOf("$49/month"));
+    expect(t).not.toMatch(/Give it (for|-)/);
+  });
+
+  it("the Christmas words switch themselves off", async () => {
+    const during = await at("2026-12-26T07:59:00Z"); // 11:59pm Pacific, Dec 25
+    expect(during).toContain("A last-minute Christmas gift, no shipping");
+    expect(during).toContain("Still in time for Christmas.");
+    expect(during).not.toContain("Christmas morning"); // the morning has passed
+
+    vi.resetModules();
+    const after = await at("2026-12-26T08:00:00Z");
+    expect(after).not.toContain("Christmas");
+    expect(after).toContain("A gift for the family storyteller");
+    expect(after).toContain("No shipping: the code and a printable card are yours the minute you pay.");
+  });
+
+  it("Christmas morning is offered only while the email can still be scheduled for it", async () => {
+    expect(await at("2026-12-25T11:59:00Z")).toContain("schedule the email for Christmas morning");
   });
 });

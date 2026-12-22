@@ -9,7 +9,9 @@
 
 import widths from "./glyph-widths.json";
 
-export const DEFAULT_GIFT_MESSAGE = "You\u2019ve told these stories for years. Time to write them down.";
+// Lives in gift-rules so the buy form can show it without loading the font tables.
+import { DEFAULT_GIFT_MESSAGE } from "@/lib/gift-rules";
+export { DEFAULT_GIFT_MESSAGE };
 export const NAME_WHEN_BLANK = "You";
 const MESSAGE_CAP = 500;
 const NAME_CAP = 80;

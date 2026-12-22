@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { GiftBuyForm } from "@/components/gift/GiftBuyForm";
 import { GIFT_BOOKS, GIFT_DAYS, GIFT_INK, GIFT_ON_PROMO, GIFT_PRICE_CENTS, GIFT_PROMO_LABEL, GIFT_REGULAR_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
 import { giftSeasonCopy } from "@/lib/gift-season";
@@ -26,106 +28,199 @@ const sans = "var(--font-inter), var(--font-manrope), sans-serif";
 // plan's regular price. The page regenerates with the seat count.
 export const revalidate = 60; // = FOUNDING_PAGE_REVALIDATE in src/lib/founding.ts (a literal: Next reads it statically)
 
-function keepGoing(foundingPrice: number | null): string {
-  return foundingPrice
-    ? `Afterwards they can stop, or keep going at the Founding price of $${foundingPrice}/month if they redeemed while Founding seats last.`
-    : `Afterwards they can stop, or keep going at $${PLAN_99.price}/month.`;
+// Direction B (Kyle 2026-12-22, tg 17283): the card leads, then what talking turns
+// into, then the questions givers ask, then the offer.
+const INK = "#F9F7F2";
+const BODY = "#C8C0B4";
+const COPPER = "#C17A47";
+const GOLD = "#E6C18B";
+const MUTED = "#8F8677";
+const LINE = "rgba(249,247,242,0.1)";
+
+const h2Style = { fontFamily: serif, fontWeight: 400, fontStyle: "italic", fontSize: "clamp(26px, 3.6vw, 34px)", lineHeight: 1.2, margin: "0 0 14px" } as const;
+const text = { fontFamily: sans, fontSize: 16, lineHeight: 1.6, color: BODY, margin: "0 0 14px" } as const;
+const small = { fontFamily: sans, fontSize: 13, lineHeight: 1.45, color: BODY } as const;
+const cardStyle = { border: `1px solid ${LINE}`, borderRadius: 14, padding: "20px 22px", background: "rgba(249,247,242,0.03)" } as const;
+
+function GiftButton({ marginTop }: { marginTop: number }) {
+  return (
+    <a href="#give" style={{ display: "block", boxSizing: "border-box", maxWidth: 420, textAlign: "center", fontFamily: sans, fontSize: 16, fontWeight: 600, lineHeight: "20px", color: "#1E1810", background: COPPER, borderRadius: 999, padding: "14px 28px", marginTop, textDecoration: "none" }}>
+      Gift it for {price}
+    </a>
+  );
 }
 
-const points = (foundingPrice: number | null): { title: string; body: string; detail?: string }[] => [
-  {
-    title: "They talk. It becomes their book.",
-    body: `For ${GIFT_DAYS} days they tell their stories out loud. T.H.E.O., our interviewer, asks the questions and D.scribe writes the chapters in their own words. They can read, edit and download it as a PDF or Word file. Printing is not included.`,
-    detail: `${GIFT_DAYS} days of Premium \u00B7 ${GIFT_INK.toLocaleString("en-US")} Ink, enough for ${GIFT_BOOKS}.`,
-  },
-  { title: "Voice included", body: `${GIFT_VOICE.charAt(0).toUpperCase()}${GIFT_VOICE.slice(1)} of T.H.E.O. reading their pages aloud.` },
-  { title: "Starts when they're ready", body: `Nothing is ever billed to them. The code never expires and their ${GIFT_DAYS} days start the day they redeem it, no card needed. ${keepGoing(foundingPrice)}` },
-  { title: "Yours to hand over", body: "Right after checkout you get the code, a link, and a card you can print, text or email. No D.scribe account needed to buy." },
+const Section = ({ children }: { children: ReactNode }) => <section style={{ marginTop: 56 }}>{children}</section>;
+
+const Mail = () => <a href="mailto:kyle@d-scribe.app" style={{ color: BODY, whiteSpace: "nowrap" }}>kyle@d-scribe.app</a>;
+
+function keepGoing(foundingPrice: number | null): string {
+  return foundingPrice
+    ? `keep Premium at the Founding price of $${foundingPrice}/month if they redeemed while Founding seats last`
+    : `keep Premium at $${PLAN_99.price}/month`;
+}
+
+const fears = (foundingPrice: number | null, arriveQuestion: string): { q: string; a: string }[] => [
+  { q: "Will they actually do it?", a: `There's no blank page and no weekly assignment. They talk when they feel like it, and their ${GIFT_DAYS} days don't start until they redeem. If they never redeem it, email us and you get your ${price} back.` },
+  { q: "Is it too techy for them?", a: "They sign in with their email. We send them a link, so there's no password, and no card." },
+  { q: "Will they get charged later?", a: `No. You pay ${price} once. Nothing is billed to them. After ${GIFT_DAYS} days they can stop, carry on with the free plan, or ${keepGoing(foundingPrice)}.` },
+  { q: "Will it sound like them?", a: "It's written from what they said, in their words. They read every chapter and change anything that's off." },
+  { q: arriveQuestion, a: "The code and a printable card are yours the minute you pay. Print it, text it or email it." },
 ];
 
-const STEPS = [
-  "Check out. A name and a note are optional.",
-  "You get the gift code and a printable card on the spot.",
-  `They open the link and sign in with their email. We send them a link, so there is no password. No card. Their ${GIFT_DAYS} days start then.`,
+const questions = (foundingPrice: number | null): { q: string; a: string }[] => [
+  { q: "Is it a printed book?", a: "No. They get their chapters as a manuscript they can read, edit and download as a PDF or Word file. Printing isn't included." },
+  { q: "Who sees their stories?", a: "They do. Their chapters stay in their account. If they want you to read them, they can download the file and send it to you." },
+  ...(foundingPrice
+    ? [{ q: "What does \u201CFounding\u201D mean?", a: `It's our early-member price. If they redeem while Founding seats last, they can keep Premium afterwards for $${foundingPrice}/month.` }]
+    : []),
+  { q: "What if they already use D.scribe?", a: `If they already pay for D.scribe, the gift becomes a ${price} credit toward their next bill instead.` },
+  { q: "Do they have to write?", a: "No blank page and no weekly assignment. T.H.E.O. asks, they answer out loud, and D.scribe writes the chapters. They'll tap and type a little, like signing in or changing a word they want different." },
 ];
 
 export default async function GiftPage() {
   const founding = await foundingOfferForPage();
-  const POINTS = points(founding ? founding.price : null);
+  const foundingPrice = founding ? founding.price : null;
   // Called here (it reads the clock), not at module level: the page regenerates every minute and the Christmas copy must switch itself off.
   const season = giftSeasonCopy();
+  const includes = [
+    `${GIFT_DAYS} days of Premium, starting the day they redeem.`,
+    `Enough for ${GIFT_BOOKS} (${GIFT_INK.toLocaleString("en-US")} Ink).`,
+    `${GIFT_VOICE.charAt(0).toUpperCase()}${GIFT_VOICE.slice(1)} of read-aloud, so they can hear their chapters.`,
+    "The code never expires. No card needed from them.",
+  ];
   return (
-    <main style={{ minHeight: "100dvh", backgroundColor: "#2C2419", color: "#F9F7F2", padding: "clamp(16px, 4vw, 56px) 20px 96px" }}>
-      <div style={{ maxWidth: 760, margin: "0 auto" }}>
+    <main style={{ minHeight: "100dvh", backgroundColor: "#2C2419", color: INK, padding: "clamp(16px, 4vw, 56px) 20px 64px" }}>
+      <div style={{ maxWidth: 620, margin: "0 auto" }}>
         {/* The pill is the one buy button the cookie banner can never cover on a short phone screen: keep it. */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 36 }}>
-          <Link href="/" style={{ fontFamily: serif, fontStyle: "italic", fontSize: 22, color: "#F9F7F2", textDecoration: "none" }}>
-            <span style={{ color: "#C17A47" }}>D.</span> scribe
+          <Link href="/" style={{ fontFamily: serif, fontStyle: "italic", fontSize: 22, color: INK, textDecoration: "none" }}>
+            <span style={{ color: COPPER }}>D.</span> scribe
           </Link>
-          <a href="#give" style={{ fontFamily: sans, fontSize: 14, fontWeight: 600, lineHeight: "20px", color: "#1E1810", background: "#C17A47", borderRadius: 999, padding: "8px 16px", textDecoration: "none", whiteSpace: "nowrap" }}>
+          <a href="#give" style={{ fontFamily: sans, fontSize: 14, fontWeight: 600, lineHeight: "20px", color: "#1E1810", background: COPPER, borderRadius: 999, padding: "8px 16px", textDecoration: "none", whiteSpace: "nowrap" }}>
             Gift it - {price}
           </a>
         </div>
-        <p style={{ fontFamily: sans, fontSize: 12, fontWeight: 700, lineHeight: 1.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "#C17A47", margin: "clamp(12px, 3vw, 40px) 0 6px" }}>
+
+        {/* Everything down to the first big button has to end above the cookie banner (y = 409 on a 393 x 660 phone). Measure before adding a line. */}
+        <Image
+          src="/gift/card-inside-sample.png"
+          alt="Inside a sample gift card. It reads: You've told these stories for years. Time to write them down. From Tom and Ellie."
+          width={900}
+          height={344}
+          priority
+          sizes="(max-width: 640px) 60vw, 360px"
+          style={{ display: "block", width: "clamp(200px, 55%, 340px)", height: "auto", margin: "clamp(10px, 2.6vw, 36px) auto 0", borderRadius: 6, transform: "rotate(-1.6deg)", boxShadow: "0 10px 24px rgba(0,0,0,0.45)" }}
+        />
+        <p style={{ fontFamily: sans, fontSize: 12, fontWeight: 700, lineHeight: 1.5, letterSpacing: "0.08em", textTransform: "uppercase", color: COPPER, margin: "clamp(14px, 3vw, 36px) 0 4px" }}>
           {season.eyebrow}
         </p>
-        <h1 style={{ fontFamily: serif, fontWeight: 400, fontStyle: "italic", fontSize: "clamp(33px, 5vw, 54px)", lineHeight: 1.12, margin: 0 }}>
-          Give someone the book they keep talking about.
+        <h1 style={{ fontFamily: serif, fontWeight: 400, fontStyle: "italic", fontSize: "clamp(26px, 5vw, 46px)", lineHeight: 1.14, margin: 0 }}>
+          Hand them the card. They talk. <span style={{ color: COPPER }}>It becomes their book.</span>
         </h1>
-        <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.45, color: "#F9F7F2", margin: "10px 0 0", maxWidth: 620 }}>
-          They just talk. D.scribe writes it up as chapters, in their own words.
+        <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.45, color: INK, margin: "clamp(8px, 1.4vw, 16px) 0 0" }}>
+          T.H.E.O., our interviewer, asks the questions. D.scribe writes the chapters in their own words.
         </p>
-        <p style={{ fontFamily: sans, fontSize: 14, lineHeight: 1.5, color: "#E6C18B", margin: "8px 0 0" }}>
-          {GIFT_ON_PROMO ? "Holiday price: " : ""}{price} once. Nothing is billed to them.
+        <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.4, color: GOLD, margin: "8px 0 0" }}>
+          {GIFT_ON_PROMO ? <>Holiday price: <b style={{ color: INK, fontWeight: 600 }}>{price} once</b>, regularly <s>{regular}</s>.</> : <b style={{ color: INK, fontWeight: 600 }}>{price} once.</b>}
         </p>
-        <a href="#give" style={{ display: "block", boxSizing: "border-box", maxWidth: 420, textAlign: "center", fontFamily: sans, fontSize: 16, fontWeight: 600, lineHeight: "20px", color: "#1E1810", background: "#C17A47", borderRadius: 999, padding: "14px 28px", marginTop: 14, textDecoration: "none" }}>
-          Gift it for {price}
-        </a>
-        <p style={{ fontFamily: sans, fontSize: 13, lineHeight: 1.45, color: "#C8C0B4", margin: "10px 0 0", maxWidth: 420 }}>
-          The code and a printable card are yours the minute you pay. Print it at home or text it.
+        <GiftButton marginTop={12} />
+        <p style={{ ...small, margin: "10px 0 0", maxWidth: 420 }}>
+          Nothing is billed to them. {season.arrival}
         </p>
 
-        <p style={{ fontFamily: sans, fontSize: 17, lineHeight: 1.6, color: "#C8C0B4", marginTop: 40, maxWidth: 620 }}>
-          Everyone knows someone with a book in them: the parent with the stories, the pastor with the sermons,
-          the friend who has told you the idea a dozen times. D.scribe turns the way they already talk into a
-          written book. You give them the start.
-        </p>
+        <Section>
+          <h2 style={h2Style}>What you get the minute you pay</h2>
+          <Image
+            src="/gift/card-sample.jpg"
+            alt="Sample gift card, a green book cover titled The Stories of Harold, with the gift code covered"
+            width={720}
+            height={900}
+            sizes="260px"
+            style={{ display: "block", width: 260, maxWidth: "100%", height: "auto", borderRadius: 10, margin: "4px auto 0" }}
+          />
+          <p style={{ ...small, color: MUTED, textAlign: "center", margin: "10px 0 20px" }}>Sample shown. Yours carries the real code, and their name if you add it.</p>
+          <ul style={{ ...text, paddingLeft: 20, listStyle: "disc" }}>
+            <li>A gift code and a link to redeem it.</li>
+            <li>A card picture to text or email.</li>
+            <li>{season.printRow}</li>
+          </ul>
+          <GiftButton marginTop={18} />
+        </Section>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16, marginTop: 44 }}>
-          {POINTS.map((p) => (
-            <div key={p.title} style={{ border: "1px solid rgba(249,247,242,0.1)", borderRadius: 14, padding: "20px 22px", background: "rgba(249,247,242,0.03)" }}>
-              <p style={{ fontFamily: serif, fontSize: 21, margin: 0 }}>{p.title}</p>
-              <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.55, color: "#C8C0B4", marginTop: 8, marginBottom: 0 }}>{p.body}</p>
-              {p.detail && <p style={{ fontFamily: sans, fontSize: 13, lineHeight: 1.5, color: "#8F8677", margin: "10px 0 0" }}>{p.detail}</p>}
-            </div>
-          ))}
-        </div>
+        <Section>
+          <h2 style={h2Style}>Here&apos;s what talking turns into.</h2>
+          <Image
+            src="/gift/chapter-illustration.jpg"
+            alt="Illustration of a chapter titled The First Team: I told those boys the same thing I tell everybody. Kiddo, say it again, and this time, mean it."
+            width={900}
+            height={452}
+            sizes="(max-width: 660px) 92vw, 620px"
+            style={{ display: "block", width: "100%", height: "auto", borderRadius: 12, boxShadow: "0 10px 30px rgba(0,0,0,0.35)" }}
+          />
+          <p style={{ ...small, color: GOLD, margin: "10px 0 16px" }}>Illustration from our film. Not a customer&apos;s book.</p>
+          <p style={text}>
+            Chapter by chapter, in their words. They read it, change anything they want, and download it as a PDF or Word file. It&apos;s a file, not a printed book.
+          </p>
+        </Section>
 
-        <div id="give" style={{ marginTop: 64, maxWidth: 560, scrollMarginTop: 20 }}>
-          <h2 style={{ fontFamily: serif, fontWeight: 400, fontStyle: "italic", fontSize: 32, margin: "0 0 8px" }}>
-            {price}, one time
-          </h2>
+        <Section>
+          <h2 style={h2Style}>What givers usually ask first</h2>
+          <div style={{ display: "grid", gap: 12 }}>
+            {fears(foundingPrice, season.arriveQuestion).map((f) => (
+              <div key={f.q} style={cardStyle}>
+                <h3 style={{ fontFamily: serif, fontWeight: 400, fontSize: 20, lineHeight: 1.3, margin: "0 0 6px" }}>{f.q}</h3>
+                <p style={{ ...text, fontSize: 15, lineHeight: 1.55, margin: 0 }}>{f.a}</p>
+              </div>
+            ))}
+          </div>
+        </Section>
+
+        <section id="give" style={{ ...cardStyle, borderColor: "rgba(193,122,71,0.4)", padding: "24px 20px", marginTop: 56, scrollMarginTop: 16 }}>
+          <h2 style={{ ...h2Style, fontSize: 32, margin: "0 0 8px" }}>{price}, one time</h2>
           {GIFT_ON_PROMO && (
-            <p style={{ fontFamily: sans, fontSize: 14, color: "#E6C18B", margin: "0 0 12px" }}>
+            <p style={{ fontFamily: sans, fontSize: 14, color: GOLD, margin: "0 0 12px" }}>
               {GIFT_PROMO_LABEL}: regularly <s>{regular}</s>.
             </p>
           )}
-          <p style={{ fontFamily: sans, fontSize: 16, fontWeight: 500, lineHeight: 1.5, color: "#F9F7F2", margin: "0 0 6px" }}>
+          <p style={{ fontFamily: sans, fontSize: 16, fontWeight: 500, lineHeight: 1.5, color: INK, margin: "0 0 6px" }}>
             You pay {price} once. Nothing is billed to them.
           </p>
-          <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.5, color: "#F9F7F2", margin: "0 0 20px" }}>
+          <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.5, color: INK, margin: "0 0 20px" }}>
             {season.arrival} {season.handOver}
           </p>
           <GiftBuyForm price={price} />
-          <ol style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.7, color: "#C8C0B4", margin: "28px 0 0", paddingLeft: 20, listStyle: "decimal" }}>
-            {STEPS.map((s) => <li key={s}>{s}</li>)}
-          </ol>
-          <p style={{ fontFamily: sans, fontSize: 13, lineHeight: 1.6, color: "#8F8677", marginTop: 20 }}>
-            Gift codes never expire and can&apos;t be exchanged for cash. If they already pay for D.scribe, the gift becomes a {price} credit toward their next bill instead. If the code hasn&apos;t been redeemed yet, we&apos;ll refund it in
-            full: write to <a href="mailto:kyle@d-scribe.app" style={{ color: "#C8C0B4" }}>kyle@d-scribe.app</a>.
-            Already have a code? <Link href="/redeem" style={{ color: "#C17A47" }}>Redeem it here</Link>.
+          <ul style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.7, color: BODY, margin: "24px 0 0", paddingLeft: 20, listStyle: "disc" }}>
+            {includes.map((s) => <li key={s}>{s}</li>)}
+          </ul>
+        </section>
+        <p style={{ ...small, lineHeight: 1.6, color: MUTED, margin: "14px 0 0" }}>
+          Gift codes never expire and can&apos;t be exchanged for cash. If they already pay for D.scribe, the gift becomes a {price} credit toward their next bill instead. If the code hasn&apos;t been redeemed yet, we&apos;ll refund it in full: write to <Mail />.
+        </p>
+
+        <Section>
+          <h2 style={h2Style}>More questions</h2>
+          <div style={{ borderTop: `1px solid ${LINE}` }}>
+            {questions(foundingPrice).map((f) => (
+              <details key={f.q} style={{ borderBottom: `1px solid ${LINE}`, padding: "14px 0" }}>
+                <summary style={{ cursor: "pointer", fontFamily: serif, fontSize: 18, lineHeight: 1.4, padding: "4px 0" }}>{f.q}</summary>
+                <p style={{ ...text, fontSize: 15, lineHeight: 1.55, margin: "8px 0 0" }}>{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </Section>
+
+        <Section>
+          <h2 style={h2Style}>{season.closing}</h2>
+          <GiftButton marginTop={6} />
+        </Section>
+
+        <footer style={{ ...small, lineHeight: 1.9, color: MUTED, marginTop: 48, paddingTop: 20, borderTop: `1px solid ${LINE}` }}>
+          <p style={{ margin: 0 }}>Already have a code? <Link href="/redeem" style={{ color: COPPER }}>Redeem it here</Link>.</p>
+          <p style={{ margin: 0 }}>
+            <Link href="/legal/terms" style={{ color: BODY }}>Terms</Link> &middot; <Link href="/legal/privacy" style={{ color: BODY }}>Privacy</Link> &middot; <Link href="/legal/refunds" style={{ color: BODY }}>Refunds</Link> &middot; <Mail />
           </p>
-        </div>
+        </footer>
       </div>
     </main>
   );

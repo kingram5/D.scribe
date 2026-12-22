@@ -14,6 +14,10 @@ export type GiftSeasonCopy = {
   arrival: string;
   /** How they can hand it over. */
   handOver: string;
+  /** The printed card, in the "what you get" list. */
+  printRow: string;
+  arriveQuestion: string;
+  closing: string;
 };
 
 const YOURS = "the code and a printable card are yours the minute you pay.";
@@ -27,5 +31,8 @@ export function giftSeasonCopy(now: number = Date.now()): GiftSeasonCopy {
       now < CHRISTMAS_MORNING_ENDS
         ? "Print the card tonight, text it, or schedule the email for Christmas morning."
         : "Print the card, text it, or pick a day and time for the email.",
+    printRow: christmas ? "A fold-in-half card to print and put under the tree." : "A fold-in-half card to print and hand over.",
+    arriveQuestion: christmas ? "Will it arrive in time?" : "How soon do I get it?",
+    closing: christmas ? "Give it tonight. Hand it over on Christmas." : "Give it tonight. Hand it over when you\u2019re ready.",
   };
 }

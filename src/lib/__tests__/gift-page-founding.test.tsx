@@ -28,7 +28,7 @@ describe("/gift renewal line", () => {
     const { default: GiftPage } = await import("@/app/gift/page");
     const t = text(renderToStaticMarkup(await GiftPage()));
     expect(t).toContain("$49, one time");
-    expect(t).toContain("Afterwards they can stop, or keep going at the Founding price of $49/month if they redeemed while Founding seats last.");
+    expect(t).toContain("they can stop, carry on with the free plan, or keep Premium at the Founding price of $49/month if they redeemed while Founding seats last.");
     // The renewal stays Founding; the only $99 is the gift's own regular price on the holiday promo line.
     expect(t).not.toContain("$99/month");
     expect(t).toContain("Holiday special: regularly $99");
@@ -39,7 +39,7 @@ describe("/gift renewal line", () => {
     const { default: GiftPage } = await import("@/app/gift/page");
     const t = text(renderToStaticMarkup(await GiftPage()));
     expect(t).toContain("$49, one time");
-    expect(t).toContain("Afterwards they can stop, or keep going at $99/month.");
+    expect(t).toContain("they can stop, carry on with the free plan, or keep Premium at $99/month.");
     expect(t).not.toContain("Founding");
   });
 });
@@ -56,8 +56,9 @@ describe("/gift first screen and Christmas copy (Kyle 2026-12-22, tg 17283)", ()
     h.offer = { price: 49 };
     const t = await at("2026-12-22T18:00:00Z");
     expect(t).toContain("Gift it - $49");
-    expect(t).toContain("Holiday price: $49 once. Nothing is billed to them.");
-    expect(t.indexOf("Gift it for $49")).toBeLessThan(t.indexOf("Everyone knows someone"));
+    expect(t).toMatch(/Holiday price: \$49 once ?, regularly \$99 ?\./);
+    expect(t).toContain("Nothing is billed to them. Still in time for Christmas.");
+    expect(t.indexOf("Gift it for $49")).toBeLessThan(t.indexOf("What you get the minute you pay"));
     expect(t.indexOf("$49 once")).toBeLessThan(t.indexOf("$49/month"));
     expect(t).not.toMatch(/Give it (for|-)/);
   });

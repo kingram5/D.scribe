@@ -79,7 +79,7 @@
 @keyframes sl-knob { from { left: 0; } to { left: 68%; } }
 /* one row only: a pill that does not fit drops out of sight instead of spilling */
 .sl-readers { display: flex; flex-wrap: wrap; gap: 8px; height: 40px; overflow: hidden; }
-.sl-readers b { flex: 1 1 auto; text-align: center; white-space: nowrap; padding: 8px 4px; border-radius: 9999px; border: 1px solid rgba(44,36,25,0.18); font-weight: 600; font-size: 15px; color: #5C5542; }
+.sl-readers b { box-sizing: border-box; height: 40px; line-height: 38px; flex: 1 1 auto; text-align: center; white-space: nowrap; padding: 0 4px; border-radius: 9999px; border: 1px solid rgba(44,36,25,0.18); font-weight: 600; font-size: 15px; color: #5C5542; }
 .sl-readers .sl-choose { animation: sl-choose 0.3s ease-out 3.5s both; }
 @keyframes sl-choose { to { background: #C17A47; border-color: #C17A47; color: #1A140E; } }
 
@@ -164,8 +164,8 @@
   .sl-set { padding: 9px 14px; }
   .sl-set > span { margin-bottom: 7px; font-size: 15px; }
   .sl-chaps b { height: 26px; }
-  .sl-readers { gap: 6px; height: 31px; }
-  .sl-readers b { padding: 5px 3px; font-size: 13px; }
+  .sl-readers { gap: 6px; height: 32px; }
+  .sl-readers b { height: 32px; line-height: 30px; padding: 0 3px; font-size: 13px; }
   .sl-note { font-size: 14px; padding: 8px 8px 10px; }
   .sl-core { font-size: 15px; padding: 11px 16px; }
   .sl-s-draft { gap: 10px; }
@@ -182,7 +182,8 @@
 }
 
 @media (max-width: 350px) {
-  .sl-stage { height: 330px; }
+  .sl-stage { height: 344px; }
+  .sl-dots span { width: 24px; height: 24px; font-size: 12px; }
   .sl-text h3 { font-size: 28px; }
   .sl-text p { font-size: 15px; }
   .sl-note { font-size: 13px; }

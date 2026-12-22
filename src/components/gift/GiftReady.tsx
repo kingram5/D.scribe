@@ -56,6 +56,18 @@ export function GiftReady({ gift, sessionId, email }: { gift: CardGift; sessionI
           initialDelivery={email.delivery}
         />
       )}
+
+      {!redeemed && (
+        <div style={{ marginTop: 32, border: "1px solid rgba(44,36,25,0.14)", borderRadius: 16, padding: "20px 22px" }}>
+          <h2 style={{ fontFamily: serif, fontWeight: 400, fontSize: 24, lineHeight: 1.25, margin: 0 }}>Make the first one happen</h2>
+          <p style={{ fontFamily: sans, fontSize: 16, lineHeight: 1.55, color: "#5C5345", margin: "8px 0 0" }}>
+            Sit with them for the first conversation. Open the gift together and let T.H.E.O. ask the first question.
+          </p>
+          <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.55, color: "#5C5345", margin: "10px 0 0" }}>
+            Tip: if you email it, send them a quick text so they know to look for it.
+          </p>
+        </div>
+      )}
     </>
   );
 }

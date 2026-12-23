@@ -1,4 +1,5 @@
 "use client";
+import { useMenuOrigin } from "@/components/ui/motion";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import UserMenu from "./UserMenu";
@@ -12,7 +13,7 @@ interface OsBarProps {
 export default function OsBar({ rightSlot, centerSlot }: OsBarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const { buttonRef, menuRef } = useMenuOrigin(mobileOpen);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -82,6 +83,7 @@ export default function OsBar({ rightSlot, centerSlot }: OsBarProps) {
           <UserMenu />
           <button
             type="button"
+            ref={buttonRef}
             onClick={() => setMobileOpen(!mobileOpen)}
             style={{
               background: "none", border: "none", cursor: "pointer", padding: 4,

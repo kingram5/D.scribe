@@ -1,4 +1,5 @@
 "use client";
+import { useMenuOrigin } from "@/components/ui/motion";
 
 import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
@@ -8,6 +9,7 @@ import TtsMeter from "./TtsMeter";
 export default function UserMenu() {
   const { user, loading, signOut } = useAuth();
   const [open, setOpen] = useState(false);
+  const { buttonRef, menuRef } = useMenuOrigin(open);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -31,8 +33,14 @@ export default function UserMenu() {
   const avatar = user.user_metadata?.avatar_url;
 
   return (
-    <div ref={ref} style={{ position: "relative" }}>
+    <div ref={ref} style={{ position: "relative" }} onKeyDown={(e) => {
+      if (open && e.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    }}>
       <button
+        ref={buttonRef}
         onClick={() => setOpen(!open)}
         className="ds-user-menu-btn"
         aria-label="Account menu"
@@ -61,7 +69,7 @@ export default function UserMenu() {
       </button>
 
       {open && (
-        <div style={{
+        <div ref={menuRef} style={{
           position: "absolute",
           top: 40,
           right: 0,

@@ -1830,3 +1830,55 @@ input[type=range] {
 @media (max-width: 768px) {
   .landing-v2.lv2-founding-on .lv2-hero { padding-top: 124px !important; }
 }
+
+/* Move the leading edge first. The other edge catches up in either direction. */
+.ds-switch {
+  --travel: 20px;
+  --edge: 3px;
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--ds-input-border, #c9c3b9);
+  cursor: pointer;
+}
+.ds-switch-small {
+  --travel: 14px;
+  width: 34px;
+  height: 20px;
+  background: rgba(44,36,25,0.2);
+}
+.ds-switch:disabled { cursor: wait; }
+.ds-switch[aria-checked="true"] { background: #c17a47; }
+.ds-switch::before {
+  content: "";
+  position: absolute;
+  inset: var(--edge) calc(var(--edge) + var(--travel)) var(--edge) var(--edge);
+  background: white;
+  border-radius: 999px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+.ds-switch[aria-checked="true"]::before {
+  left: calc(var(--edge) + var(--travel));
+  right: var(--edge);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ds-switch { transition: background-color 200ms; }
+  .ds-switch::before {
+    transition: left 260ms, right 260ms 65ms;
+    transition-timing-function: cubic-bezier(.32,0,.2,1);
+  }
+  .ds-switch[aria-checked="true"]::before { transition-delay: 65ms, 0ms; }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  a.ds-magnetic, a.ds-magnetic > span {
+    translate: var(--pull-x, 0px) var(--pull-y, 0px);
+    transition: translate 350ms cubic-bezier(.18,1.4,.36,1), background-color 180ms, transform 180ms;
+  }
+  a.ds-magnetic > span { display: inline-flex; gap: inherit; align-items: center; }
+  a.ds-magnetic:hover, a.ds-magnetic:hover > span { transition-duration: 130ms; }
+}

@@ -1,5 +1,8 @@
 "use client";
 
+import CreativeFreedomSlider from "@/components/ui/CreativeFreedomSlider";
+import Switch from "@/components/ui/Switch";
+
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { setGenerationBusy } from "@/lib/generation-guard";
@@ -7,6 +10,7 @@ import { Chapter, Enrichment } from "@/types";
 import BookDesignStudio from "@/components/book-design/BookDesignStudio";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
+import QuoteHeart from "@/components/ui/QuoteHeart";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
@@ -684,85 +688,20 @@ export default function GeneratePage() {
                       {forewordRunning ? "Writing..." : "Generate Foreword"}
                     </button>
                   )}
-                  <button
-                    role="switch"
-                    aria-checked={includeForeword}
-                    aria-label="Include a foreword"
-                    className="ds-switch"
-                    onClick={() => {
-                      const next = !includeForeword;
+                  <Switch
+                    label="Include a foreword"
+                    checked={includeForeword}
+                    disabled={forewordRunning}
+                    onChange={(next) => {
                       setIncludeForeword(next);
                       localStorage.setItem(`dscribe_foreword_${projectId}`, String(next));
                     }}
-                    disabled={forewordRunning}
-                    style={{
-                      width: 44,
-                      height: 24,
-                      borderRadius: 12,
-                      border: "none",
-                      cursor: forewordRunning ? "wait" : "pointer",
-                      background: includeForeword ? "#C17A47" : "var(--ds-input-border)",
-                      position: "relative",
-                      transition: "background 0.2s",
-                    }}
-                  >
-                    <div style={{
-                      width: 18,
-                      height: 18,
-                      borderRadius: "50%",
-                      background: "white",
-                      position: "absolute",
-                      top: 3,
-                      left: includeForeword ? 23 : 3,
-                      transition: "left 0.2s",
-                    }} />
-                  </button>
+                  />
                 </div>
               </div>
 
               {/* Slider */}
               <div data-tut="generate-freedom" style={{ marginBottom: 24 }}>
-                <style>{`
-                  .ds-freedom-slider {
-                    -webkit-appearance: none;
-                    appearance: none;
-                    width: 100%;
-                    height: 6px;
-                    border-radius: 3px;
-                    background: linear-gradient(to right, #34d399, #ffd700, #C17A47);
-                    outline: none;
-                    cursor: pointer;
-                  }
-                  .ds-freedom-slider::-webkit-slider-thumb {
-                    -webkit-appearance: none;
-                    appearance: none;
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: var(--text-primary);
-                    border: 2px solid var(--ds-input-border);
-                    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-                    cursor: pointer;
-                    transition: box-shadow 0.15s;
-                  }
-                  .ds-freedom-slider::-webkit-slider-thumb:hover {
-                    box-shadow: 0 2px 12px rgba(0,0,0,0.5);
-                  }
-                  .ds-freedom-slider::-moz-range-thumb {
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: var(--text-primary);
-                    border: 2px solid var(--ds-input-border);
-                    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-                    cursor: pointer;
-                  }
-                  .ds-freedom-slider::-moz-range-track {
-                    height: 6px;
-                    border-radius: 3px;
-                    background: linear-gradient(to right, #34d399, #ffd700, #C17A47);
-                  }
-                `}</style>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>
                     Creative Freedom
@@ -787,17 +726,10 @@ export default function GeneratePage() {
                     <line x1="12" y1="19" x2="12" y2="23" />
                     <line x1="8" y1="23" x2="16" y2="23" />
                   </svg>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
+                  <CreativeFreedomSlider
                     value={creativeFreedom}
-                    onChange={(e) => setCreativeFreedom(parseInt(e.target.value))}
-                    onMouseUp={(e) => persistCreativeFreedom(parseInt((e.target as HTMLInputElement).value))}
-                    onTouchEnd={(e) => persistCreativeFreedom(parseInt((e.target as HTMLInputElement).value))}
-                    onKeyUp={(e) => persistCreativeFreedom(parseInt((e.target as HTMLInputElement).value))}
-                    className="ds-freedom-slider"
-                    aria-label="Creative freedom"
+                    onChange={setCreativeFreedom}
+                    onCommit={persistCreativeFreedom}
                   />
                   {/* Quill/pen icon */}
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(193,122,71,0.8)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
@@ -995,9 +927,8 @@ export default function GeneratePage() {
                       </div>
                     )}
                     {chapterEnrichments.map((e) => (
-                      <div
+                      <label
                         key={e.id}
-                        onClick={() => toggleEnrichment(e.id, !e.included)}
                         style={{
                           display: "flex",
                           alignItems: "flex-start",
@@ -1008,31 +939,19 @@ export default function GeneratePage() {
                           background: e.included ? "rgba(193,122,71,0.06)" : "var(--ds-input-bg)",
                           cursor: "pointer",
                           transition: "all 0.15s",
-                          opacity: e.included ? 1 : 0.5,
+                          opacity: e.included ? 1 : 0.78,
                         }}
                       >
-                        <div style={{
-                          width: 18, height: 18, borderRadius: 4, flexShrink: 0, marginTop: 2,
-                          border: e.included ? "2px solid #C17A47" : "2px solid var(--ds-input-border)",
-                          background: e.included ? "#C17A47" : "transparent",
-                          display: "flex", alignItems: "center", justifyContent: "center",
-                          transition: "all 0.15s",
-                        }}>
-                          {e.included && (
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          )}
-                        </div>
-                        <div>
-                          <p style={{ fontSize: 13, fontStyle: "italic", color: "var(--text-secondary)", marginBottom: 4 }}>
+                        <QuoteHeart checked={e.included} onChange={(checked) => toggleEnrichment(e.id, checked)} />
+                        <span>
+                          <span style={{ display: "block", fontSize: 13, fontStyle: "italic", color: "var(--text-secondary)", marginBottom: 4 }}>
                             &ldquo;{e.quote_text}&rdquo;
-                          </p>
-                          <p style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                          </span>
+                          <span style={{ display: "block", fontSize: 11, color: "var(--text-tertiary)" }}>
                             — {e.source_author}, <em>{e.source_title}</em>
-                          </p>
-                        </div>
-                      </div>
+                          </span>
+                        </span>
+                      </label>
                     ))}
                   </div>
                 ) : (

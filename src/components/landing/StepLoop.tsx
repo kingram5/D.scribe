@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { FixScene, TalkScene } from "./Dana";
 import "./step-loop.css";
+import "./dana.css";
 
 /**
  * The home page's self-playing "how it works" (Kyle 2026-12-22): a silent
@@ -70,30 +72,9 @@ function Scene({ n }: { n: number }) {
         </div>
       );
     case 1:
-      return (
-        <div className="sl-scene sl-s-upload">
-          <div className="sl-drop">
-            <div className="sl-file sl-fall" style={at(0.35)}>
-              <span className="sl-file-ico">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M19 11a7 7 0 0 1-14 0M12 18v4" /></svg>
-              </span>
-              <span className="sl-file-name">Denver keynote.mp3<small>38 minutes</small></span>
-              <span className="sl-tick sl-pop" style={at(3.3)}>✓</span>
-            </div>
-            <div className="sl-upbar"><i /></div>
-            <Wave />
-          </div>
-        </div>
-      );
+      return <TalkScene />;
     case 2:
-      return (
-        <div className="sl-scene sl-s-words">
-          <Wave />
-          <p className="sl-page">
-            {SAID.map((w, i) => <span key={i} className={i > 22 ? "sl-word sl-mark" : "sl-word"} style={at(0.3 + i * 0.12)}>{w} </span>)}
-          </p>
-        </div>
-      );
+      return <FixScene />;
     case 3:
       return (
         <div className="sl-scene sl-s-structure">

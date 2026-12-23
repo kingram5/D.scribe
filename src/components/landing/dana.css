@@ -1,0 +1,68 @@
+/* Dana acting out the steps. Every timeline is one 5.2 s scene (STEP_MS). */
+.dn { overflow: visible; position: absolute; inset: 0; width: 100%; height: 100%; font-family: var(--font-manrope), sans-serif; animation: sl-fade 0.3s ease-out both; }
+.dn-line { font: 600 14.5px var(--font-manrope), sans-serif; fill: #2C2419; }
+.dn-line-theo { fill: #F9F7F2; }
+.dn-name { font: 700 10.5px var(--font-manrope), sans-serif; letter-spacing: 0.1em; fill: #E6A877; }
+.dn-name-page { fill: #8F5224; text-transform: uppercase; }
+.dn-bub { transform-box: fill-box; animation: dn-bub 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
+.dn-bub-dana { transform-origin: 0% 90%; }
+.dn-bub-theo { transform-origin: 100% 100%; }
+@keyframes dn-bub { from { opacity: 0; transform: scale(0.1); } 40% { opacity: 1; } to { opacity: 1; transform: scale(1); } }
+
+/* the parts that move, and where they hinge */
+.dn-head { transform-origin: 0 40px; }
+.dn-fore-l { transform-origin: -66px 146px; }
+.dn-fore-r { transform-origin: 66px 146px; }
+.dn-talk { transform-origin: 0 19px; }
+.dn-eyes { transform-origin: 0 1px; animation: dn-blink 5.2s linear both; }
+@keyframes dn-blink { 0%, 17%, 19.5%, 62%, 64.5%, 100% { transform: scaleY(1); } 18%, 63% { transform: scaleY(0.08); } }
+.dn-frown, .dn-talk { opacity: 0; }
+
+/* 1: talk. Her lines land at 1.15 s and 3.4 s, so her mouth moves then. */
+.dn-s1 .dn-look { animation: dn1-look 5.2s ease-in-out both; }
+@keyframes dn1-look { 0%, 100% { transform: translate(3px, 0); } 6%, 18% { transform: translate(6px, -3px); } 24%, 46% { transform: translate(1px, 0); } 52%, 62% { transform: translate(6px, 1px); } 68%, 94% { transform: translate(1px, 0); } }
+.dn-s1 .dn-head { animation: dn1-head 5.2s ease-in-out both; }
+@keyframes dn1-head { 0%, 20% { transform: rotate(2deg); } 28% { transform: rotate(-3deg); } 36% { transform: rotate(2deg); } 44% { transform: rotate(-2deg); } 54% { transform: rotate(4deg); } 66% { transform: rotate(-3deg); } 76% { transform: rotate(3deg); } 88%, 100% { transform: rotate(0); } }
+.dn-s1 .dn-talk { animation: dn1-on 5.2s steps(1) both, dn-mouth 0.26s ease-in-out infinite alternate; }
+@keyframes dn1-on { 0%, 48% { opacity: 0; } 22% { opacity: 1; } 65% { opacity: 1; } 91%, 100% { opacity: 0; } }
+@keyframes dn-mouth { from { transform: scale(0.72, 0.3); } to { transform: scale(1, 1); } }
+.dn-s1 .dn-smile { animation: dn1-off 5.2s steps(1) both; }
+@keyframes dn1-off { 0%, 48% { opacity: 1; } 22% { opacity: 0; } 65% { opacity: 0; } 91%, 100% { opacity: 1; } }
+.dn-s1 .dn-fore-r { animation: dn1-r 5.2s ease-in-out both; }
+@keyframes dn1-r { 0%, 20% { transform: rotate(-38deg); } 27% { transform: rotate(8deg); } 33% { transform: rotate(-12deg); } 40% { transform: rotate(10deg); } 50%, 64% { transform: rotate(-38deg); } 71% { transform: rotate(6deg); } 80% { transform: rotate(-10deg); } 92%, 100% { transform: rotate(-30deg); } }
+.dn-s1 .dn-fore-l { animation: dn1-l 5.2s ease-in-out both; }
+@keyframes dn1-l { 0%, 22% { transform: rotate(6deg); } 30% { transform: rotate(-34deg); } 38% { transform: rotate(-14deg); } 48%, 64% { transform: rotate(6deg); } 74% { transform: rotate(-38deg); } 84% { transform: rotate(-18deg); } 94%, 100% { transform: rotate(6deg); } }
+.dn-rec { animation: dn-rec 1s ease-in-out infinite alternate; }
+@keyframes dn-rec { from { opacity: 1; } to { opacity: 0.25; } }
+
+/* 2: read, spot the two words, shake her head, retype them, smile */
+.dn-type text { font: 500 16px var(--font-lora), serif; fill: #2C2419; }
+.dn-saved text { font: 700 12.5px var(--font-manrope), sans-serif; fill: #fff; }
+.dn-s2 .dn-look { animation: dn2-look 5.2s ease-in-out both; }
+@keyframes dn2-look { 0% { transform: translate(6px, -3px); } 8% { transform: translate(9px, -2px); } 14% { transform: translate(6px, 0); } 22%, 33% { transform: translate(9px, 1px); } 37% { transform: translate(-9px, 1px); } 41% { transform: translate(10px, 1px); } 45% { transform: translate(-9px, 1px); } 49% { transform: translate(10px, 1px); } 53%, 80% { transform: translate(7px, 2px); } 85% { transform: translate(5px, 5px); } 90%, 100% { transform: translate(5px, 0); } }
+.dn-s2 .dn-head { animation: dn2-head 5.2s ease-in-out both; }
+@keyframes dn2-head { 0%, 20% { transform: rotate(2deg); } 27%, 33% { transform: rotate(5deg) translateX(3px); } 37% { transform: translateX(-3px); } 41% { transform: translateX(3px); } 45% { transform: translateX(-3px); } 49%, 80% { transform: rotate(3deg) translateX(1px); } 85% { transform: rotate(3deg) translateY(3px); } 92%, 100% { transform: rotate(0); } }
+.dn-s2 .dn-smile { animation: dn2-smile 5.2s linear both; }
+@keyframes dn2-smile { 0%, 24% { opacity: 1; } 26%, 78% { opacity: 0; } 80%, 100% { opacity: 1; } }
+.dn-s2 .dn-frown { animation: dn2-frown 5.2s linear both; }
+@keyframes dn2-frown { 0%, 24% { opacity: 0; } 26%, 78% { opacity: 1; } 80%, 100% { opacity: 0; } }
+.dn-s2 .dn-brow-l { transform-origin: -13px -13px; animation: dn2-brow-l 5.2s ease-out both; }
+.dn-s2 .dn-brow-r { transform-origin: 13px -13px; animation: dn2-brow-r 5.2s ease-out both; }
+@keyframes dn2-brow-l { 0%, 23%, 82%, 100% { transform: none; } 27%, 78% { transform: translateY(3px) rotate(9deg); } }
+@keyframes dn2-brow-r { 0%, 23%, 82%, 100% { transform: none; } 27%, 78% { transform: translateY(3px) rotate(-9deg); } }
+.dn-s2 .dn-fore-r { animation: dn2-type-r 5.2s linear both; }
+@keyframes dn2-type-r { 0%, 53% { transform: rotate(-108deg); } 57%, 65%, 73% { transform: rotate(-116deg); } 61%, 69%, 77% { transform: rotate(-105deg); } 84%, 100% { transform: rotate(-108deg); } }
+.dn-s2 .dn-fore-l { animation: dn2-type-l 5.2s linear both; }
+@keyframes dn2-type-l { 0%, 53% { transform: rotate(52deg); } 57%, 65%, 73% { transform: rotate(49deg); } 61%, 69%, 77% { transform: rotate(60deg); } 84%, 100% { transform: rotate(52deg); } }
+.dn-hl, .dn-hl-ok { transform-box: fill-box; transform-origin: 0 50%; }
+.dn-hl { fill: rgba(200, 80, 50, 0.32); animation: dn2-hl 5.2s ease-out both; }
+@keyframes dn2-hl { 0%, 22% { transform: scaleX(0); opacity: 1; } 31%, 55% { transform: scaleX(1); opacity: 1; } 57%, 100% { transform: scaleX(1); opacity: 0; } }
+.dn-hl-ok { fill: rgba(74, 124, 89, 0.3); animation: dn2-ok 5.2s ease-out both; }
+@keyframes dn2-ok { 0%, 76% { opacity: 0; } 80%, 100% { opacity: 1; } }
+.dn-old { animation: dn2-old 5.2s steps(1) both; }
+@keyframes dn2-old { 0% { opacity: 1; } 56%, 100% { opacity: 0; } }
+.dn-new { animation: dn2-new 5.2s linear both; }
+@keyframes dn2-new { 0%, 57% { clip-path: inset(0 100% 0 0); } 76%, 100% { clip-path: inset(0 -5% 0 0); } }
+.dn-saved { transform-box: fill-box; transform-origin: 50% 50%; animation: sl-pop 0.4s ease-out 4.15s both; }
+.dn-cursor { animation: dn2-cur 5.2s ease-in-out both; }
+@keyframes dn2-cur { 0%, 6% { transform: translate(290px, 210px); } 20%, 22% { transform: translate(230px, 132px); } 31%, 52% { transform: translate(306px, 134px); } 60%, 100% { transform: translate(312px, 176px); } }

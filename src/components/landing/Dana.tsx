@@ -1,141 +1,331 @@
 /**
- * Dana, drawn in code: the cartoon author who acts out the eight steps in
- * StepLoop (Kyle 2026-12-22). Same hair, blazer and top as the story film.
+ * Dana acts out the eight steps in StepLoop (Kyle 2026-12-22). She is the same
+ * painted Dana as the story film: her film art was cut into parts (hair, head,
+ * body, upper arm, forearm in /public/loop) and is moved like a paper puppet.
+ * Her eyes, brows and mouth are drawn here so she can change expression.
  *
- * One drawing, posed by CSS: every part that can move has its own class
- * (dn-head, dn-look, dn-talk, dn-smile, dn-frown, dn-arm-l, dn-arm-r) and each
- * scene's class in dana.css decides what moves when. Origin = centre of her head.
+ * The rig keeps the film art's own coordinates. Each scene's class in dana.css
+ * decides what moves when; one timeline = one 5.2 s scene (STEP_MS).
  */
-const HAIR = "M-4-54C14-62 34-50 40-36C54-30 58-14 52-3C60 8 56 25 45 30C42 41 28 44 20 38L-22 38C-32 44-45 38-47 28C-58 22-59 6-52-4C-58-16-52-31-39-36C-34-51-18-60-4-54Z";
-const CURLS = [[-34, -36, 15], [-14, -48, 16], [10, -49, 16], [31, -37, 15], [45, -19, 14], [49, 2, 14], [44, 22, 13], [-46, -18, 14], [-50, 3, 14], [-45, 23, 13]];
+const INK = "#3A2220";
 
-export default function Dana({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
+function ArmParts() {
+  return (
+    <>
+      <image href="/loop/dana-upper.webp" x="690" y="570" width="210" height="370" />
+      <g className="dn-fore"><image href="/loop/dana-fore.webp" x="740" y="620" width="390" height="320" /></g>
+    </>
+  );
+}
+
+function Dana({ x = -73, y = -5, s = 0.27 }: { x?: number; y?: number; s?: number }) {
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`} strokeLinecap="round" strokeLinejoin="round">
-      <g className="dn-body">
-        {/* blazer, top, neck */}
-        <path d="M-20 58C-48 64-62 76-64 104L-68 190H68L64 104C62 76 48 64 20 58Z" fill="#B8543B" />
-        <path d="M-17 56L-24 190H24L17 56Z" fill="#F6ECDB" />
-        <path d="M-12 26V54C-12 68 12 68 12 54V26Z" fill="#8E5239" />
-        <path d="M-18 54L-35 66L-26 92L-38 98L-20 190H-40L-50 70Z" fill="#9C4330" opacity="0.55" />
-        <path d="M-18 53L-36 68L-27 90L-37 96L-18 158Z" fill="#CB6A4C" />
-        <path d="M18 53L36 68L27 90L37 96L18 158Z" fill="#A94A34" />
-      </g>
-      <g className="dn-head">
-        <path d={HAIR} fill="#35211C" />
-        {CURLS.map(([cx, cy, r]) => <circle key={`${cx},${cy}`} cx={cx} cy={cy} r={r} fill="#35211C" />)}
-        <ellipse cx="-33" cy="4" rx="6" ry="8" fill="#9A5B40" />
-        <ellipse cx="33" cy="4" rx="6" ry="8" fill="#9A5B40" />
-        <path d="M-32-10C-32-38 32-38 32-10V4C32 26 14 41 0 41C-14 41-32 26-32 4Z" fill="#B0704F" />
-        <g className="dn-look">
-          <ellipse cx="-19" cy="15" rx="7" ry="4.5" fill="#C9775A" opacity="0.55" />
-          <ellipse cx="19" cy="15" rx="7" ry="4.5" fill="#C9775A" opacity="0.55" />
-          <g className="dn-eyes">
-            <ellipse cx="-13" cy="1" rx="5.6" ry="5" fill="#FFF8EE" />
-            <ellipse cx="13" cy="1" rx="5.6" ry="5" fill="#FFF8EE" />
-            <g className="dn-pupils" fill="#2A1914"><circle cx="-13" cy="1.4" r="3.5" /><circle cx="13" cy="1.4" r="3.5" /></g>
-            <path d="M-19.5-2.500Q-13-7-7-2.500M7-2.500Q13-7 19.5-2.5" fill="none" stroke="#2A1914" strokeWidth="2.2" />
+      <g className="dn-lean">
+        <g className="dn-head"><image href="/loop/dana-hair.webp" x="310" y="170" width="490" height="430" /></g>
+        <image href="/loop/dana-body.webp" x="380" y="440" width="410" height="680" />
+        <g className="dn-head">
+          <image href="/loop/dana-head.webp" x="310" y="170" width="490" height="360" />
+          <g className="dn-look">
+            <ellipse cx="512" cy="440" rx="26" ry="18" fill="#C4694F" opacity="0.3" />
+            <ellipse cx="642" cy="436" rx="20" ry="17" fill="#C4694F" opacity="0.3" />
+            <g className="dn-eyes" fill={INK}><ellipse cx="530" cy="389" rx="8.5" ry="14.5" /><ellipse cx="625" cy="384" rx="8.5" ry="14.5" /></g>
+            <path className="dn-brow-l" d="M501 359Q515 346 536 350" fill="none" stroke={INK} strokeWidth="9" />
+            <path className="dn-brow-r" d="M612 344Q628 340 643 345" fill="none" stroke={INK} strokeWidth="9" />
+            <path d="M583 377Q588 400 599 412Q608 426 594 431Q585 433 578 430" fill="none" stroke="#7A4233" strokeWidth="6.5" />
+            <path className="dn-smile" d="M549 463Q581 492 613 461" fill="none" stroke="#6B2E27" strokeWidth="8" />
+            <path className="dn-frown" d="M553 482Q581 462 609 480" fill="none" stroke="#6B2E27" strokeWidth="8" />
+            <ellipse className="dn-oh" cx="581" cy="474" rx="13" ry="16" fill="#5A2420" />
+            <g className="dn-talk">
+              <path d="M547 457Q581 449 616 457C619 480 603 497 582 497C560 497 545 479 547 457Z" fill="#4A1F1D" />
+              <path d="M553 458Q581 452 611 458Q610 466 582 468Q556 467 553 458Z" fill="#FFF7EA" />
+              <path d="M562 490Q582 478 602 489Q583 501 562 490Z" fill="#96453F" />
+            </g>
           </g>
-          <path className="dn-brow-l" d="M-20-11Q-13-15-6.5-11.5" fill="none" stroke="#35211C" strokeWidth="3" />
-          <path className="dn-brow-r" d="M20-11Q13-15 6.5-11.5" fill="none" stroke="#35211C" strokeWidth="3" />
-          <path d="M-1 4Q-5 12 1.5 12.5" fill="none" stroke="#8A4E36" strokeWidth="2.2" />
-          <path className="dn-smile" d="M-10 21Q0 30 10 21" fill="none" stroke="#6E2F24" strokeWidth="2.8" />
-          <path className="dn-frown" d="M-8 26Q0 20 8 26" fill="none" stroke="#6E2F24" strokeWidth="2.8" />
-          <g className="dn-talk"><path d="M-10 19H10C10 32-10 32-10 19Z" fill="#6A2320" /><path d="M-8.5 19H8.500V22H-8.500Z" fill="#FFF8EE" /></g>
         </g>
-        {/* fringe, over the forehead */}
-        {[[-25, -29, 11], [-9, -35, 11], [9, -36, 11], [25, -29, 11]].map(([cx, cy, r]) => <circle key={cx} cx={cx} cy={cy} r={r} fill="#35211C" />)}
-        <path d="M-39-30Q-31-39-23-33M-12-46Q-3-53 5-46M20-42Q29-45 34-36M43-12Q51-7 48 1M-50-6Q-54 3-47 9M41 17Q47 22 43 29" fill="none" stroke="#6B453A" strokeWidth="2.4" />
-      </g>
-      <g className="dn-arm-l">
-        <path d="M-53 84Q-74 116-66 146" fill="none" stroke="#A94A34" strokeWidth="25" />
-        <g className="dn-fore-l">
-          <path d="M-66 146L-46 124" fill="none" stroke="#B8543B" strokeWidth="22" />
-          <Hand x={-36} y={112} r={42} />
-        </g>
-      </g>
-      <g className="dn-arm-r">
-        <path d="M53 84Q74 116 66 146" fill="none" stroke="#A94A34" strokeWidth="25" />
-        <g className="dn-fore-r">
-          <path d="M66 146L74 120" fill="none" stroke="#B8543B" strokeWidth="22" />
-          <Hand x={78} y={106} r={14} />
-        </g>
+        <g transform="translate(1144 0) scale(-1 1)"><g className="dn-arm dn-arm-l"><ArmParts /></g></g>
+        <g className="dn-arm dn-arm-r"><ArmParts /></g>
       </g>
     </g>
   );
 }
 
-/** Open hand pointing up; r = tilt in degrees. */
-function Hand({ x, y, r }: { x: number; y: number; r: number }) {
+/** The film's room, a desk, and whatever the scene puts in it. */
+function Room({ scene, behind, front, desk = true }: { scene: string; behind?: React.ReactNode; front?: React.ReactNode; desk?: boolean }) {
   return (
-    <g transform={`translate(${x} ${y}) rotate(${r})`}>
-      <path d="M-9 9H9" stroke="#F6ECDB" strokeWidth="6" />
-      <rect x="-8.5" y="-9" width="17" height="17" rx="7" fill="#B0704F" />
-      <path d="M-6-7V-16M-1.3-8V-19M3.4-8V-18M7.2-5V-13M-7 1L-13-5" stroke="#B0704F" strokeWidth="4.6" fill="none" />
+    <svg className={`dn ${scene}`} viewBox="0 0 340 280" aria-hidden="true">
+      <defs>
+        <radialGradient id="dn-glow"><stop offset="0" stopColor="#FFD58A" stopOpacity="0.75" /><stop offset="1" stopColor="#FFD58A" stopOpacity="0" /></radialGradient>
+        <linearGradient id="dn-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#C08457" /><stop offset="0.3" stopColor="#A96D43" /><stop offset="1" stopColor="#8F5836" /></linearGradient>
+        <linearGradient id="dn-cover" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#4F5A3E" /><stop offset="0.09" stopColor="#6B7752" /><stop offset="0.14" stopColor="#5C6848" /><stop offset="1" stopColor="#7A8560" /></linearGradient>
+      </defs>
+      {/* mirrored either side, so a tablet-wide stage has no bare edges */}
+      {["translate(-119 0) scale(-1 1)", "translate(839 0) scale(-1 1)", undefined].map((t, i) => <image key={i} transform={t} href="/loop/room.webp" x="-60" y="-20" width="480" height="320" preserveAspectRatio="none" />)}
+      <ellipse cx="225" cy="110" rx="190" ry="150" fill="url(#dn-glow)" />
+      {behind}
+      <Dana />
+      {desk && (
+        <g>
+          <rect x="-400" y="252" width="1140" height="80" fill="url(#dn-wood)" />
+          <path d="M-400 253.5H740" stroke="#D9A273" strokeWidth="3" />
+          <path d="M-20 266Q60 262 130 267M170 272Q250 268 350 272" stroke="#7F4C2E" strokeWidth="1.5" fill="none" opacity="0.5" />
+        </g>
+      )}
+      {front}
+    </svg>
+  );
+}
+
+function Keyboard() {
+  return <path d="M42 249H132L138 258H36Z" fill="#4A322C" stroke="#6B4A40" strokeWidth="1.5" strokeLinejoin="round" />;
+}
+
+function Screen({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <g>
+      <path d="M228 236H254L262 254H220Z" fill="#4A322C" />
+      <rect x="152" y="17" width="186" height="224" rx="13" fill="#2A1813" opacity="0.16" />
+      <rect x="149" y="13" width="186" height="224" rx="13" fill="#5A3C34" />
+      <rect x="156" y="20" width="172" height="210" rx="8" fill="#FFF9ED" />
+      <text x="167" y="41" className="dn-name dn-name-page">{title}</text>
+      {children}
     </g>
   );
 }
 
 function Bubble({ x, y, w, lines, theo, at }: { x: number; y: number; w: number; lines: string[]; theo?: boolean; at: number }) {
-  const top = theo ? 15 : 0;
-  const h = lines.length * 18 + 15 + top;
+  const top = theo ? 14 : 0;
+  const h = lines.length * 18 + 14 + top;
+  const fill = theo ? "#3E2A26" : "#FFFBF2";
   return (
     <g className={theo ? "dn-bub dn-bub-theo" : "dn-bub dn-bub-dana"} style={{ animationDelay: `${at}s` }}>
-      <path d={theo ? `M${x + w - 16} ${y + h - 14}L${x + w + 9} ${y + h + 3}L${x + w - 4} ${y + h - 22}Z` : `M${x + 5} ${y + h - 24}L${x - 13} ${y + h - 8}L${x + 18} ${y + h - 6}Z`} fill={theo ? "#2C2419" : "#FFFEFA"} />
-      <rect x={x} y={y} width={w} height={h} rx="13" fill={theo ? "#2C2419" : "#FFFEFA"} />
+      <rect x={x + 2} y={y + 3} width={w} height={h} rx="14" fill="#5A3524" opacity="0.16" />
+      <path d={theo ? `M${x + w - 18} ${y + h - 12}Q${x + w - 2} ${y + h} ${x + w + 8} ${y + h + 5}Q${x + w} ${y + h - 8} ${x + w - 1} ${y + h - 20}Z` : `M${x + 4} ${y + h - 24}Q${x - 2} ${y + h - 14} ${x - 13} ${y + h - 9}Q${x + 2} ${y + h - 4} ${x + 18} ${y + h - 7}Z`} fill={fill} />
+      <rect x={x} y={y} width={w} height={h} rx="14" fill={fill} />
       {theo && <text x={x + 12} y={y + 17} className="dn-name">T.H.E.O</text>}
-      {lines.map((l, i) => <text key={l} x={x + 12} y={y + top + 21 + i * 18} className={theo ? "dn-line dn-line-theo" : "dn-line"}>{l}</text>)}
+      {lines.map((l, i) => <text key={l} x={x + 12} y={y + top + 20 + i * 18} className={theo ? "dn-line dn-line-theo" : "dn-line"}>{l}</text>)}
     </g>
   );
 }
 
-/** Step 1: she talks, T.H.E.O. asks, and the talk piles up as bubbles. */
-export function TalkScene() {
+function Lines({ rows, y, dy = 24, x = 167 }: { rows: string[]; y: number; dy?: number; x?: number }) {
+  return <>{rows.map((r, i) => <text key={r} x={x} y={y + i * dy} className="dn-read">{r}</text>)}</>;
+}
+
+const later = (s: number): React.CSSProperties => ({ animationDelay: `${s}s` });
+
+/** Opening: the finished book, and the woman who talked it out. */
+export function BookScene() {
   return (
-    <svg className="dn dn-s1" viewBox="0 0 340 280" aria-hidden="true">
-      <circle cx="86" cy="150" r="118" fill="#DFCFB4" />
-      <Dana x={86} y={106} />
-      <rect x="-200" y="262" width="740" height="90" fill="#8A5A3A" />
-      <g>
-        <path d="M86 262V244" stroke="#2C2419" strokeWidth="4" />
-        <rect x="76" y="206" width="20" height="40" rx="10" fill="#2C2419" />
-        <path d="M76 219H96M76 227H96" stroke="#6B5A48" strokeWidth="2" />
-        <ellipse cx="86" cy="262" rx="17" ry="4" fill="#2C2419" />
-        <circle className="dn-rec" cx="86" cy="237" r="3.2" fill="#FF5A4A" />
-      </g>
-      <Bubble theo x={186} y={5} w={140} lines={["What’s your book", "about?"]} at={0.2} />
-      <Bubble x={172} y={78} w={150} lines={["The first time I", "froze on stage."]} at={1.15} />
-      <Bubble theo x={186} y={136} w={140} lines={["What happened?"]} at={2.6} />
-      <Bubble x={172} y={191} w={154} lines={["Twelve seconds", "of silence."]} at={3.4} />
-    </svg>
+    <Room
+      scene="dn-s0"
+      behind={
+        <g className="dn-book">
+          <ellipse cx="268" cy="253" rx="66" ry="7" fill="#5A3524" opacity="0.3" />
+          <path d="M324 70L331 75V246L324 251Z" fill="#EADDC4" />
+          <rect x="212" y="66" width="113" height="186" rx="4" fill="url(#dn-cover)" />
+          <path d="M224 66V252" stroke="#465036" strokeWidth="1.5" opacity="0.7" />
+          <g className="dn-cover-text">
+            <text x="234" y="104">The Pause</text><text x="234" y="126">Is the Point</text>
+            <path d="M234 140H258" stroke="#F6E7C8" strokeWidth="1.5" />
+            <text x="234" y="236" className="dn-author">Dana Whitfield</text>
+          </g>
+          <circle cx="279" cy="184" r="25" fill="#C1653F" /><path d="M271 172V196M287 172V196" stroke="#FFF3DC" strokeWidth="6" strokeLinecap="round" />
+        </g>
+      }
+    />
   );
 }
 
-/** Step 2: two words are wrong. She spots them, shakes her head, fixes them. */
+/** 1: she talks, T.H.E.O. asks, and the talk piles up as bubbles. */
+export function TalkScene() {
+  return (
+    <Room
+      scene="dn-s1"
+      front={
+        <>
+          <g>
+            <path d="M88 254V236" stroke="#3E2A26" strokeWidth="4" />
+            <rect x="77" y="196" width="22" height="42" rx="11" fill="#4A322C" /><path d="M82 203Q80 215 82 228" stroke="#7A584C" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+            <path d="M77 212H99M77 220H99" stroke="#7A584C" strokeWidth="1.8" />
+            <ellipse cx="88" cy="255" rx="18" ry="4.5" fill="#3E2A26" />
+            <circle className="dn-rec" cx="88" cy="229" r="3.2" fill="#FF6B52" />
+          </g>
+          <Bubble theo x={186} y={5} w={142} lines={["What’s your book", "about?"]} at={0.2} />
+          <Bubble x={176} y={76} w={150} lines={["The first time I", "froze on stage."]} at={1.15} />
+          <Bubble theo x={186} y={134} w={142} lines={["What happened?"]} at={2.6} />
+          <Bubble x={176} y={187} w={150} lines={["Twelve seconds", "of silence."]} at={3.4} />
+        </>
+      }
+    />
+  );
+}
+
+/** 2: two words are wrong. She spots them, shakes her head, retypes them. */
 export function FixScene() {
   return (
-    <svg className="dn dn-s2" viewBox="0 0 340 280" aria-hidden="true">
-      <circle cx="76" cy="150" r="112" fill="#DFCFB4" />
-      <Dana x={74} y={112} s={0.96} />
-      <rect x="-200" y="262" width="740" height="90" fill="#8A5A3A" />
-      <rect x="34" y="257" width="80" height="7" rx="3" fill="#2C2419" />
-      <path d="M222 240H254L260 262H216Z" fill="#4A3E30" />
-      <rect x="140" y="22" width="194" height="222" rx="13" fill="#2C2419" />
-      <rect x="148" y="30" width="178" height="206" rx="7" fill="#FFFEFA" />
-      <text x="161" y="54" className="dn-name dn-name-page">Transcript</text>
-      <g className="dn-type">
-        <text x="161" y="84">Twelve seconds of</text>
-        <text x="161" y="110">silence. Then the</text>
-        <text x="161" y="136">third row</text>
-        <rect className="dn-hl" x="233" y="119" width="85" height="24" rx="4" />
-        <rect className="dn-hl-ok" x="233" y="119" width="76" height="24" rx="4" />
-        <text className="dn-old" x="237" y="136">learned in</text>
-        <text className="dn-new" x="237" y="136">leaned in</text>
-        <text x="161" y="162">and that silence</text>
-        <text x="161" y="188">saved me.</text>
-      </g>
-      <g className="dn-saved"><rect x="161" y="203" width="74" height="24" rx="12" fill="#4A7C59" /><text x="198" y="219.5" textAnchor="middle">✓ Fixed</text></g>
-      <path className="dn-cursor" d="M0 0V19L5 14.500L8.5 22L12 20.500L8.5 13H15Z" fill="#2C2419" stroke="#FFFEFA" strokeWidth="1.5" />
-    </svg>
+    <Room
+      scene="dn-s2 dn-typing"
+      front={
+        <>
+          <Keyboard />
+          <Screen title="Transcript">
+            <Lines rows={["Twelve seconds of", "silence. Then the", "third row"]} y={70} />
+            <Lines rows={["and that silence", "saved me."]} y={142} />
+            <rect className="dn-hl" x="236" y="102" width="82" height="22" rx="5" />
+            <rect className="dn-hl-ok" x="236" y="102" width="74" height="22" rx="5" />
+            <text className="dn-read dn-old" x="240" y="118">learned in</text>
+            <text className="dn-read dn-new" x="240" y="118">leaned in</text>
+            <g className="dn-badge" style={later(4.1)}><rect x="167" y="190" width="72" height="25" rx="12.5" fill="#5C7250" /><text x="203" y="207" textAnchor="middle">✓ Fixed</text></g>
+          </Screen>
+          <path className="dn-cursor" d="M0 0V19L5 14.500L8.5 22L12 20.500L8.5 13H15Z" fill="#3A2220" stroke="#FFF9ED" strokeWidth="1.5" />
+        </>
+      }
+    />
+  );
+}
+
+/** 3: she points out her picks and each one locks in. */
+export function PlanScene() {
+  return (
+    <Room
+      scene="dn-s3"
+      behind={
+        <g>
+          <rect x="178" y="17" width="158" height="222" rx="13" fill="#2A1813" opacity="0.14" />
+          <rect x="175" y="13" width="158" height="222" rx="13" fill="#FFF9ED" />
+          <text x="188" y="39" className="dn-label">Chapters</text>
+          <text x="320" y="39" textAnchor="end" className="dn-label dn-val dn-pop" style={later(1.15)}>8</text>
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <rect key={i} className="dn-pop" style={later(0.35 + i * 0.09)} x={188 + i * 16.6} y="49" width="13.5" height="22" rx="3" fill="#C1653F" />)}
+          <path d="M188 86H320M188 157H320" stroke="#EADDC4" strokeWidth="1.5" />
+          <text x="188" y="109" className="dn-label">Words each</text>
+          <text x="320" y="109" textAnchor="end" className="dn-label dn-val dn-pop" style={later(2.45)}>1,500</text>
+          <path d="M190 130H318" stroke="#EADDC4" strokeWidth="7" strokeLinecap="round" />
+          <path className="dn-slide" d="M190 130H270" stroke="#C1653F" strokeWidth="7" strokeLinecap="round" />
+          <circle className="dn-knob" cx="270" cy="130" r="9" fill="#FFF9ED" stroke="#C1653F" strokeWidth="4" />
+          <text x="188" y="180" className="dn-label">Reader</text>
+          <rect x="188" y="190" width="132" height="30" rx="15" fill="#F2E7D2" />
+          <rect className="dn-choose" x="188" y="190" width="132" height="30" rx="15" fill="#C1653F" />
+          <text x="254" y="210" textAnchor="middle" className="dn-label dn-chosen">Leadership</text>
+        </g>
+      }
+    />
+  );
+}
+
+const NOTES: [string[], string, number, number, number][] = [
+  [["Twelve seconds", "of silence"], "#F3DDA0", 188, 12, -3],
+  [["The third row", "leaned in"], "#EDBFA5", 220, 71, 3],
+  [["A breath", "before it"], "#C9D2B2", 182, 129, -2],
+  [["The pause", "is the point"], "#F6E9CF", 219, 187, 2],
+];
+/** 4: her own lines lift out of the talk, and she sees the book in them. */
+export function IdeasScene() {
+  return (
+    <Room
+      scene="dn-s4"
+      front={NOTES.map(([rows, fill, x, y, r], i) => (
+        <g key={rows[0]} transform={`rotate(${r} ${x + 55} ${y + 26})`}>
+          <g className="dn-note" style={later(0.35 + i * 0.75)}>
+            <rect x={x + 2} y={y + 4} width="112" height="53" rx="3" fill="#5A3524" opacity="0.18" />
+            <rect x={x} y={y} width="112" height="53" rx="3" fill={fill} />
+            <path d={`M${x + 42} ${y - 4}H${x + 70}V${y + 5}H${x + 42}Z`} fill="#D98F68" opacity="0.75" />
+            {rows.map((t, k) => <text key={t} x={x + 56} y={y + 24 + k * 18} textAnchor="middle" className="dn-quote">{k ? `${t}”` : `“${t}`}</text>)}
+          </g>
+        </g>
+      ))}
+    />
+  );
+}
+
+/** 5: chapters tick off while she reads the newest one. */
+export function DraftScene() {
+  return (
+    <Room
+      scene="dn-s5 dn-typing"
+      front={
+        <>
+          <Keyboard />
+          <Screen title="First draft">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((c, i) => (
+              <g key={c}>
+                <circle cx={174 + i * 19.4} cy="60" r="8.5" fill="#F2E7D2" />
+                <g className="dn-pop" style={later(0.3 + i * 0.42)}><circle cx={174 + i * 19.4} cy="60" r="8.5" fill="#5C7250" /><path d={`M${170 + i * 19.4} 60L${173 + i * 19.4} 63.500L${178.5 + i * 19.4} 56.5`} stroke="#FFF9ED" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></g>
+              </g>
+            ))}
+            <text x="167" y="96" className="dn-name dn-name-page">Chapter 8</text>
+            <text x="167" y="119" className="dn-title">The Pause Is the Point</text>
+            {["For years I thought", "silence meant I’d lost", "them. Then Denver."].map((l, i) => <text key={l} x="167" y={146 + i * 23} className="dn-read dn-wipe" style={later(0.7 + i * 0.95)}>{l}</text>)}
+          </Screen>
+        </>
+      }
+    />
+  );
+}
+
+/** 6: the editor's note lands on the thin line, and up goes the eyebrow. */
+export function ReviewScene() {
+  return (
+    <Room
+      scene="dn-s6"
+      front={
+        <>
+          <Screen title="Editor review">
+            <rect className="dn-hl dn-hl-6" x="209" y="102" width="103" height="22" rx="5" />
+            <Lines rows={["For years I thought", "silence meant I’d lost", "them. Then Denver.", "A room leaned in."]} y={70} />
+          </Screen>
+          <g className="dn-drop">
+            <rect x="170" y="166" width="156" height="74" rx="12" fill="#5A3524" opacity="0.2" />
+            <path d="M250 163L262 146L272 163Z" fill="#3E2A26" />
+            <rect x="168" y="162" width="156" height="74" rx="12" fill="#3E2A26" />
+            <text x="181" y="181" className="dn-name">Editor’s note</text>
+            <text x="181" y="202" className="dn-line dn-line-theo">Goes by too fast.</text>
+            <text x="181" y="221" className="dn-line dn-line-theo">What happened?</text>
+          </g>
+        </>
+      }
+    />
+  );
+}
+
+/** 7: T.H.E.O. asks it out loud. She thinks, then she tells him. */
+export function AnswerScene() {
+  return (
+    <Room
+      scene="dn-s7"
+      front={
+        <>
+          <Bubble theo x={182} y={16} w={146} lines={["What happened", "in Denver?"]} at={0.25} />
+          {[0, 1, 2].map((i) => <circle key={i} className="dn-think" style={later(1.2 + i * 0.22)} cx={172 + i * 14} cy={110 - i * 7} r={3.5 + i * 1.5} fill="#FFFBF2" />)}
+          <Bubble x={176} y={112} w={152} lines={["Two thousand", "people, and I lost", "my place."]} at={2.5} />
+          <g className="dn-wave">{[10, 20, 32, 18, 38, 26, 14, 34, 22, 40, 24, 12, 28, 16].map((h, i) => <rect key={i} style={later(-i * 0.13)} x={182 + i * 10.3} y={216 - h / 2} width="5" height={h} rx="2.5" fill="#C1653F" />)}</g>
+        </>
+      }
+    />
+  );
+}
+
+/** 8: her answer slides into the page, she changes the last words, done. */
+export function FinalScene() {
+  return (
+    <Room
+      scene="dn-s8 dn-typing"
+      front={
+        <>
+          <Keyboard />
+          <Screen title="Final draft">
+            <Lines rows={["Then Denver."]} y={67} />
+            <g className="dn-slot">
+              <rect x="161" y="76" width="165" height="46" rx="6" fill="#C9D2B2" />
+              <g className="dn-slot-text"><Lines rows={["Two thousand people,", "and I lost my place."]} y={93} dy={21} /></g>
+            </g>
+            <Lines rows={["And a room that", "leaned in"]} y={144} dy={23} />
+            <text className="dn-read dn-old" x="236" y="167">and waited.</text>
+            <text className="dn-read dn-new" x="236" y="167">and stayed.</text>
+            <g className="dn-badge" style={later(3.9)}><rect x="167" y="186" width="150" height="29" rx="14.5" fill="#C1653F" /><text x="242" y="205" textAnchor="middle">✓ The last word is yours</text></g>
+          </Screen>
+        </>
+      }
+    />
   );
 }

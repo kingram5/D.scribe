@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FixScene, TalkScene } from "./Dana";
+import { AnswerScene, BookScene, DraftScene, FinalScene, FixScene, IdeasScene, PlanScene, ReviewScene, TalkScene } from "./Dana";
 import "./step-loop.css";
 import "./dana.css";
 
 /**
  * The home page's self-playing "how it works" (Kyle 2026-12-22): a silent
- * ~45 second loop of the eight steps, drawn in code, opening on the finished
- * book. It replaced the long scroll of steps. Dana and her talk are the same
+ * ~45 second loop of the eight steps, acted out by Dana (Dana.tsx), opening on
+ * the finished book. It replaced the long scroll of steps. Dana and her talk are the same
  * example the story film uses, so the loop and the link under it match.
  *
  * Mirrors PIPELINE_V2 in src/lib/pipeline-step.ts: keep the steps in lockstep.
@@ -19,7 +19,7 @@ import "./dana.css";
  */
 export const HOW_STEPS: { title: string; short: string; desc: string; optional?: boolean }[] = [
   { title: "Upload", short: "Record, upload, or paste a YouTube link.", desc: "Record live with T.H.E.O, our ghostwriting interviewer, upload an audio file, or paste a YouTube link. Any spoken word becomes raw material." },
-  { title: "Transcribe", short: "Every word, captured.", desc: "D.scribe captures every word exactly as spoken — speaker detection, timestamps, the full picture." },
+  { title: "Transcribe", short: "Every word, captured. Fix any it misheard.", desc: "D.scribe captures every word exactly as spoken — speaker detection, timestamps, the full picture." },
   { title: "Structure", short: "You pick the chapters, length and reader.", desc: "Set your chapter count, word targets, and reader. The blueprint for your book, built before a word is written." },
   { title: "Analyze", short: "It finds the ideas already in your talk.", desc: "Key themes extracted, voice profile built, narrative arcs identified. Your ideas, mapped." },
   { title: "First Draft", short: "Every chapter, drafted in your voice.", desc: "D.scribe drafts every chapter in your voice, not a robot’s. Read each one as it lands." },
@@ -34,123 +34,8 @@ export const HOW_STEP_COUNT = HOW_STEPS.length;
 export const BOOK_MS = 3400;
 export const STEP_MS = 5200;
 
-const at = (s: number): React.CSSProperties => ({ animationDelay: `${s}s` });
-
-function Book({ small }: { small?: boolean }) {
-  return (
-    <div className={small ? "sl-book sl-book-small" : "sl-book"}>
-      <span className="sl-book-title">The Pause Is the Point</span>
-      <i />
-      <span className="sl-book-sub">What twelve seconds of silence taught me about being heard</span>
-      <span className="sl-book-by">Dana Whitfield</span>
-    </div>
-  );
-}
-
-const WAVE = [34, 58, 82, 46, 96, 70, 40, 88, 62, 100, 52, 78, 36, 92, 66, 44, 84, 56, 30, 72];
-function Wave({ n = 20 }: { n?: number }) {
-  return (
-    <span className="sl-wave">
-      {WAVE.slice(0, n).map((h, i) => <b key={i} style={{ height: `${h}%`, animationDelay: `${-i * 0.17}s` }} />)}
-    </span>
-  );
-}
-
-const SAID = "The first time I froze on stage, I thought my career was over. Twelve seconds of silence. Then the third row leaned in. That silence saved me.".split(" ");
-const NOTES = ["Twelve seconds of silence", "The room catching up", "A breath before it", "You’re going to rush", "The pause is the point", "Hear the laugh coming"];
-
-function Scene({ n }: { n: number }) {
-  switch (n) {
-    case 0:
-      return (
-        <div className="sl-scene sl-s-book">
-          <Book />
-          <div className="sl-chips">
-            <span className="sl-pop" style={at(0.7)}>PDF</span>
-            <span className="sl-pop" style={at(0.95)}>DOCX</span>
-          </div>
-        </div>
-      );
-    case 1:
-      return <TalkScene />;
-    case 2:
-      return <FixScene />;
-    case 3:
-      return (
-        <div className="sl-scene sl-s-structure">
-          <div className="sl-set sl-rise" style={at(0.2)}>
-            <span>Chapters</span>
-            <div className="sl-chaps">{[1, 2, 3, 4, 5, 6, 7, 8].map((c, i) => <b key={c} className="sl-pop" style={at(0.5 + i * 0.13)}>{c}</b>)}</div>
-          </div>
-          <div className="sl-set sl-rise" style={at(1.5)}>
-            <span>Words per chapter<em>1,500</em></span>
-            <div className="sl-slider"><i /><b /></div>
-          </div>
-          <div className="sl-set sl-rise" style={at(2.7)}>
-            <span>Target reader</span>
-            <div className="sl-readers"><b>Christian Living</b><b className="sl-choose">Leadership</b><b>Self-Help</b></div>
-          </div>
-        </div>
-      );
-    case 4:
-      return (
-        <div className="sl-scene sl-s-analyze">
-          <span className="sl-core sl-pop" style={at(0.1)}>Dana’s talk</span>
-          {NOTES.map((t, i) => <span key={t} className={`sl-note sl-note-${i}`} style={at(0.5 + i * 0.42)}>“{t}”</span>)}
-        </div>
-      );
-    case 5:
-      return (
-        <div className="sl-scene sl-s-draft">
-          <ol className="sl-list">
-            {[1, 2, 3, 4, 5, 6, 7, 8].map((c, i) => <li key={c} className="sl-done" style={at(0.3 + i * 0.45)}><b>✓</b>{c}</li>)}
-          </ol>
-          <div className="sl-page sl-chapter">
-            <small>Chapter 8</small>
-            <strong>The Pause Is the Point</strong>
-            <p>
-              {["For years I thought silence", "meant I’d lost them. Then", "Denver. Twelve seconds of", "nothing. And a room that", "leaned in instead of", "checking out."].map((l, i) => <span key={l} className="sl-type" style={at(0.5 + i * 0.62)}>{l}</span>)}
-            </p>
-          </div>
-        </div>
-      );
-    case 6:
-      return (
-        <div className="sl-scene sl-s-review">
-          <div className="sl-page">
-            <p>For years I thought silence meant I’d lost them. <span className="sl-flag">Then Denver.</span> Twelve seconds of nothing. And a room that leaned in instead of checking out.</p>
-          </div>
-          <div className="sl-ednote sl-rise" style={at(1.7)}>
-            <small>Editor’s note</small>
-            This is your best moment, and it goes by too fast. What happened in Denver?
-          </div>
-        </div>
-      );
-    case 7:
-      return (
-        <div className="sl-scene sl-s-interview">
-          <div className="sl-ask sl-rise" style={at(0.2)}>
-            <small>T.H.E.O</small>
-            You said the silence saved you. What happened in Denver?
-          </div>
-          <div className="sl-say sl-rise" style={at(1.7)}>
-            <Wave n={14} />
-            <span className="sl-fade" style={at(2.4)}>“Two thousand people, and I lost my place.”</span>
-          </div>
-        </div>
-      );
-    default:
-      return (
-        <div className="sl-scene sl-s-final">
-          <div className="sl-page">
-            <p>For years I thought silence meant I’d lost them. Then Denver. <span className="sl-insert">Two thousand people, and I lost my place.</span> Twelve seconds of nothing. And a room that leaned in instead of checking out.</p>
-            <span className="sl-from sl-pop" style={at(2.1)}>From your answer</span>
-          </div>
-          <span className="sl-ok sl-pop" style={at(3.2)}>✓ You have the last word</span>
-        </div>
-      );
-  }
-}
+/** Dana acting out each step. */
+const SCENES = [BookScene, TalkScene, FixScene, PlanScene, IdeasScene, DraftScene, ReviewScene, AnswerScene, FinalScene];
 
 export default function StepLoop() {
   // `turn` counts every scene change, so tapping the scene that is already on
@@ -171,6 +56,7 @@ export default function StepLoop() {
   }, []);
 
   const go = (next: number) => setScene((s) => ({ n: next, turn: s.turn + 1 }));
+  const Scene = SCENES[n];
   const step = n > 0 ? HOW_STEPS[n - 1] : null;
 
   return (
@@ -216,7 +102,7 @@ export default function StepLoop() {
             <p>{step ? step.short : "One 38-minute keynote. Eight steps."}</p>
           </div>
           <div className="sl-stage" aria-hidden="true">
-            <Scene key={turn} n={n} />
+            <Scene key={turn} />
           </div>
         </div>
       </div>

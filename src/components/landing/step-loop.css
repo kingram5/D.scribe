@@ -1,6 +1,6 @@
 /* The home page's self-playing eight-step loop. See StepLoop.tsx. */
 .sl-wrap { max-width: 1080px; margin: 0 auto; }
-.sl-card { background: #F4F1E8; color: #2C2419; border-radius: 22px; padding: 14px 32px 32px; box-shadow: 0 32px 80px rgba(0,0,0,0.45); text-align: left; }
+.sl-card { color: #2C2419; text-align: left; }
 
 .sl-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .sl-dots { display: flex; flex: 1; max-width: 520px; justify-content: space-between; }
@@ -19,7 +19,7 @@
 .sl-eyebrow { display: block; font: 700 13px/1.2 var(--font-manrope), sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: #8F5224; margin-bottom: 10px; }
 .sl-text h3 { font-family: var(--font-playfair), serif; font-weight: 500; font-size: 56px; line-height: 1.04; margin: 0 0 14px; color: #2C2419; text-wrap: balance; }
 .sl-text p { font: 500 20px/1.45 var(--font-manrope), sans-serif; color: #5C5542; margin: 0; }
-.sl-stage { height: 380px; border-radius: 16px; background: #EAE4D6; overflow: hidden; position: relative; }
+.sl-stage { height: 440px; position: relative; }
 .sl-hold .sl-clock i, .sl-hold .sl-stage * { animation-play-state: paused !important; }
 
 /* shared with dana.css */
@@ -29,21 +29,21 @@
 @keyframes sl-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes sl-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 
-/* under the card */
+/* under the loop */
 .sl-under { text-align: center; margin-top: 18px; }
-.sl-story-link { appearance: none; background: none; border: 1px solid rgba(230,193,139,0.5); border-radius: 9999px; color: #F9F7F2; min-height: 48px; padding: 0 22px; display: inline-flex; align-items: center; gap: 10px; font: 600 16px/1 var(--font-manrope), sans-serif; cursor: pointer; }
-.sl-story-link svg { color: #E6C18B; }
-.sl-story-link span { font-weight: 500; font-size: 14px; color: #BDB3A5; }
-.sl-story-link:hover { border-color: #E6C18B; }
-.sl-story-link:focus-visible { outline: 2px solid #E6C18B; outline-offset: 3px; }
-.sl-example { font: 400 13px/1.4 var(--font-manrope), sans-serif; color: #A89F94; margin: 10px 0 0; }
+.sl-story-link { appearance: none; background: none; border: 1px solid rgba(143,82,36,0.45); border-radius: 9999px; color: #2C2419; min-height: 48px; padding: 0 22px; display: inline-flex; align-items: center; gap: 10px; font: 600 16px/1 var(--font-manrope), sans-serif; cursor: pointer; }
+.sl-story-link svg { color: #A85B2A; }
+.sl-story-link span { font-weight: 500; font-size: 14px; color: #6B644F; }
+.sl-story-link:hover { border-color: #8F5224; }
+.sl-story-link:focus-visible { outline: 2px solid #8F5224; outline-offset: 3px; }
+.sl-example { font: 400 13px/1.4 var(--font-manrope), sans-serif; color: #6B644F; margin: 10px 0 0; }
 .sl-all { max-width: 720px; margin: 14px auto 0; text-align: left; }
-.sl-all summary { cursor: pointer; text-align: center; min-height: 44px; line-height: 44px; font: 600 15px/44px var(--font-manrope), sans-serif; color: #E6C18B; }
-.sl-all ol { list-style: decimal; padding: 0 0 0 26px; margin: 8px 0 0; color: #C17A47; }
+.sl-all summary { cursor: pointer; text-align: center; min-height: 44px; line-height: 44px; font: 600 15px/44px var(--font-manrope), sans-serif; color: #8F5224; }
+.sl-all ol { list-style: decimal; padding: 0 0 0 26px; margin: 8px 0 0; color: #8F5224; }
 .sl-all li { padding: 8px 0 8px 6px; }
 .sl-all .sl-all-end { list-style: "✓  "; }
-.sl-all h3 { font: 700 19px/1.3 var(--font-playfair), serif; color: #F9F7F2; margin: 0 0 2px; }
-.sl-all p { font: 400 16px/1.6 var(--font-lora), serif; color: #BDB3A5; margin: 0; }
+.sl-all h3 { font: 700 19px/1.3 var(--font-playfair), serif; color: #2C2419; margin: 0 0 2px; }
+.sl-all p { font: 400 16px/1.6 var(--font-lora), serif; color: #5C5542; margin: 0; }
 
 /* Dana's film: only loads when someone asks for it */
 .sl-story { border: 0; padding: 0; background: none; margin: auto; max-width: none; max-height: none; overflow: visible; }
@@ -52,18 +52,17 @@
 .sl-story-close { position: absolute; top: 8px; right: 8px; z-index: 1; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(26,20,14,0.75); color: #F9F7F2; font-size: 18px; cursor: pointer; }
 
 @media (max-width: 860px) {
-  .sl-card { padding: 6px 14px 14px; border-radius: 18px; }
   .sl-dots span { width: 27px; height: 27px; }
   .sl-clock { margin: 0 0 12px; }
   .sl-body { grid-template-columns: 1fr; gap: 12px; }
   .sl-eyebrow { font-size: 12px; margin-bottom: 4px; }
   .sl-text h3 { font-size: 32px; margin-bottom: 4px; white-space: nowrap; }
   .sl-text p { font-size: 16px; line-height: 1.35; }
-  .sl-stage { height: 280px; border-radius: 12px; }
+  .sl-stage { height: 308px; margin: 0 -16px; }
 }
 
 @media (max-width: 350px) {
-  .sl-stage { height: 238px; }
+  .sl-stage { height: 258px; }
   .sl-dots span { width: 24px; height: 24px; font-size: 12px; }
   .sl-text h3 { font-size: 28px; }
   .sl-text p { font-size: 15px; }

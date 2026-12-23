@@ -826,7 +826,7 @@ export default function LandingV2() {
       </section>
 
       {/* ─── How it works: the self-playing loop, first thing under the hero (Kyle 2026-12-22) ─── */}
-      <section id="how-it-works" className="lv2-section lv2-how" style={{ maxWidth: 1600, margin: "0 auto", scrollMarginTop: founding ? 80 + FOUNDING_BAR_HEIGHT : 80 }}>
+      <section id="how-it-works" className="lv2-section lv2-how" style={{ scrollMarginTop: founding ? 80 + FOUNDING_BAR_HEIGHT : 80 }}>
         <h2 style={{
           fontFamily: "var(--font-playfair), serif", fontStyle: "italic",
           fontSize: "clamp(26px, 5vw, 60px)", lineHeight: 1.15, fontWeight: 400, textAlign: "center",
@@ -1341,7 +1341,8 @@ export default function LandingV2() {
         /* Stats band */
         .lv2-hero-stats { padding: clamp(24px, 5vw, 40px) clamp(16px, 6vw, 80px); }
 
-        .lv2-how { padding: 56px 40px 64px; }
+        .lv2-how { padding: 56px 40px 64px; background: #F7F0E3; color: #2C2419; overflow-x: clip; }
+        .landing-v2 .lv2-how .lv2-price-link { color: #8F5224; }
         .lv2-how h2 { margin: 0 0 28px; }
         @media (max-width: 1279px) {
           .lv2-brainstorm-wrap { margin-left: 0 !important; }

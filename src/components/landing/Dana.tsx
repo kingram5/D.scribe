@@ -50,28 +50,28 @@ function Dana({ x = -73, y = -5, s = 0.27 }: { x?: number; y?: number; s?: numbe
   );
 }
 
-/** The film's room, a desk, and whatever the scene puts in it. */
-function Room({ scene, behind, front, desk = true }: { scene: string; behind?: React.ReactNode; front?: React.ReactNode; desk?: boolean }) {
+/** Dana at her desk, straight on the page: no room and no frame (Kyle 2026-12-22:
+    "like it's just happening ON the page"). On a phone the desk runs off both sides. */
+function Room({ scene, behind, front }: { scene: string; behind?: React.ReactNode; front?: React.ReactNode }) {
   return (
-    <svg className={`dn ${scene}`} viewBox="0 0 340 280" aria-hidden="true">
+    <svg className={`dn ${scene}`} viewBox="0 0 340 274" aria-hidden="true">
       <defs>
-        <radialGradient id="dn-glow"><stop offset="0" stopColor="#FFD58A" stopOpacity="0.75" /><stop offset="1" stopColor="#FFD58A" stopOpacity="0" /></radialGradient>
-        <linearGradient id="dn-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#C08457" /><stop offset="0.3" stopColor="#A96D43" /><stop offset="1" stopColor="#8F5836" /></linearGradient>
+        <radialGradient id="dn-glow"><stop offset="0" stopColor="#FFD58A" stopOpacity="0.5" /><stop offset="1" stopColor="#FFD58A" stopOpacity="0" /></radialGradient>
+        <linearGradient id="dn-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#C08457" /><stop offset="0.35" stopColor="#A96D43" /><stop offset="1" stopColor="#8F5836" /></linearGradient>
+        <linearGradient id="dn-under" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#5A3524" stopOpacity="0.22" /><stop offset="1" stopColor="#5A3524" stopOpacity="0" /></linearGradient>
+        <clipPath id="dn-above"><rect x="-120" y="-60" width="580" height="314" /></clipPath>
         <linearGradient id="dn-cover" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#4F5A3E" /><stop offset="0.09" stopColor="#6B7752" /><stop offset="0.14" stopColor="#5C6848" /><stop offset="1" stopColor="#7A8560" /></linearGradient>
       </defs>
-      {/* mirrored either side, so a tablet-wide stage has no bare edges */}
-      {["translate(-119 0) scale(-1 1)", "translate(839 0) scale(-1 1)", undefined].map((t, i) => <image key={i} transform={t} href="/loop/room.webp" x="-60" y="-20" width="480" height="320" preserveAspectRatio="none" />)}
-      <ellipse cx="225" cy="110" rx="190" ry="150" fill="url(#dn-glow)" />
-      {behind}
-      <Dana />
-      {desk && (
-        <g>
-          <rect x="-400" y="252" width="1140" height="80" fill="url(#dn-wood)" />
-          <path d="M-400 253.5H740" stroke="#D9A273" strokeWidth="3" />
-          <path d="M-20 266Q60 262 130 267M170 272Q250 268 350 272" stroke="#7F4C2E" strokeWidth="1.5" fill="none" opacity="0.5" />
-        </g>
-      )}
-      {front}
+      <ellipse cx="170" cy="135" rx="230" ry="150" fill="url(#dn-glow)" />
+      <g className="dn-set">{behind}</g>
+      <g clipPath="url(#dn-above)"><Dana /></g>
+      <g>
+        <rect x="-36" y="266" width="412" height="12" rx="6" fill="url(#dn-under)" />
+        <rect x="-42" y="252" width="424" height="16" rx="5" fill="url(#dn-wood)" />
+        <path d="M-37 253.2H377" stroke="#D9A273" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M-20 260Q60 257.5 130 260.5M170 262.5Q250 260 350 262" stroke="#7F4C2E" strokeWidth="1.2" fill="none" opacity="0.5" />
+      </g>
+      <g className="dn-set">{front}</g>
     </svg>
   );
 }
@@ -96,10 +96,10 @@ function Screen({ title, children }: { title: string; children: React.ReactNode 
 function Bubble({ x, y, w, lines, theo, at }: { x: number; y: number; w: number; lines: string[]; theo?: boolean; at: number }) {
   const top = theo ? 14 : 0;
   const h = lines.length * 18 + 14 + top;
-  const fill = theo ? "#3E2A26" : "#FFFBF2";
+  const fill = theo ? "#3E2A26" : "#FFFFFF";
   return (
     <g className={theo ? "dn-bub dn-bub-theo" : "dn-bub dn-bub-dana"} style={{ animationDelay: `${at}s` }}>
-      <rect x={x + 2} y={y + 3} width={w} height={h} rx="14" fill="#5A3524" opacity="0.16" />
+      <rect x={x + 2} y={y + 3} width={w} height={h} rx="14" fill="#5A3524" opacity="0.2" />
       <path d={theo ? `M${x + w - 18} ${y + h - 12}Q${x + w - 2} ${y + h} ${x + w + 8} ${y + h + 5}Q${x + w} ${y + h - 8} ${x + w - 1} ${y + h - 20}Z` : `M${x + 4} ${y + h - 24}Q${x - 2} ${y + h - 14} ${x - 13} ${y + h - 9}Q${x + 2} ${y + h - 4} ${x + 18} ${y + h - 7}Z`} fill={fill} />
       <rect x={x} y={y} width={w} height={h} rx="14" fill={fill} />
       {theo && <text x={x + 12} y={y + 17} className="dn-name">T.H.E.O</text>}
@@ -192,19 +192,17 @@ export function PlanScene() {
       scene="dn-s3"
       behind={
         <g>
-          <rect x="178" y="17" width="158" height="222" rx="13" fill="#2A1813" opacity="0.14" />
-          <rect x="175" y="13" width="158" height="222" rx="13" fill="#FFF9ED" />
           <text x="188" y="39" className="dn-label">Chapters</text>
           <text x="320" y="39" textAnchor="end" className="dn-label dn-val dn-pop" style={later(1.15)}>8</text>
           {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <rect key={i} className="dn-pop" style={later(0.35 + i * 0.09)} x={188 + i * 16.6} y="49" width="13.5" height="22" rx="3" fill="#C1653F" />)}
-          <path d="M188 86H320M188 157H320" stroke="#EADDC4" strokeWidth="1.5" />
+          <path d="M188 86H320M188 157H320" stroke="#DECDAE" strokeWidth="1.5" />
           <text x="188" y="109" className="dn-label">Words each</text>
           <text x="320" y="109" textAnchor="end" className="dn-label dn-val dn-pop" style={later(2.45)}>1,500</text>
-          <path d="M190 130H318" stroke="#EADDC4" strokeWidth="7" strokeLinecap="round" />
+          <path d="M190 130H318" stroke="#E3D3B4" strokeWidth="7" strokeLinecap="round" />
           <path className="dn-slide" d="M190 130H270" stroke="#C1653F" strokeWidth="7" strokeLinecap="round" />
           <circle className="dn-knob" cx="270" cy="130" r="9" fill="#FFF9ED" stroke="#C1653F" strokeWidth="4" />
           <text x="188" y="180" className="dn-label">Reader</text>
-          <rect x="188" y="190" width="132" height="30" rx="15" fill="#F2E7D2" />
+          <rect x="188" y="190" width="132" height="30" rx="15" fill="#E9DABF" />
           <rect className="dn-choose" x="188" y="190" width="132" height="30" rx="15" fill="#C1653F" />
           <text x="254" y="210" textAnchor="middle" className="dn-label dn-chosen">Leadership</text>
         </g>
@@ -296,7 +294,7 @@ export function AnswerScene() {
       front={
         <>
           <Bubble theo x={182} y={16} w={146} lines={["What happened", "in Denver?"]} at={0.25} />
-          {[0, 1, 2].map((i) => <circle key={i} className="dn-think" style={later(1.2 + i * 0.22)} cx={172 + i * 14} cy={110 - i * 7} r={3.5 + i * 1.5} fill="#FFFBF2" />)}
+          {[0, 1, 2].map((i) => <circle key={i} className="dn-think" style={later(1.2 + i * 0.22)} cx={172 + i * 14} cy={110 - i * 7} r={3.5 + i * 1.5} fill="#D9B98C" />)}
           <Bubble x={176} y={112} w={152} lines={["Two thousand", "people, and I lost", "my place."]} at={2.5} />
           <g className="dn-wave">{[10, 20, 32, 18, 38, 26, 14, 34, 22, 40, 24, 12, 28, 16].map((h, i) => <rect key={i} style={later(-i * 0.13)} x={182 + i * 10.3} y={216 - h / 2} width="5" height={h} rx="2.5" fill="#C1653F" />)}</g>
         </>

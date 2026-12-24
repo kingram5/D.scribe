@@ -1215,16 +1215,6 @@ input[type=range] {
     font-size: 32px !important;
   }
 
-  /* Pipeline section */
-  .lv2-pipeline-grid {
-    grid-template-columns: 1fr !important;
-    gap: 0 !important;
-  }
-  /* Hide the complex 1122px dashboard mock on mobile */
-  .lv2-dashboard-wrap {
-    display: none !important;
-  }
-
   /* Human + AI grid */
   .lv2-humanai-grid {
     grid-template-columns: 1fr !important;

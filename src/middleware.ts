@@ -141,6 +141,6 @@ export const config = {
     // and Vercel's own /_vercel/* paths (2026-11-25: Web Analytics loads
     // /_vercel/insights/script.js and posts page views there; run through the
     // middleware, an anonymous visitor's request would be rewritten to a 404).
-    "/((?!_next/static|_next/image|_vercel/|favicon.ico|api/|google3076b7654c75013e\\.html|.*\\.mp4$|.*\\.webm$|.*\\.jpg$|.*\\.png$|.*\\.svg$|.*\\.ico$).*)",
+    "/((?!_next/static|_next/image|_vercel/|favicon.ico|api/|google3076b7654c75013e\\.html|.*\\.mp4$|.*\\.webm$|.*\\.jpg$|.*\\.png$|.*\\.webp$|.*\\.svg$|.*\\.ico$).*)",
   ],
 };

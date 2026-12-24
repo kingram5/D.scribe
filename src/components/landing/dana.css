@@ -1,0 +1,30 @@
+/* Dana acting out the steps (Dana.tsx, DanaScenes.tsx). Rig units are the film art's. */
+.dn { overflow: visible; position: absolute; inset: 0; width: 100%; height: 100%; font-family: var(--font-manrope), sans-serif; }
+/* she stays put between steps; only the props around her change */
+.dn-set { animation: sl-fade 0.3s ease-out both; }
+.dn-line { font: 600 14.5px var(--font-manrope), sans-serif; fill: #3A2220; }
+.dn-line-theo { fill: #FFF3DC; }
+.dn-name { font: 700 10.5px var(--font-manrope), sans-serif; letter-spacing: 0.1em; fill: #F0B184; }
+.dn-name-page { fill: #96482B; text-transform: uppercase; }
+.dn-read { font: 500 15.5px var(--font-lora), serif; fill: #3A2220; }
+.dn-title { font: 600 14.5px var(--font-playfair), serif; fill: #3A2220; }
+.dn-label { font: 700 14px var(--font-manrope), sans-serif; fill: #3A2220; }
+.dn-cover-text text { font: 600 15.5px var(--font-playfair), serif; fill: #FFF3DC; }
+.dn-cover-text .dn-author { font: 700 9.5px var(--font-manrope), sans-serif; letter-spacing: 0.04em; }
+
+/* where each part hinges */
+.dn-head { transform-origin: 590px 545px; }
+.dn-lean { transform-origin: 580px 1000px; }
+.dn-arm { transform-origin: 745px 650px; }
+.dn-fore { transform-origin: 822px 858px; }
+.dn-brow-l { transform-origin: 518px 354px; }
+.dn-brow-r { transform-origin: 627px 344px; }
+.dn-talk { transform-origin: 581px 457px; }
+.dn-eyes { transform-origin: 578px 387px; animation: dn-blink 5.2s linear both; }
+@keyframes dn-blink { 0%, 16%, 19%, 60%, 63%, 100% { transform: scaleY(1); } 17.5%, 61.5% { transform: scaleY(0.08); } }
+.dn-frown, .dn-talk, .dn-oh { opacity: 0; }
+
+/* props */
+.dn-rec { animation: dn-rec 1s ease-in-out infinite alternate; }
+@keyframes dn-rec { from { opacity: 1; } to { opacity: 0.25; } }
+@keyframes dn-mouth { from { transform: scale(0.74, 0.32); } to { transform: scale(1, 1); } }

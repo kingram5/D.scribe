@@ -1,15 +1,15 @@
 "use client";
-/** The painted scenes: a silent film clip of Dana with the words drawn over it in code (Kyle 2026-12-24). */
+/**
+ * The painted scenes: a silent film clip of Dana with the words drawn over it in code (Kyle 2026-12-24).
+ * Each film starts on the last picture of the one before it, so the scenes play as one shot, no fades.
+ */
 import { createContext, useContext, useEffect, useRef } from "react";
 import { In, M, T, type F } from "./dana-kit";
 
 /** False while the loop is paused or off screen, so the film stops with the bar. */
 export const Playing = createContext(true);
 
-/* where the film sits in the scene's own units: the frame is 370 wide, its bottom edge is the front of the desk */
-const X = -15, Y = 38, W = 370, H = 230;
-
-export function Clip({ name, from, next, children }: { name: string; from?: string; next?: string; children?: React.ReactNode }) {
+export function Clip({ name, next, children }: { name: string; next?: string; children?: React.ReactNode }) {
   const film = useRef<HTMLVideoElement>(null);
   const playing = useContext(Playing);
   useEffect(() => {
@@ -23,9 +23,6 @@ export function Clip({ name, from, next, children }: { name: string; from?: stri
     <div className="dc">
       <div className="dc-film">
         <video ref={film} src={`/loop/${name}.mp4`} poster={`/loop/${name}.webp`} muted playsInline preload="auto" tabIndex={-1} />
-        {/* the last picture of the scene before, fading off, so she never blinks out */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {from && <img className="dc-from" src={`/loop/${from}-end.webp`} alt="" />}
         {next && <video className="dc-next" src={`/loop/${next}.mp4`} muted playsInline preload="auto" tabIndex={-1} />}
       </div>
       <svg className="dn" viewBox="0 -58 340 332" aria-hidden="true">{children}</svg>
@@ -60,5 +57,3 @@ export function Reply({ at, says }: { at: number; says: string[] }) {
     </In>
   );
 }
-/** Film position (0 to 1 across and down the original frame) to scene units. */
-export const at = (fx: number, fy: number) => ({ x: X + fx * W, y: Y + (fy / 0.93) * H });

@@ -3,7 +3,7 @@
  * The home loop's script (Kyle's words, 2026-12-24): Dana and T.H.E.O. talk her
  * book out, one scene per step. Each scene is as long as its lines take to read.
  */
-import { Ask, at, Clip, Reply } from "./DanaClip";
+import { Ask, Clip, Reply } from "./DanaClip";
 import { Dur, frames, In, M, Mic, Paper, S, Swipe, T, Wave, type Act, type F, type N, type XY } from "./dana-kit";
 
 type Line = { who: "theo" | "dana"; says: string[]; wait?: number; hold?: number };
@@ -133,19 +133,11 @@ export function HerBook({ x, y, k = 1 }: { x: number; y: number; k?: number }) {
 const Grip = ({ x }: { x: number }) => <g transform={`translate(${x} 212) scale(.8)`} fill="#B5714F" stroke="#8A4F3A" strokeWidth=".9" strokeLinejoin="round">{[0, 7.4, 14.6, 21.4].map((y, i) => <path key={y} d={`M-4 ${y}H${[9, 11.5, 11, 8.500][i]}Q${[14, 16.5, 16, 13][i]} ${y + 3.6} ${[9, 11.5, 11, 8.5][i]} ${y + 7}H-4Z`} />)}</g>;
 
 /* ================= the scenes ================= */
-const cover = at(0.792, 0.5);
-const Open = () => (
-  <Clip name="dana-open" next="dana-upload">
-    <g className="dn-cover-text">
-      <text x={cover.x} y={at(0, 0.465).y} textAnchor="middle" style={{ fontSize: 11.4 }}>The Art of</text>
-      <text x={cover.x} y={at(0, 0.525).y} textAnchor="middle" style={{ fontSize: 11.4 }}>Being Heard</text>
-      <text x={cover.x} y={at(0, 0.795).y} textAnchor="middle" className="dn-author" style={{ fontSize: 7.8 }}>Dana Whitfield</text>
-    </g>
-  </Clip>
-);
+/** The film ends on the first picture of Upload's: her book slides off, his tablet slides in. The title is painted on it. */
+const Open = () => <Clip name="dana-open" next="dana-upload" />;
 
 const t1 = plan([{ who: "theo", says: ["What do people misunderstand", "about communication?"], wait: 0.4 }, { who: "dana", says: ["They focus on being", "heard, not listening."] }]);
-const Upload = () => <Clip name="dana-upload" from="dana-open"><Ask at={t1[0].at} up={t1[1].at} says={t1[0].says} /><Reply at={t1[1].at} says={t1[1].says} /></Clip>;
+const Upload = () => <Clip name="dana-upload"><Ask at={t1[0].at} up={t1[1].at} says={t1[0].says} /><Reply at={t1[1].at} says={t1[1].says} /></Clip>;
 
 const t2 = plan([
   { who: "theo", says: ["Here’s a transcript of everything", "we just talked about."] }, { who: "dana", says: ["We covered", "quite a bit."], hold: 0.2 },
@@ -239,7 +231,7 @@ const Final = () => {
   );
 };
 
-const LIST: [() => React.JSX.Element, number][] = [[Open, 5], [Upload, t1[1].next], [Transcribe, t2[3].next], [Structure, t3[3].next], [Analyze, t4[1].next], [Draft, t5[1].next], [Review, t6[1].next], [Interview, t7[1].next], [Final, t8[2].next]];
+const LIST: [() => React.JSX.Element, number][] = [[Open, 5.3], [Upload, t1[1].next], [Transcribe, t2[3].next], [Structure, t3[3].next], [Analyze, t4[1].next], [Draft, t5[1].next], [Review, t6[1].next], [Interview, t7[1].next], [Final, t8[2].next]];
 /** Scene 0 is the opening; scenes 1 to 8 are the steps. */
 export const SCENE_MS = LIST.map(([, s]) => Math.round(s * 1000));
 export const SCENES = LIST.map(([Sc, s]) => { const Timed = () => <Dur.Provider value={s}><Sc /></Dur.Provider>; return Timed; });

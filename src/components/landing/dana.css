@@ -28,3 +28,12 @@
 .dn-rec { animation: dn-rec 1s ease-in-out infinite alternate; }
 @keyframes dn-rec { from { opacity: 1; } to { opacity: 0.25; } }
 @keyframes dn-mouth { from { transform: scale(0.74, 0.32); } to { transform: scale(1, 1); } }
+
+/* the painted scenes (DanaClip.tsx): film under, words over, both on the 340 x 332 scene box */
+.dc { position: absolute; inset: 0; margin: auto; height: 100%; max-width: 100%; aspect-ratio: 340 / 332; }
+.dc-film { position: absolute; max-width: none !important; left: -4.41%; width: 108.82%; top: 28.92%; height: 69.28%; border-radius: 0 0 12px 12px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%); mask-image: linear-gradient(to bottom, transparent, #000 14%); }
+.dc-film video, .dc-film img { max-width: none !important; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.landing-v2 .dc-film video { display: block; } /* the page hides films for reduced motion; this one holds its last picture instead */
+.dc-film .dc-next { visibility: hidden; }
+.dc-from { animation: dc-from 0.35s ease-out both; }
+@keyframes dc-from { from { opacity: 1; } to { opacity: 0; } }

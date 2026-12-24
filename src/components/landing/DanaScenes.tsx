@@ -3,6 +3,7 @@
  * The home loop's script (Kyle's words, 2026-12-24): Dana and T.H.E.O. talk her
  * book out, one scene per step. Each scene is as long as its lines take to read.
  */
+import { Ask, at, Clip, Reply } from "./DanaClip";
 import { Dur, frames, In, M, Mic, Paper, S, Swipe, T, Wave, type Act, type F, type N, type XY } from "./dana-kit";
 
 type Line = { who: "theo" | "dana"; says: string[]; wait?: number; hold?: number };
@@ -132,10 +133,19 @@ export function HerBook({ x, y, k = 1 }: { x: number; y: number; k?: number }) {
 const Grip = ({ x }: { x: number }) => <g transform={`translate(${x} 212) scale(.8)`} fill="#B5714F" stroke="#8A4F3A" strokeWidth=".9" strokeLinejoin="round">{[0, 7.4, 14.6, 21.4].map((y, i) => <path key={y} d={`M-4 ${y}H${[9, 11.5, 11, 8.500][i]}Q${[14, 16.5, 16, 13][i]} ${y + 3.6} ${[9, 11.5, 11, 8.5][i]} ${y + 7}H-4Z`} />)}</g>;
 
 /* ================= the scenes ================= */
-const Open = () => <S view="0 -58 340 332" act={{ r: [[0, -60], [[0.6, 2.2], -2], [2.7, -9], [3.2, -2]], head: [[0, -2], [[0.7, 1.6], 3], [2.2, -1]], look: [[0, 0, 0], [[0.5, 1.5], 12, 2], [1.9, 0, 0]] }} behind={<In at={0.1} how="up"><ellipse cx="268" cy="253" rx="74" ry="6" fill="#5A3524" opacity="0.28" /><HerBook x={202} y={48} k={1.1} /></In>} />;
+const cover = at(0.792, 0.5);
+const Open = () => (
+  <Clip name="dana-open" next="dana-upload">
+    <g className="dn-cover-text">
+      <text x={cover.x} y={at(0, 0.465).y} textAnchor="middle" style={{ fontSize: 11.4 }}>The Art of</text>
+      <text x={cover.x} y={at(0, 0.525).y} textAnchor="middle" style={{ fontSize: 11.4 }}>Being Heard</text>
+      <text x={cover.x} y={at(0, 0.795).y} textAnchor="middle" className="dn-author" style={{ fontSize: 7.8 }}>Dana Whitfield</text>
+    </g>
+  </Clip>
+);
 
 const t1 = plan([{ who: "theo", says: ["What do people misunderstand", "about communication?"], wait: 0.4 }, { who: "dana", says: ["They focus on being", "heard, not listening."] }]);
-const Upload = () => <Scene first turns={t1} front={<Mic />} />;
+const Upload = () => <Clip name="dana-upload" from="dana-open"><Ask at={t1[0].at} up={t1[1].at} says={t1[0].says} /><Reply at={t1[1].at} says={t1[1].says} /></Clip>;
 
 const t2 = plan([
   { who: "theo", says: ["Here’s a transcript of everything", "we just talked about."] }, { who: "dana", says: ["We covered", "quite a bit."], hold: 0.2 },

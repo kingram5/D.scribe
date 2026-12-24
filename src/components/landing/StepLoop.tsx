@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Playing } from "./DanaClip";
 import { SCENES, SCENE_MS } from "./DanaScenes";
 import "./step-loop.css";
 import "./dana.css";
@@ -103,7 +104,7 @@ export default function StepLoop() {
             <p>{step ? step.short : "Watch Dana turn her expertise into polished chapters."}</p>
           </div>
           <div className="sl-stage" aria-hidden="true">
-            <Scene key={turn} />
+            <Playing.Provider value={onScreen && !stopped}><Scene key={turn} /></Playing.Provider>
           </div>
         </div>
       </div>

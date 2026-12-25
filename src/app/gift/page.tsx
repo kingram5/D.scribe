@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { GiftBuyForm } from "@/components/gift/GiftBuyForm";
+import StepLoop from "@/components/landing/StepLoop";
 import { GIFT_BOOKS, GIFT_DAYS, GIFT_INK, GIFT_ON_PROMO, GIFT_PRICE_CENTS, GIFT_PROMO_LABEL, GIFT_REGULAR_PRICE_CENTS, GIFT_VOICE } from "@/lib/gift-rules";
 import { giftSeasonCopy } from "@/lib/gift-season";
 import { SITE_URL } from "@/lib/site";
@@ -52,6 +53,24 @@ function GiftButton({ marginTop }: { marginTop: number }) {
 
 const Section = ({ children }: { children: ReactNode }) => <section style={{ marginTop: 56 }}>{children}</section>;
 
+// The home page's demo loop on its cream band, full width, fading in and out of
+// this page's brown (Kyle 2026-12-24). The loop is styled for cream only.
+const CREAM = "#F7F0E3";
+const fade = (to: "top" | "bottom") => `linear-gradient(to ${to}, #2C2419, #4F3A28 22%, #836549 42%, #B4967A 60%, #DAC5AB 77%, #EFE4D2 90%, ${CREAM})`;
+
+function GiftDemo() {
+  return (
+    <section aria-labelledby="gift-demo" style={{ width: "100vw", marginLeft: "calc(50% - 50vw)", marginTop: 40 }}>
+      <div aria-hidden="true" style={{ height: 110, background: fade("bottom") }} />
+      <div style={{ background: CREAM, color: "#2C2419", padding: "20px 16px 32px" }}>
+        <h2 id="gift-demo" style={{ ...h2Style, fontSize: "clamp(26px, 4.4vw, 46px)", textAlign: "center", margin: "0 0 16px" }}>Here&apos;s how it works for them</h2>
+        <StepLoop />
+      </div>
+      <div aria-hidden="true" style={{ height: 110, background: fade("top") }} />
+    </section>
+  );
+}
+
 const Mail = () => <a href="mailto:kyle@d-scribe.app" style={{ color: BODY, whiteSpace: "nowrap" }}>kyle@d-scribe.app</a>;
 
 function keepGoing(foundingPrice: number | null): string {
@@ -90,7 +109,7 @@ export default async function GiftPage() {
     "The code never expires. No card needed from them.",
   ];
   return (
-    <main style={{ minHeight: "100dvh", backgroundColor: "#2C2419", color: INK, padding: "clamp(16px, 4vw, 56px) 20px 64px" }}>
+    <main style={{ minHeight: "100dvh", backgroundColor: "#2C2419", color: INK, padding: "clamp(16px, 4vw, 56px) 20px 64px", overflowX: "clip" }}>
       <div style={{ maxWidth: 620, margin: "0 auto" }}>
         {/* The pill is the one buy button the cookie banner can never cover on a short phone screen: keep it. */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 36 }}>
@@ -138,6 +157,8 @@ export default async function GiftPage() {
           sizes="(max-width: 660px) 92vw, 620px"
           style={{ display: "block", width: "100%", height: "auto", borderRadius: 12, marginTop: 32, boxShadow: "0 10px 30px rgba(0,0,0,0.35)" }}
         />
+
+        <GiftDemo />
 
         <Section>
           <h2 style={h2Style}>What you get the minute you pay</h2>

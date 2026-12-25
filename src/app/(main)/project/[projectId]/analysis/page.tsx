@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { setGenerationBusy } from "@/lib/generation-guard";
-import { KeyPoint, VoiceProfile, Chapter, Audience } from "@/types";
+import { KeyPoint, VoiceProfile, Chapter, Audience, Transcript } from "@/types";
+import { loadProgress, postPatiently, saveProgress, setVoiceOwed, unreadRecordings, voiceOwed } from "@/lib/analysis-queue";
 import dynamic from "next/dynamic";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
@@ -31,6 +32,16 @@ interface AnalysisData {
   key_points: KeyPoint[];
   chapters: Chapter[];
   voice_profile: VoiceProfile | null;
+  transcripts: Transcript[];
+}
+
+function toAnalysisData(project: Partial<AnalysisData>): AnalysisData {
+  return {
+    key_points: project.key_points || [],
+    chapters: project.chapters || [],
+    voice_profile: project.voice_profile ?? null,
+    transcripts: project.transcripts || [],
+  };
 }
 
 // The model returns voice-profile fields as either a string or a string[], and stored rows carry
@@ -112,11 +123,7 @@ export default function AnalysisPage() {
     fetch(`/api/project/${projectId}`)
       .then((r) => r.json())
       .then((project) => {
-        setData({
-          key_points: project.key_points || [],
-          chapters: project.chapters || [],
-          voice_profile: project.voice_profile,
-        });
+        setData(toAnalysisData(project));
         if (project.audience) setAudience(project.audience);
         if (project.num_chapters) setNumChapters(project.num_chapters);
         if (project.target_words_per_chapter) setTargetWords(project.target_words_per_chapter);
@@ -144,65 +151,94 @@ export default function AnalysisPage() {
         body: JSON.stringify({ audience }),
       }).catch(() => {});
 
-      // Get transcript ID — use the most recent transcript with actual content
+      // Every recording with words in it, oldest first, minus what was already read.
       const projRes = await fetch(`/api/project/${projectId}`);
-      const projData = await projRes.json();
-      const transcripts = projData.transcripts || [];
-      const validTranscript = [...transcripts]
-        .reverse()
-        .find((t: { full_text?: string; word_count?: number }) => t.full_text && (t.word_count ?? 0) > 0);
-      const transcriptId = validTranscript?.id;
-
-      if (!transcriptId) {
+      if (!projRes.ok) throw new Error("Could not load your recordings");
+      const projData = toAnalysisData(await projRes.json());
+      if (!projData.transcripts.some((t) => t.full_text && (t.word_count ?? 0) > 0)) {
         setAnalyzeError("No transcript with content found. Please upload and transcribe audio first.");
+        setInteractionVisible(false);
         setAnalyzing(false);
         return;
       }
+      const queue = unreadRecordings(projData.transcripts, projData.key_points, loadProgress(projectId));
 
-      const body = { project_id: projectId, transcript_id: transcriptId };
       const headers = { "Content-Type": "application/json" };
+      const outOfInk = () => {
+        // The upgrade pop-up lives behind the card screen, so close that first.
+        setInteractionVisible(false);
+        setShowUpgrade(true);
+        setAnalyzing(false);
+        setAnalyzeStep(null);
+      };
 
-      // Step 1: Key points — one chunk at a time
-      let chunkIndex = 0;
-      let totalChunks = 1;
-      let done = false;
-      const allTitles: string[] = [];
+      // Step 1: Key points, one part at a time, across all the recordings.
+      const totalParts = queue.reduce((n, r) => n + (r.total - r.from), 0);
+      let part = 0;
+      const knownTitles = projData.key_points.map((kp) => kp.title);
+      const newTitles: string[] = [];
+      if (queue.length > 0) setVoiceOwed(projectId, true);
 
-      while (!done) {
-        setAnalyzeStep(`Extracting key points (${chunkIndex + 1}/${totalChunks})...`);
-        const kpRes = await fetch("/api/analyze/key-points", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            ...body,
-            chunk_index: chunkIndex,
-            previous_titles: allTitles,
-          }),
-        });
-        if (!kpRes.ok) {
-          if (kpRes.status === 402) { setShowUpgrade(true); setAnalyzing(false); setAnalyzeStep(null); return; }
-          const e = await kpRes.json().catch(() => ({ error: "Key points failed" }));
-          throw new Error(e.error || "Key points failed");
+      for (const recording of queue) {
+        let chunkIndex = recording.from;
+        let foundAny = recording.from > 0;
+        let unreadable = false;
+        let done = false;
+        saveProgress(projectId, recording.id, chunkIndex);
+
+        while (!done) {
+          part++;
+          const label = `Extracting key points (${part}/${Math.max(part, totalParts)})...`;
+          setAnalyzeStep(label);
+          const readPart = async () => {
+            const res = await postPatiently("/api/analyze/key-points", {
+              project_id: projectId,
+              transcript_id: recording.id,
+              chunk_index: chunkIndex,
+              previous_titles: [...knownTitles, ...newTitles],
+            }, () => setAnalyzeStep("Catching a breath, then more key points..."));
+            if (res.ok) return res.json();
+            if (res.status === 402) return null;
+            const e = await res.json().catch(() => ({ error: "Key points failed" }));
+            throw new Error(e.error || "Key points failed");
+          };
+          let kpData = await readPart();
+          // An unreadable reply is never charged, so it gets one more try.
+          if (kpData?.parse_failed) kpData = await readPart();
+          if (!kpData) { outOfInk(); return; }
+
+          if (kpData.parse_failed) unreadable = true;
+          const titles: string[] = (kpData.key_points || []).map((kp: { title: string }) => kp.title);
+          if (titles.length > 0) {
+            foundAny = true;
+            newTitles.push(...titles);
+            setLiveKeyPoints([...newTitles]);
+          }
+          // Anything but an explicit false ends the recording: never spin.
+          done = kpData.done !== false;
+          chunkIndex++;
+          // A recording we got nothing from because the replies were unreadable
+          // stays on the list; everything else is finished for good.
+          if (!done) saveProgress(projectId, recording.id, chunkIndex);
+          else saveProgress(projectId, recording.id, unreadable && !foundAny ? 0 : "done");
+          // Left the page: stop here, the next run picks up at this point.
+          if (!pageMounted.current) return;
         }
-        const kpData = await kpRes.json();
-        totalChunks = kpData.total_chunks;
-        done = kpData.done;
-        if (kpData.key_points) {
-          allTitles.push(...kpData.key_points.map((kp: { title: string }) => kp.title));
-          setLiveKeyPoints([...allTitles]);
-        }
-        chunkIndex++;
       }
 
-      // Step 2: Voice profile
-      setAnalyzeStep("Building voice profile...");
-      const vpRes = await fetch("/api/analyze/voice-profile", { method: "POST", headers, body: JSON.stringify(body) });
-      if (!vpRes.ok) {
-        if (vpRes.status === 402) { setShowUpgrade(true); setAnalyzing(false); setAnalyzeStep(null); return; }
-        const e = await vpRes.json().catch(() => ({ error: "Voice profile failed" })); throw new Error(e.error || "Voice profile failed");
+      // Step 2: Voice profile, from the author's words in every recording.
+      // Skipped when nothing new was read and the voice is already known.
+      if (queue.length > 0 || !projData.voice_profile || voiceOwed(projectId)) {
+        setAnalyzeStep("Building voice profile...");
+        const vpRes = await postPatiently("/api/analyze/voice-profile", { project_id: projectId });
+        if (!vpRes.ok) {
+          if (vpRes.status === 402) { outOfInk(); return; }
+          const e = await vpRes.json().catch(() => ({ error: "Voice profile failed" })); throw new Error(e.error || "Voice profile failed");
+        }
+        setVoiceOwed(projectId, false);
+        const vpData = await vpRes.json().catch(() => null);
+        if (vpData?.voice_profile) setLiveTraits(deriveTraits(vpData.voice_profile));
       }
-      const vpData = await vpRes.json().catch(() => null);
-      if (vpData?.voice_profile) setLiveTraits(deriveTraits(vpData.voice_profile));
 
       // Finish the current optional card before taking the outline's guidance snapshot.
       // Authors who chose "watch Analysis" never wait at this gate.
@@ -214,8 +250,7 @@ export default function AnalysisPage() {
       setInteractionVisible(false);
 
       // Step 3: Generate outline only if no chapters exist yet (prevents wiping a custom outline)
-      const existingChapters = data?.chapters ?? [];
-      if (existingChapters.length === 0) {
+      if (projData.chapters.length === 0) {
         setAnalyzeStep("Generating chapter outline...");
         const olRes = await fetch("/api/outline", { method: "POST", headers, body: JSON.stringify({ project_id: projectId, num_chapters: numChapters }) });
         if (!olRes.ok) { const e = await olRes.json().catch(() => ({ error: "Outline failed" })); throw new Error(e.error || "Outline generation failed"); }
@@ -223,11 +258,7 @@ export default function AnalysisPage() {
 
       // Refresh data
       const project = await fetch(`/api/project/${projectId}`).then((r) => r.json());
-      setData({
-        key_points: project.key_points || [],
-        chapters: project.chapters || [],
-        voice_profile: project.voice_profile,
-      });
+      setData(toAnalysisData(project));
       setLiveChapters((project.chapters || []).map((c: { title: string }) => c.title));
       if (project.voice_profile) setLiveTraits(deriveTraits(project.voice_profile));
 
@@ -249,6 +280,13 @@ export default function AnalysisPage() {
     const assignedIds = new Set((data?.chapters ?? []).flatMap((c) => c.key_point_ids ?? []));
     return (data?.key_points ?? []).filter((kp) => !assignedIds.has(kp.id));
   }, [data]);
+
+  // Recordings added after the outline was built (or skipped before Analysis
+  // read them all). Recomputed when a run ends, so a resumed run shows what's left.
+  const unread = useMemo(
+    () => (data && !analyzing ? unreadRecordings(data.transcripts, data.key_points, loadProgress(projectId)) : []),
+    [data, analyzing, projectId]
+  );
 
   async function previewExpand() {
     setExpandState("previewing");
@@ -288,11 +326,7 @@ export default function AnalysisPage() {
       if (!res.ok) throw new Error(json.error || "Confirm failed");
       // Refresh project data
       const project = await fetch(`/api/project/${projectId}`).then((r) => r.json());
-      setData({
-        key_points: project.key_points || [],
-        chapters: project.chapters || [],
-        voice_profile: project.voice_profile,
-      });
+      setData(toAnalysisData(project));
       setExpandState("idle");
       setProposedChapters([]);
       setTab("outline");
@@ -463,6 +497,48 @@ export default function AnalysisPage() {
         </div>
 
         {/* Outline tab — interactive mind map editor */}
+        {tab === "outline" && hasChapters && unread.length > 0 && expandState === "idle" && (
+          <div data-testid="unread-recordings" style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            padding: "14px 20px",
+            marginBottom: 16,
+            background: "rgba(217,119,6,0.08)",
+            border: "1px solid rgba(217,119,6,0.2)",
+            borderRadius: 12,
+          }}>
+            <div style={{ flex: "1 1 220px" }}>
+              <p style={{ fontSize: 14, fontWeight: 600, color: "#92400e", marginBottom: 2 }}>
+                {unread.length === 1 ? "1 recording hasn't been read yet" : `${unread.length} recordings haven't been read yet`}
+              </p>
+              <p style={{ fontSize: 12, color: "#92400e" }}>
+                Reading uses Ink. Your current chapters stay as they are.
+              </p>
+              {analyzeError && <p role="alert" style={{ fontSize: 12, color: "#B3352C", marginTop: 4 }}>That didn&apos;t finish: {analyzeError}</p>}
+            </div>
+            <button
+              onClick={runAnalysis}
+              style={{
+                minHeight: 44,
+                padding: "9px 18px",
+                fontSize: 13,
+                fontWeight: 600,
+                background: "#92400e",
+                color: "#fff",
+                border: "none",
+                borderRadius: 8,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {unread.length === 1 ? "Read it" : "Read them"}
+            </button>
+          </div>
+        )}
+
         {tab === "outline" && hasChapters && unassignedKeyPoints.length > 0 && expandState === "idle" && (
           <div style={{
             display: "flex",
@@ -476,7 +552,7 @@ export default function AnalysisPage() {
           }}>
             <div>
               <p style={{ fontSize: 14, fontWeight: 600, color: "#92400e", marginBottom: 2 }}>
-                {unassignedKeyPoints.length} new key point{unassignedKeyPoints.length !== 1 ? "s" : ""} from your latest upload
+                {unassignedKeyPoints.length} new key point{unassignedKeyPoints.length !== 1 ? "s" : ""} from your recordings
               </p>
               <p style={{ fontSize: 12, color: "#b45309" }}>
                 These haven&apos;t been added to the outline yet.

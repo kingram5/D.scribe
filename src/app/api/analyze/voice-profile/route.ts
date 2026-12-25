@@ -9,7 +9,8 @@ import { checkRateLimit } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
 
-// POST /api/analyze/voice-profile — build voice profile from transcript
+// POST /api/analyze/voice-profile — build the voice profile from every recording
+// in the project, or from one when transcript_id is given (the phone app does).
 export async function POST(req: NextRequest) {
   const { user, error: authError } = await requireAuth();
   if (authError) return authError;
@@ -22,8 +23,8 @@ export async function POST(req: NextRequest) {
   }
 
   const { project_id, transcript_id } = await req.json();
-  if (!project_id || !transcript_id) {
-    return NextResponse.json({ error: "project_id and transcript_id required" }, { status: 400 });
+  if (!project_id) {
+    return NextResponse.json({ error: "project_id required" }, { status: 400 });
   }
 
   const supabase = createServerClient();
@@ -36,16 +37,30 @@ export async function POST(req: NextRequest) {
     .single();
   if (!projectOwner) return NextResponse.json({ error: "Project not found" }, { status: 404 });
 
-  const { data: transcript } = await supabase
-    .from("transcripts")
-    .select("id, full_text, segments, speaker_map")
-    .eq("id", transcript_id)
-    .eq("project_id", project_id)
-    .single();
-  if (!transcript) return NextResponse.json({ error: "Transcript not found" }, { status: 404 });
+  const columns = "id, full_text, segments, speaker_map";
+  let transcripts;
+  if (transcript_id) {
+    const { data: transcript } = await supabase
+      .from("transcripts")
+      .select(columns)
+      .eq("id", transcript_id)
+      .eq("project_id", project_id)
+      .single();
+    if (!transcript) return NextResponse.json({ error: "Transcript not found" }, { status: 404 });
+    transcripts = [transcript];
+  } else {
+    const { data, error } = await supabase
+      .from("transcripts")
+      .select(columns)
+      .eq("project_id", project_id)
+      .order("created_at");
+    if (error) return NextResponse.json({ error: "Could not load recordings" }, { status: 500 });
+    transcripts = (data || []).filter((t) => t.full_text);
+    if (transcripts.length === 0) return NextResponse.json({ error: "Transcript not found" }, { status: 404 });
+  }
 
   // Only the author's own lines once speakers are labeled (never another speaker's voice).
-  const words = voiceSourceText(transcript).split(/\s+/).filter(Boolean);
+  const words = transcripts.map(voiceSourceText).join("\n\n").split(/\s+/).filter(Boolean);
   // Nothing in the author's own voice (e.g. material their AI assistant wrote
   // down): keep the existing profile, reserve no Ink, call no model.
   if (words.length === 0) {

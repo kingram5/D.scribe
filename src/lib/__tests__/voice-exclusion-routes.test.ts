@@ -4,8 +4,8 @@ import { buildAssistantMaterial } from "@/lib/chatgpt-app/material";
 
 /**
  * The voice routes against material an AI assistant pushed in (add_to_project).
- * The analysis page sends the NEWEST transcript to voice-profile, so right
- * after a push the next Analyze click lands here with assistant-only text.
+ * The analysis page asks for a voice from the whole project, the phone app from
+ * one transcript. Either way assistant-written text must never shape the voice.
  */
 
 const m = buildAssistantMaterial({
@@ -82,6 +82,26 @@ describe("voice routes skip AI-assistant material", () => {
     expect(mocks.reserveInk).toHaveBeenCalledTimes(1);
     expect(mocks.model).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(mocks.model.mock.calls[0][1])).toContain("me, talking");
+  });
+
+  it("a whole-project voice hears every recording and still leaves the assistant's text out", async () => {
+    mocks.transcripts = [
+      { id: "tx-1", full_text: "Oldest talk, spoken by me.", segments: [], speaker_map: null },
+      assistantTx,
+      { id: "tx-2", full_text: "Newest talk, also me.", segments: [], speaker_map: null },
+    ];
+    await voiceProfile(post("/api/analyze/voice-profile", { project_id: "p" }));
+    expect(mocks.reserveInk).toHaveBeenCalledTimes(1);
+    const prompt = JSON.stringify(mocks.model.mock.calls[0][1]);
+    expect(prompt).toContain("Oldest");
+    expect(prompt).toContain("also me.");
+    expect(prompt).not.toContain("assistant recalls");
+  });
+
+  it("a whole project of assistant text keeps the existing profile and spends nothing", async () => {
+    const res = await voiceProfile(post("/api/analyze/voice-profile", { project_id: "p" }));
+    expect(await res.json()).toEqual({ voice_profile: { tone: "plain" }, skipped: "no_author_voice" });
+    expect(mocks.reserveInk).not.toHaveBeenCalled();
   });
 
   it("voice-match refuses to score against a baseline made only of assistant text", async () => {

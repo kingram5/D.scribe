@@ -14,6 +14,8 @@ import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
 import AnalysisMoments from "@/components/analysis/AnalysisMoments";
 import InkUpgradeModal from "@/components/ui/InkUpgradeModal";
+import SortReview, { type SortApproval } from "@/components/analysis/SortReview";
+import type { SortProposal } from "@/lib/point-sorting";
 
 // Code-split: the loading screen imports three.js at module scope (as a
 // namespace import, which defeats tree-shaking), so a static import shipped
@@ -117,9 +119,9 @@ export default function AnalysisPage() {
   const [targetWords, setTargetWords] = useState(3000);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [expandState, setExpandState] = useState<"idle" | "previewing" | "review" | "confirming">("idle");
-  const [proposedChapters, setProposedChapters] = useState<
-    { title: string; summary: string; narrative_arc: string; key_point_ids: string[]; included: boolean }[]
-  >([]);
+  const [proposal, setProposal] = useState<SortProposal | null>(null);
+  const [outlineUnsaved, setOutlineUnsaved] = useState(false);
+  const [sortedNote, setSortedNote] = useState<string | null>(null);
   const [expandError, setExpandError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -295,50 +297,55 @@ export default function AnalysisPage() {
     return recordingLabel(data?.audio_uploads.find((u) => u.id === uploadId)?.file_name);
   });
 
+  // The outline editor keeps its own copy of the chapters and saves it back, so
+  // it is off the page from here until the sort is saved or cancelled, and comes
+  // back with fresh data. Otherwise its next save would undo the sort.
+  async function refreshProject() {
+    const res = await fetch(`/api/project/${projectId}`);
+    if (!res.ok) throw new Error("Couldn't load your outline. Try again.");
+    setData(toAnalysisData(await res.json()));
+  }
+
   async function previewExpand() {
     setExpandState("previewing");
     setExpandError(null);
+    setSortedNote(null);
     try {
       const res = await fetch("/api/outline/expand", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectId, dry_run: true }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Preview failed");
-      setProposedChapters(
-        json.proposed_chapters.map((ch: { title: string; summary: string; narrative_arc: string; key_point_ids: string[] }) => ({
-          ...ch,
-          included: true,
-        }))
-      );
+      const json = await res.json().catch(() => ({}));
+      await refreshProject();
+      if (res.status === 402) { setShowUpgrade(true); setExpandState("idle"); return; }
+      if (!res.ok) throw new Error(json.error || "Sorting didn't finish. Try again.");
+      setProposal(json);
       setExpandState("review");
     } catch (err) {
-      setExpandError(err instanceof Error ? err.message : "Preview failed");
+      setExpandError(err instanceof Error ? err.message : "Sorting didn't finish. Try again.");
       setExpandState("idle");
     }
   }
 
-  async function confirmExpand() {
+  async function confirmExpand(approved: SortApproval) {
     setExpandState("confirming");
     setExpandError(null);
     try {
-      const toSave = proposedChapters.filter((ch) => ch.included);
       const res = await fetch("/api/outline/expand", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id: projectId, chapters: toSave }),
+        body: JSON.stringify({ project_id: projectId, additions: approved.additions, chapters: approved.chapters }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Confirm failed");
-      // Refresh project data
-      const project = await fetch(`/api/project/${projectId}`).then((r) => r.json());
-      setData(toAnalysisData(project));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Couldn't save. Try again.");
+      await refreshProject();
+      setSortedNote(approved.note);
       setExpandState("idle");
-      setProposedChapters([]);
+      setProposal(null);
       setTab("outline");
     } catch (err) {
-      setExpandError(err instanceof Error ? err.message : "Could not save chapters");
+      setExpandError(err instanceof Error ? err.message : "Couldn't save. Try again.");
       setExpandState("review");
     }
   }
@@ -549,8 +556,10 @@ export default function AnalysisPage() {
         )}
 
         {tab === "outline" && hasChapters && unassignedKeyPoints.length > 0 && expandState === "idle" && (
-          <div style={{
+          <div data-testid="points-to-sort" style={{
             display: "flex",
+            flexWrap: "wrap",
+            gap: 12,
             alignItems: "center",
             justifyContent: "space-between",
             padding: "14px 20px",
@@ -559,17 +568,20 @@ export default function AnalysisPage() {
             border: "1px solid rgba(217,119,6,0.2)",
             borderRadius: 12,
           }}>
-            <div>
+            <div style={{ flex: "1 1 220px" }}>
               <p style={{ fontSize: 14, fontWeight: 600, color: "#92400e", marginBottom: 2 }}>
-                {unassignedKeyPoints.length} new key point{unassignedKeyPoints.length !== 1 ? "s" : ""} from your recordings
+                {unassignedKeyPoints.length} key point{unassignedKeyPoints.length !== 1 ? "s aren't" : " isn't"} in your outline yet
               </p>
               <p style={{ fontSize: 12, color: "#b45309" }}>
-                These haven&apos;t been added to the outline yet.
+                We&apos;ll suggest a chapter for each one. Nothing changes until you approve. Uses Ink.
               </p>
+              {expandError && <p role="alert" style={{ fontSize: 12, color: "#B3352C", marginTop: 4 }}>{expandError}</p>}
             </div>
             <button
               onClick={previewExpand}
+              disabled={outlineUnsaved}
               style={{
+                minHeight: 44,
                 padding: "9px 18px",
                 fontSize: 13,
                 fontWeight: 600,
@@ -582,7 +594,7 @@ export default function AnalysisPage() {
                 flexShrink: 0,
               }}
             >
-              Preview New Chapters →
+              {outlineUnsaved ? "Saving your outline..." : "Sort into chapters →"}
             </button>
           </div>
         )}
@@ -606,132 +618,32 @@ export default function AnalysisPage() {
               flexShrink: 0,
             }} />
             <span style={{ fontSize: 13, color: "#92400e", fontWeight: 600 }}>
-              Generating chapter proposals...
+              Finding the right chapter for each point...
             </span>
           </div>
         )}
 
-        {tab === "outline" && (expandState === "review" || expandState === "confirming") && (
-          <div style={{
-            marginBottom: 20,
-            background: "rgba(255,255,255,0.7)",
-            border: "1px solid rgba(0,0,0,0.08)",
-            borderRadius: 14,
-            overflow: "hidden",
-          }}>
-            <div style={{ padding: "16px 20px", borderBottom: "1px solid rgba(0,0,0,0.06)" }}>
-              <p style={{ fontSize: 14, fontWeight: 700, color: "#191816" }}>
-                Proposed New Chapters
-              </p>
-              <p style={{ fontSize: 12, color: "#7a7369", marginTop: 2 }}>
-                Review and edit before adding to your outline. Uncheck any you want to skip.
-              </p>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-              {proposedChapters.map((ch, i) => (
-                <div key={i} style={{
-                  display: "flex",
-                  gap: 14,
-                  padding: "16px 20px",
-                  borderBottom: i < proposedChapters.length - 1 ? "1px solid rgba(0,0,0,0.05)" : "none",
-                  background: ch.included ? "transparent" : "rgba(0,0,0,0.02)",
-                  opacity: ch.included ? 1 : 0.5,
-                }}>
-                  <input
-                    type="checkbox"
-                    checked={ch.included}
-                    onChange={(e) => {
-                      setProposedChapters((prev) =>
-                        prev.map((c, j) => j === i ? { ...c, included: e.target.checked } : c)
-                      );
-                    }}
-                    style={{ marginTop: 3, flexShrink: 0, cursor: "pointer" }}
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <input
-                      value={ch.title}
-                      onChange={(e) => setProposedChapters((prev) =>
-                        prev.map((c, j) => j === i ? { ...c, title: e.target.value } : c)
-                      )}
-                      style={{
-                        width: "100%",
-                        fontSize: 16,
-                        fontWeight: 600,
-                        color: "#191816",
-                        border: "none",
-                        background: "transparent",
-                        outline: "none",
-                        marginBottom: 4,
-                        fontFamily: "inherit",
-                      }}
-                    />
-                    <textarea
-                      value={ch.summary}
-                      onChange={(e) => setProposedChapters((prev) =>
-                        prev.map((c, j) => j === i ? { ...c, summary: e.target.value } : c)
-                      )}
-                      rows={2}
-                      style={{
-                        width: "100%",
-                        fontSize: 16,
-                        color: "#7a7369",
-                        border: "none",
-                        background: "transparent",
-                        outline: "none",
-                        resize: "none",
-                        fontFamily: "inherit",
-                        lineHeight: 1.5,
-                      }}
-                    />
-                    <p style={{ fontSize: 11, color: "#a0978a", marginTop: 4 }}>
-                      {ch.key_point_ids.length} key point{ch.key_point_ids.length !== 1 ? "s" : ""}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            {expandError && (
-              <div style={{ padding: "10px 20px", background: "rgba(220,38,38,0.06)", borderTop: "1px solid rgba(220,38,38,0.1)" }}>
-                <p style={{ fontSize: 12, color: "#dc2626" }}>{expandError}</p>
-              </div>
-            )}
-            <div style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "flex-end",
-              gap: 10,
-              padding: "14px 20px",
-              borderTop: "1px solid rgba(0,0,0,0.06)",
-            }}>
-              <button
-                onClick={() => { setExpandState("idle"); setProposedChapters([]); setExpandError(null); }}
-                style={{ padding: "8px 16px", fontSize: 13, fontWeight: 600, background: "transparent", border: "1px solid rgba(0,0,0,0.12)", borderRadius: 8, cursor: "pointer", color: "#7a7369" }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmExpand}
-                disabled={expandState === "confirming" || proposedChapters.filter((c) => c.included).length === 0}
-                style={{
-                  padding: "8px 18px",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  background: "#191816",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: 8,
-                  cursor: expandState === "confirming" ? "wait" : "pointer",
-                  opacity: proposedChapters.filter((c) => c.included).length === 0 ? 0.4 : 1,
-                }}
-              >
-                {expandState === "confirming" ? "Saving..." : `Confirm & Add ${proposedChapters.filter((c) => c.included).length} Chapter${proposedChapters.filter((c) => c.included).length !== 1 ? "s" : ""}`}
-              </button>
-            </div>
-          </div>
+        {tab === "outline" && data && proposal && (expandState === "review" || expandState === "confirming") && (
+          <SortReview
+            proposal={proposal}
+            chapters={data.chapters}
+            keyPoints={data.key_points}
+            saving={expandState === "confirming"}
+            error={expandError}
+            onCancel={() => { setExpandState("idle"); setProposal(null); setExpandError(null); }}
+            onConfirm={confirmExpand}
+          />
         )}
 
-        {tab === "outline" && hasChapters && data && (
+        {tab === "outline" && sortedNote && expandState === "idle" && (
+          <p role="status" data-testid="sorted-note" style={{ padding: "12px 20px", marginBottom: 16, fontSize: 14, color: "#2F5D3A", background: "rgba(63,125,78,0.08)", border: "1px solid rgba(63,125,78,0.25)", borderRadius: 12 }}>
+            {sortedNote}
+          </p>
+        )}
+
+        {tab === "outline" && hasChapters && data && expandState === "idle" && (
           <OutlineEditor
+            onUnsavedChange={setOutlineUnsaved}
             projectId={projectId}
             initialChapters={data.chapters}
             initialKeyPoints={data.key_points}

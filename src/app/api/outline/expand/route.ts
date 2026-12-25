@@ -2,14 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
 import { logger } from "@/lib/logger";
-import { OUTLINE_SYSTEM, expandOutlinePrompt } from "@/lib/prompts/outline";
+import { OUTLINE_SYSTEM, sortPointsPrompt } from "@/lib/prompts/outline";
+import { canTakePoints, pointsWaiting, readApproval, readSortReply, unassignedPoints } from "@/lib/point-sorting";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 // POST /api/outline/expand
-// Body { project_id, dry_run: true }     → Claude proposes new chapters, no DB writes
-// Body { project_id, chapters: [...] }   → save provided chapters to DB
+// Body { project_id, dry_run: true }              → Claude proposes a home for each new point, no DB writes
+// Body { project_id, additions: [...], chapters: [...] } → save what the author approved
 export async function POST(req: NextRequest) {
   const { user, error: authError } = await requireAuth();
   if (authError) return authError;
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { project_id, dry_run, chapters: confirmedChapters } = body;
+  const { project_id, dry_run } = body;
 
   if (!project_id) {
     return NextResponse.json({ error: "project_id required" }, { status: 400 });
@@ -44,9 +45,7 @@ export async function POST(req: NextRequest) {
   const existingChapters = chaptersRes.data || [];
   const allKeyPoints = keyPointsRes.data || [];
 
-  // Compute unassigned key points
-  const assignedIds = new Set(existingChapters.flatMap((c) => c.key_point_ids ?? []));
-  const unassigned = allKeyPoints.filter((kp) => !assignedIds.has(kp.id));
+  const unassigned = unassignedPoints(allKeyPoints, existingChapters);
 
   if (unassigned.length === 0) {
     return NextResponse.json({ error: "No unassigned key points found." }, { status: 400 });
@@ -56,26 +55,41 @@ export async function POST(req: NextRequest) {
     ? Math.max(...existingChapters.map((c) => c.chapter_number))
     : 0;
 
-  // ── Confirm mode: save provided chapters ────────────────────────────────────
-  if (!dry_run && confirmedChapters) {
-    const targetWordsPerChapter = project.target_words_per_chapter || 2500;
+  // ── Confirm mode: save what the author approved ─────────────────────────────
+  if (!dry_run) {
+    const { additions, newChapters } = readApproval(body, unassigned.map((kp) => kp.id), existingChapters);
+    if (additions.length === 0 && newChapters.length === 0) {
+      return NextResponse.json({ error: "Nothing to add. Reload the page and try again." }, { status: 400 });
+    }
 
-    const toInsert = confirmedChapters.map(
-      (ch: { title: string; summary: string; key_point_ids: string[] }, i: number) => ({
+    // Append to each chapter's list as it is now. A written chapter keeps its
+    // status and its text: the points reach the prose when the author regenerates it.
+    for (const add of additions) {
+      const current = existingChapters.find((c) => c.id === add.chapter_id)?.key_point_ids ?? [];
+      const { error } = await supabase
+        .from("chapters")
+        .update({ key_point_ids: [...current, ...add.key_point_ids] })
+        .eq("id", add.chapter_id)
+        .eq("project_id", project_id);
+      if (error) {
+        // Safe to retry: points already placed are skipped next time.
+        logger.error("Failed to add points to a chapter", { route: "/api/outline/expand", userId: user.id, error });
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+    }
+    if (newChapters.length === 0) return NextResponse.json([]);
+
+    const targetWordsPerChapter = project.target_words_per_chapter || 2500;
+    const { data: inserted, error } = await supabase
+      .from("chapters")
+      .insert(newChapters.map((ch, i) => ({
+        ...ch,
         project_id,
         chapter_number: maxExistingNumber + i + 1,
-        title: ch.title,
-        summary: ch.summary,
-        key_point_ids: ch.key_point_ids,
         target_word_count: targetWordsPerChapter,
         sort_order: maxExistingNumber + i,
         status: "outlined",
-      })
-    );
-
-    const { data: inserted, error } = await supabase
-      .from("chapters")
-      .insert(toInsert)
+      })))
       .select();
 
     if (error) {
@@ -96,7 +110,7 @@ export async function POST(req: NextRequest) {
       }));
 
       tracker.chapter_summaries = [...(tracker.chapter_summaries || []), ...newSummaries];
-      tracker.arc_position = `After chapter ${maxExistingNumber + confirmedChapters.length}`;
+      tracker.arc_position = `After chapter ${maxExistingNumber + newChapters.length}`;
 
       await supabase
         .from("projects")
@@ -117,51 +131,61 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const numNewChapters = Math.max(1, Math.ceil(unassigned.length / 3));
-
-  const { text: raw, usage } = await askClaudeWithUsage(
-    OUTLINE_SYSTEM,
-    expandOutlinePrompt(
-      unassigned.map((kp) => ({ title: kp.title, summary: kp.summary })),
-      numNewChapters,
-      existingChapters.map((c) => ({
-        chapter_number: c.chapter_number,
-        title: c.title,
-        summary: c.summary,
-      })),
-      project.audience,
-      project.title,
-      project.voice_profile
-    ),
-    { temperature: 0.5 }
-  );
-
-  // Meter the call — outline/expand dry-run was gate-only (checked balance > 0 but never deducted).
-  await recordInkUsage(user.id, project_id, "outline", "quality", usage);
-
+  const titleOf = new Map(allKeyPoints.map((kp) => [kp.id, kp.title]));
   try {
-    const proposed = JSON.parse(cleanJson(raw));
-
-    // Map 1-based indexes → UUIDs from unassigned array
-    const mappedChapters = proposed.map(
-      (ch: { title: string; summary: string; key_point_ids: number[]; narrative_arc: string }) => ({
-        title: ch.title,
-        summary: ch.summary,
-        narrative_arc: ch.narrative_arc,
-        key_point_ids: ch.key_point_ids
-          .map((idx: number) => unassigned[idx - 1]?.id)
-          .filter(Boolean),
-      })
+    const { text: raw, usage } = await askClaudeWithUsage(
+      OUTLINE_SYSTEM,
+      sortPointsPrompt(
+        unassigned.map((kp) => ({ title: kp.title, summary: kp.summary })),
+        existingChapters.filter(canTakePoints).map((c) => ({
+          chapter_number: c.chapter_number,
+          title: c.title,
+          summary: c.summary,
+          points: (c.key_point_ids ?? []).map((id: string) => titleOf.get(id)).filter(Boolean),
+        })),
+        project.audience,
+        project.title,
+        project.voice_profile
+      ),
+      { temperature: 0.3 }
     );
+    const proposal = readSortReply(JSON.parse(cleanJson(raw)), unassigned.map((kp) => kp.id), existingChapters);
+
+    // Bill only for a proposal the author can use (parse before bill, as in /api/outline).
+    await recordInkUsage(user.id, project_id, "outline", "quality", usage);
 
     return NextResponse.json({
-      proposed_chapters: mappedChapters,
+      ...proposal,
       unassigned_count: unassigned.length,
       starts_at: maxExistingNumber + 1,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to parse expanded outline";
-    logger.error(message, { route: "/api/outline/expand", userId: user.id, error: err });
-    return NextResponse.json({ error: message }, { status: 500 });
+    logger.error("Sorting new points failed", { route: "/api/outline/expand", userId: user.id, error: err });
+    return NextResponse.json({ error: "Sorting didn't finish. Nothing was changed. Try again." }, { status: 500 });
   }
+}
+
+// GET /api/outline/expand?project_id=... → { points_waiting: { [chapter_id]: count } }
+// Written chapters whose draft doesn't include every point now in them.
+export async function GET(req: NextRequest) {
+  const { user, error: authError } = await requireAuth();
+  if (authError) return authError;
+  const projectId = req.nextUrl.searchParams.get("project_id");
+  if (!projectId) return NextResponse.json({ error: "project_id required" }, { status: 400 });
+
+  const supabase = createServerClient();
+  const { data: project } = await supabase.from("projects").select("id").eq("id", projectId).eq("user_id", user.id).single();
+  if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+
+  const [chaptersRes, pointsRes] = await Promise.all([
+    supabase.from("chapters").select("id, chapter_number, key_point_ids").eq("project_id", projectId),
+    supabase.from("key_points").select("id, created_at").eq("project_id", projectId),
+  ]);
+  const chapters = chaptersRes.data || [];
+  const { data: versions } = await supabase
+    .from("chapter_contents")
+    .select("chapter_id, version, created_at, generation_params")
+    .in("chapter_id", chapters.map((c) => c.id));
+
+  return NextResponse.json({ points_waiting: pointsWaiting(chapters, pointsRes.data || [], versions || []) });
 }

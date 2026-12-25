@@ -343,6 +343,7 @@ export async function POST(req: NextRequest) {
             audience: project.audience,
             target_words: chapter.target_word_count,
             include_enrichments: enrichments.some((e) => e.included),
+            key_point_ids: chapter.key_point_ids || [],
           },
           version: nextVersion,
         });

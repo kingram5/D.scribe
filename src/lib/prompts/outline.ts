@@ -1,4 +1,4 @@
-import { Audience, VoiceProfile, Chapter } from "@/types";
+import { Audience, VoiceProfile } from "@/types";
 import { outlineProfileBlock } from "@/lib/audience-profiles";
 
 export const OUTLINE_SYSTEM = `You are a book editor who transforms spoken content into well-structured book outlines. You understand narrative arc, chapter flow, and how to organize ideas for a reading audience.`;
@@ -52,29 +52,25 @@ Double-check your output before returning: count your chapters (must be ${numCha
   return prompt;
 }
 
-export function expandOutlinePrompt(
-  unassigned: { title: string; summary: string }[],
-  numNewChapters: number,
-  existingChapters: Pick<Chapter, "chapter_number" | "title" | "summary">[],
+export function sortPointsPrompt(
+  points: { title: string; summary: string }[],
+  chapters: { chapter_number: number; title: string; summary: string; points: string[] }[],
   audience: Audience,
   projectTitle: string,
   voiceProfile?: VoiceProfile | null
 ): string {
-  const existingList = existingChapters
-    .map((c) => `  Ch ${c.chapter_number}: ${c.title} — ${c.summary}`)
+  const chapterList = chapters
+    .map((c) => `Ch ${c.chapter_number}: ${c.title}\n  ${c.summary}${c.points.length ? `\n  Already covers: ${c.points.join("; ")}` : ""}`)
     .join("\n");
+  const pointList = points.map((kp, i) => `${i + 1}. ${kp.title}: ${kp.summary}`).join("\n");
 
-  const unassignedList = unassigned
-    .map((kp, i) => `${i + 1}. ${kp.title}: ${kp.summary}`)
-    .join("\n");
+  let prompt = `An author added new material to a book that already has an outline. Decide where each new key point belongs.
 
-  let prompt = `You are expanding an existing book outline with new chapters from additional source material.
+EXISTING CHAPTERS:
+${chapterList}
 
-EXISTING CHAPTERS (DO NOT modify, duplicate, or overlap with these):
-${existingList}
-
-UNASSIGNED KEY POINTS — assign ALL of these to new chapters:
-${unassignedList}
+NEW KEY POINTS:
+${pointList}
 
 Target Audience: ${audience}
 Book Title: ${projectTitle}`;
@@ -85,17 +81,17 @@ Book Title: ${projectTitle}`;
 
   prompt += `
 
-Create ${numNewChapters} new chapter(s) that cover ALL ${unassigned.length} unassigned key points above.
-
 Rules:
-- CRITICAL: Every unassigned key point (1 through ${unassigned.length}) must appear in exactly ONE new chapter's key_point_ids array.
-- Do NOT overlap themes already covered by the existing chapters listed above.
-- New chapters should continue naturally from where existing chapters leave off.
-- key_point_ids are 1-based indexes into the unassigned key points list above (not UUIDs).
+- Put a point in an existing chapter when it supports, deepens or illustrates what that chapter is about. This is the first choice.
+- Do not force a fit. A point about something no chapter covers goes in a new chapter.
+- Group those leftover points into as few new chapters as make sense, about one for every three points. If every point fits an existing chapter, new_chapters is an empty array.
+- Never rename or change an existing chapter.
+- Every point number from 1 to ${points.length} appears exactly once: either in placements or in one new chapter's key_point_ids.
 
-Return valid JSON array: [{title, summary, key_point_ids: number[], narrative_arc}]
-No markdown fencing.
-Double-check: every number 1–${unassigned.length} must appear exactly once across all new chapters.`;
+For each new chapter: a title that fits the author's voice, a summary of 1-2 reader-facing sentences, its key_point_ids (point numbers), and narrative_arc (how it follows the chapters before it).
+
+Return valid JSON only, no markdown fencing:
+{"placements":[{"point":1,"chapter":2}],"new_chapters":[{"title":"","summary":"","key_point_ids":[3],"narrative_arc":""}]}`;
 
   prompt += outlineProfileBlock(audience);
 

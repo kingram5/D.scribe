@@ -3,7 +3,7 @@
 import CreativeFreedomSlider from "@/components/ui/CreativeFreedomSlider";
 import Switch from "@/components/ui/Switch";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { setGenerationBusy } from "@/lib/generation-guard";
 import { Chapter, Enrichment } from "@/types";
@@ -138,7 +138,7 @@ export default function GeneratePage() {
         // #14 — restore the persisted Creative Freedom for this project (cross-device)
         if (typeof data.creative_freedom === "number") setCreativeFreedom(data.creative_freedom);
         setLoading(false);
-        const hasUngenerated = chs.some((ch: { status: string }) => ch.status !== "generated");
+        const hasUngenerated = chs.some((ch: { status: string }) => !isReadable(ch));
         if (hasUngenerated) {
           fetch(`/api/ink/estimate?project_id=${projectId}`)
             .then((r) => (r.ok ? r.json() : null))
@@ -150,6 +150,16 @@ export default function GeneratePage() {
       })
       .catch(() => setLoading(false));
   }, [projectId]);
+
+  // Written chapters that were given new key points after they were drafted.
+  const [pointsWaiting, setPointsWaiting] = useState<Record<string, number>>({});
+  const loadPointsWaiting = useCallback(() => {
+    fetch(`/api/outline/expand?project_id=${projectId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) setPointsWaiting(d.points_waiting || {}); })
+      .catch(() => {});
+  }, [projectId]);
+  useEffect(() => { loadPointsWaiting(); }, [loadPointsWaiting]);
 
   // Load existing enrichments from DB (no API calls to Claude)
   useEffect(() => {
@@ -273,7 +283,8 @@ export default function GeneratePage() {
   }
 
   async function generateAll() {
-    const toGenerate = chapters.filter(ch => ch.status !== "generated");
+    // A hand-edited chapter is written too: never redo it from this button.
+    const toGenerate = chapters.filter(ch => !isReadable(ch));
     if (toGenerate.length === 0) return;
 
     setGenAllRunning(true);
@@ -344,7 +355,7 @@ export default function GeneratePage() {
     // #15 — never overwrite existing content without an explicit confirmation.
     const ch = chapters.find((c) => c.id === chapterId);
     if (
-      ch?.status === "generated" &&
+      ch && isReadable(ch) &&
       typeof window !== "undefined" &&
       !window.confirm(`"${ch.title || "This chapter"}" already has content. Regenerate and replace it? The current version is saved in history.`)
     ) {
@@ -367,6 +378,7 @@ export default function GeneratePage() {
       }
     } finally {
       setRegenRunning(false);
+      loadPointsWaiting();
     }
   }
 
@@ -507,7 +519,7 @@ export default function GeneratePage() {
   }
   const isGenerating = genAllRunning || regenRunning || prDrafting;
 
-  const ungeneratedCount = chapters.filter(ch => ch.status !== "generated").length;
+  const ungeneratedCount = chapters.filter(ch => !isReadable(ch)).length;
   const estimatedSeconds = ungeneratedCount * 45;
   const estimatedMinutes = Math.ceil(estimatedSeconds / 60);
 
@@ -1102,6 +1114,12 @@ export default function GeneratePage() {
                 </div>
               )}
 
+              {pointsWaiting[active.id] > 0 && !isGenerating && (
+                <p role="status" data-testid="points-waiting" style={{ padding: "12px 16px", marginBottom: 16, fontSize: 14, lineHeight: 1.5, color: "#92400e", background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.2)", borderRadius: 12 }}>
+                  {pointsWaiting[active.id]} new key point{pointsWaiting[active.id] === 1 ? " isn't" : "s aren't"} in this chapter&apos;s text yet. Regenerate to write {pointsWaiting[active.id] === 1 ? "it" : "them"} in. Your current version stays in history.
+                </p>
+              )}
+
               {/* Footer buttons — Next Chapter (left) | Generate Chapter (center) | Generate All (right) */}
               <div data-tut="generate-actions" className="ds-chapter-footer" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
                 {/* Left: Next Chapter navigation */}
@@ -1135,7 +1153,7 @@ export default function GeneratePage() {
                     >
                       {regenRunning
                         ? "Writing..."
-                        : active.status === "generated"
+                        : isReadable(active)
                           ? "Regenerate"
                           : "Generate Chapter"}
                     </button>

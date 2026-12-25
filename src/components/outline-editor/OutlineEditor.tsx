@@ -27,6 +27,8 @@ interface OutlineEditorProps {
   initialChapters: Chapter[];
   initialKeyPoints: KeyPoint[];
   onContinue: () => void;
+  /** True while there are changes the auto-save has not finished writing. */
+  onUnsavedChange?: (unsaved: boolean) => void;
 }
 
 interface DragColumn {
@@ -120,6 +122,7 @@ function OutlineEditorInner({
   initialChapters,
   initialKeyPoints,
   onContinue,
+  onUnsavedChange,
 }: OutlineEditorProps) {
   const { state, dispatch, undo, redo, canUndo, canRedo } = useOutlineState();
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -395,6 +398,8 @@ function OutlineEditorInner({
       cancelAnimationFrame(rafRef.current);
     };
   }, []);
+
+  useEffect(() => { onUnsavedChange?.(state.dirty); }, [state.dirty, onUnsavedChange]);
 
   // Debounced auto-save
   useEffect(() => {

@@ -37,6 +37,8 @@ export interface GenerationParams {
   feedback?: string;
   source_version?: number;
   coherence_pass?: boolean;
+  /** Key points this draft was written from (see point-sorting.ts). */
+  key_point_ids?: string[];
   /** Cached voice-match scores for this content version (set by /api/voice-match) */
   scores?: {
     reads_human: number;

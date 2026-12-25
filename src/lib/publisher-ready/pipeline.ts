@@ -57,6 +57,8 @@ function totalUsage(spend: Spend[]): ClaudeUsage {
 
 export interface ChapterContext {
   projectId: string;
+  /** Recorded on each draft, so points added later can be told apart. */
+  keyPointIds: string[];
   input: ChapterInput;
   latest: { content: string; version: number } | null;
   /** The project's transcripts, for the interview guard's "is there a real Theo?" check. */
@@ -85,6 +87,7 @@ export async function loadChapterContext(db: Db, userId: string, chapterId: stri
   const kpCtx = keyPointContext(txs);
   return {
     projectId: project.id,
+    keyPointIds: chapter.key_point_ids || [],
     latest: latest.data ? { content: latest.data.content, version: latest.data.version } : null,
     transcripts: txs,
     input: {
@@ -179,7 +182,7 @@ export async function stepDraft(opts: { userId: string; runId: string; chapterId
     if (!out.text.trim()) throw new StepError("Draft came back empty. Try again.", 502);
     const text = await guardChapter(out.text, ctx, { userId: opts.userId, chapterId: opts.chapterId, step: "draft", theoInvolved: !!ctx.input.interviewer });
     const version = await saveVersion(db, opts.chapterId, text, {
-      pipeline: "publisher_ready", step: "draft", model: out.servedBy, ...(text !== out.text ? { interview_guard: true } : {}),
+      pipeline: "publisher_ready", step: "draft", model: out.servedBy, key_point_ids: ctx.keyPointIds, ...(text !== out.text ? { interview_guard: true } : {}),
     });
     await db.from("chapters").update({ status: "generated" }).eq("id", opts.chapterId);
     await recordPass(db, {

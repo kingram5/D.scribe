@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { setGenerationBusy } from "@/lib/generation-guard";
-import { KeyPoint, VoiceProfile, Chapter, Audience, Transcript } from "@/types";
+import { KeyPoint, VoiceProfile, Chapter, Audience, AudioUpload, Transcript } from "@/types";
+import { recordingLabel } from "@/lib/recording-label";
 import { loadProgress, postPatiently, saveProgress, setVoiceOwed, unreadRecordings, voiceOwed } from "@/lib/analysis-queue";
 import dynamic from "next/dynamic";
 import GlassCard from "@/components/ui/GlassCard";
@@ -33,6 +34,7 @@ interface AnalysisData {
   chapters: Chapter[];
   voice_profile: VoiceProfile | null;
   transcripts: Transcript[];
+  audio_uploads: AudioUpload[];
 }
 
 function toAnalysisData(project: Partial<AnalysisData>): AnalysisData {
@@ -41,6 +43,7 @@ function toAnalysisData(project: Partial<AnalysisData>): AnalysisData {
     chapters: project.chapters || [],
     voice_profile: project.voice_profile ?? null,
     transcripts: project.transcripts || [],
+    audio_uploads: project.audio_uploads || [],
   };
 }
 
@@ -287,6 +290,10 @@ export default function AnalysisPage() {
     () => (data && !analyzing ? unreadRecordings(data.transcripts, data.key_points, loadProgress(projectId)) : []),
     [data, analyzing, projectId]
   );
+  const unreadNames = unread.map(({ id }) => {
+    const uploadId = data?.transcripts.find((t) => t.id === id)?.audio_upload_id;
+    return recordingLabel(data?.audio_uploads.find((u) => u.id === uploadId)?.file_name);
+  });
 
   async function previewExpand() {
     setExpandState("previewing");
@@ -515,6 +522,7 @@ export default function AnalysisPage() {
                 {unread.length === 1 ? "1 recording hasn't been read yet" : `${unread.length} recordings haven't been read yet`}
               </p>
               <p style={{ fontSize: 12, color: "#92400e" }}>
+                {unreadNames.length > 1 && <span style={{ display: "block", overflowWrap: "anywhere" }}>{unreadNames.join(", ")}</span>}
                 Reading uses Ink. Your current chapters stay as they are.
               </p>
               {analyzeError && <p role="alert" style={{ fontSize: 12, color: "#B3352C", marginTop: 4 }}>That didn&apos;t finish: {analyzeError}</p>}
@@ -531,10 +539,11 @@ export default function AnalysisPage() {
                 border: "none",
                 borderRadius: 8,
                 cursor: "pointer",
-                whiteSpace: "nowrap",
+                maxWidth: "100%",
+                overflowWrap: "anywhere",
               }}
             >
-              {unread.length === 1 ? "Read it" : "Read them"}
+              Add key points from {unread.length === 1 ? unreadNames[0] : `${unread.length} recordings`}
             </button>
           </div>
         )}

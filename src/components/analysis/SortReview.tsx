@@ -61,7 +61,7 @@ export default function SortReview({ proposal, chapters, keyPoints, saving, erro
   }
 
   return (
-    <div data-testid="sort-review" style={{ marginBottom: 20, background: "rgba(255,255,255,0.7)", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 14, overflow: "hidden" }}>
+    <div data-testid="sort-review" style={{ maxWidth: 1000, margin: "0 auto 20px", background: "rgba(255,255,255,0.7)", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 14, overflow: "hidden" }}>
       <div style={section}>
         <h2 style={{ fontSize: 16, fontWeight: 700, color: "#191816" }}>Where should these go?</h2>
         <p style={{ fontSize: 13, color: "#6b6459", marginTop: 2 }}>We picked a chapter for each point. Change any you like.</p>
@@ -70,9 +70,13 @@ export default function SortReview({ proposal, chapters, keyPoints, saving, erro
       {points.map((kp) => {
         const chapter = targets.find((c) => c.id === home[kp.id]);
         return (
-          <div key={kp.id} style={section}>
+          <div key={kp.id} style={{ ...section, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 28px" }}>
+            {/* Side by side when there is room, stacked on a phone. */}
+            <div style={{ flex: "1.4 1 340px", minWidth: 0 }}>
             <p style={{ fontSize: 15, fontWeight: 600, color: "#191816", overflowWrap: "anywhere" }}>{kp.title}</p>
-            <p style={{ fontSize: 13, color: "#6b6459", margin: "2px 0 8px", lineHeight: 1.5 }}>{kp.summary}</p>
+            <p style={{ fontSize: 13, color: "#6b6459", marginTop: 2, lineHeight: 1.5 }}>{kp.summary}</p>
+            </div>
+            <div style={{ flex: "1 1 260px", minWidth: 0 }}>
             <select aria-label={`Chapter for ${kp.title}`} value={home[kp.id]} disabled={saving} onChange={(e) => choose(kp.id, e.target.value)} style={{ ...field, minHeight: 44 }}>
               {targets.map((c) => <option key={c.id} value={c.id}>{`Chapter ${c.chapter_number}: ${c.title}`}</option>)}
               {added.map((c, i) => <option key={i} value={`new:${i}`}>{`New chapter: ${c.title || "Untitled"}`}</option>)}
@@ -82,6 +86,7 @@ export default function SortReview({ proposal, chapters, keyPoints, saving, erro
             {chapter && isWritten(chapter) && (
               <p style={{ fontSize: 12, color: "#92400e", marginTop: 6 }}>Already written. Its text won&apos;t change until you regenerate it.</p>
             )}
+            </div>
           </div>
         );
       })}

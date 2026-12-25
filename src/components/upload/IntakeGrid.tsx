@@ -18,6 +18,8 @@ interface IntakeGridProps {
   onToggleRecording: () => void;
   onStopRecording: () => void;
   recordings: File[];
+  sentRecordings: File[];
+  onRemoveRecording: (file: File) => void;
   // files
   files: File[];
   uploading: boolean;
@@ -327,7 +329,9 @@ export default function IntakeGrid(p: IntakeGridProps) {
               fontWeight: 700,
               letterSpacing: "0.06em",
             }}>
-              RECORDED HERE · READY TO TRANSCRIBE
+              {p.recordings.every((f) => p.sentRecordings.includes(f))
+                ? "RECORDED HERE · TRANSCRIBED"
+                : "RECORDED HERE · READY TO TRANSCRIBE"}
             </div>
             {p.recordings.map((file) => (
               <div key={file.name} style={{
@@ -340,7 +344,24 @@ export default function IntakeGrid(p: IntakeGridProps) {
                 minWidth: 0,
               }}>
                 <span aria-hidden="true" className="ds-rec-dot" style={{ width: 8, height: 8, animation: "none" }} />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</span>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{file.name}</span>
+                {!p.sentRecordings.includes(file) && !p.uploading && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${file.name}`}
+                    onClick={() => {
+                      if (window.confirm("Remove this recording? It can't be brought back.")) p.onRemoveRecording(file);
+                    }}
+                    style={{
+                      minHeight: 44, padding: "0 6px", flexShrink: 0,
+                      background: "none", border: "none", cursor: "pointer",
+                      color: "#A05526", fontSize: 12, fontWeight: 600,
+                      fontFamily: "var(--font-manrope), sans-serif",
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
             ))}
           </section>

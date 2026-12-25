@@ -17,6 +17,13 @@ interface PageShellProps {
   disableNextStep?: boolean;
   /** Override the next-step button click (e.g. to trigger an action before navigating) */
   onNextClick?: () => void;
+  /** Replaces the next step's name on the button when it does something first */
+  nextLabel?: string;
+  /** onNextClick saves the pending work itself, so it skips the leave warning */
+  nextKeepsWork?: boolean;
+  /** Wording for the leave warning on this page */
+  leaveTitle?: string;
+  leaveAdvice?: string;
   /** Step keys that should appear greyed-out / non-navigable in the step markers */
   disabledStepKeys?: string[];
 }
@@ -131,7 +138,7 @@ function formatBusyMessage(busy: string, isMobile: boolean): string {
   return `WARNING: ${busySentence} Do not close this page or lock your phone or ${progressNoun} will lose its progress`;
 }
 
-export default function PageShell({ children, projectId, currentStep, hideFooterNav, disableNextStep, onNextClick, disabledStepKeys }: PageShellProps) {
+export default function PageShell({ children, projectId, currentStep, hideFooterNav, disableNextStep, onNextClick, nextLabel, nextKeepsWork, leaveTitle, leaveAdvice, disabledStepKeys }: PageShellProps) {
   const router = useRouter();
   // Leave-guard: while a page reports generation in progress, every navigation
   // out of the step gets an explicit confirm instead of silently losing work.
@@ -464,7 +471,7 @@ export default function PageShell({ children, projectId, currentStep, hideFooter
                       fontFamily: "var(--font-manrope), sans-serif",
                     }}
                   >
-                    {nextStep.label}
+                    {nextLabel ?? nextStep.label}
                     <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M5 2l5 5-5 5" />
                     </svg>
@@ -472,7 +479,7 @@ export default function PageShell({ children, projectId, currentStep, hideFooter
                 ) : onNextClick ? (
                   <button
                     onClick={() => {
-                      if (leaveWarning && onNextClick) setPendingLeave({ action: onNextClick });
+                      if (leaveWarning && !nextKeepsWork && onNextClick) setPendingLeave({ action: onNextClick });
                       else onNextClick?.();
                     }}
                     style={{
@@ -485,7 +492,7 @@ export default function PageShell({ children, projectId, currentStep, hideFooter
                       fontFamily: "var(--font-manrope), sans-serif",
                     }}
                   >
-                    {nextStep.label}
+                    {nextLabel ?? nextStep.label}
                     <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M5 2l5 5-5 5" />
                     </svg>
@@ -503,7 +510,7 @@ export default function PageShell({ children, projectId, currentStep, hideFooter
                       boxShadow: "0 2px 10px rgba(0,0,0,0.12)",
                     }}
                   >
-                    {nextStep.label}
+                    {nextLabel ?? nextStep.label}
                     <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M5 2l5 5-5 5" />
                     </svg>
@@ -626,12 +633,12 @@ export default function PageShell({ children, projectId, currentStep, hideFooter
                   fontFamily: "var(--font-manrope), sans-serif",
                 }}
               >
-                {navLabel(nextStep)}
+                {nextLabel ?? navLabel(nextStep)}
               </button>
             ) : onNextClick ? (
               <button
                 onClick={() => {
-                  if (leaveWarning && onNextClick) setPendingLeave({ action: onNextClick });
+                  if (leaveWarning && !nextKeepsWork && onNextClick) setPendingLeave({ action: onNextClick });
                   else onNextClick?.();
                 }}
                 style={{
@@ -643,7 +650,7 @@ export default function PageShell({ children, projectId, currentStep, hideFooter
                   fontFamily: "var(--font-manrope), sans-serif",
                 }}
               >
-                {navLabel(nextStep)}
+                {nextLabel ?? navLabel(nextStep)}
               </button>
             ) : (
               <Link
@@ -657,7 +664,7 @@ export default function PageShell({ children, projectId, currentStep, hideFooter
                   background: "var(--ds-accent-400, #C17A47)",
                 }}
               >
-                {navLabel(nextStep)}
+                {nextLabel ?? navLabel(nextStep)}
               </Link>
             )
           ) : (
@@ -671,7 +678,7 @@ export default function PageShell({ children, projectId, currentStep, hideFooter
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Generation in progress"
+          aria-label={leaveTitle ?? "Generation in progress"}
           style={{
             position: "fixed", inset: 0, zIndex: 200,
             display: "flex", alignItems: "center", justifyContent: "center",
@@ -692,10 +699,10 @@ export default function PageShell({ children, projectId, currentStep, hideFooter
             }}
           >
             <h2 style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #F9F7F2)", margin: 0 }}>
-              Still working on this step
+              {leaveTitle ?? "Still working on this step"}
             </h2>
             <p style={{ fontSize: 14, lineHeight: 1.6, color: "var(--text-secondary, #A89F94)", margin: "10px 0 24px" }}>
-              {leaveWarning || "Generation is in progress"}. Save your edits or let the current step finish before leaving.
+              {leaveWarning || "Generation is in progress"}. {leaveAdvice ?? "Save your edits or let the current step finish before leaving."}
             </p>
             <div style={{ display: "flex", gap: 12, justifyContent: "flex-end", flexWrap: "wrap" }}>
               <button

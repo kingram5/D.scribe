@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
+import { dropTake, keepTake, loadTakes, takeState, type UploadRow } from "@/lib/recording-vault";
 
 type InputMode = "file" | "youtube";
 
@@ -62,6 +63,9 @@ export function useUploadEngine(projectId: string) {
   // it. Keeping it out of `files` prevents a finished recording from jumping
   // into the separate "Audio files" card and looking as though the app lost it.
   const [recordings, setRecordings] = useState<File[]>([]);
+  // Sources already transcribed. Tracked by File, not by name: phones hand out
+  // the same name for different files.
+  const [sent, setSent] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<Record<string, string>>({});
   // Per-file transfer percentage (only meaningful while status is "uploading")
@@ -96,6 +100,32 @@ export function useUploadEngine(projectId: string) {
       }
     };
   }, []);
+
+  // Bring back takes recorded here earlier but never transcribed.
+  useEffect(() => {
+    let cancelled = false;
+    void loadTakes(projectId).then(async (kept) => {
+      if (kept.length === 0) return;
+      const uploads: UploadRow[] = await fetch(`/api/project/${projectId}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((p) => p?.audio_uploads ?? [])
+        .catch(() => []);
+      const takes: File[] = [];
+      for (const take of kept) {
+        const state = takeState(take.name, uploads);
+        if (state === "transcribed") void dropTake(projectId, take.name);
+        else if (state === "unsent") takes.push(take);
+      }
+      if (cancelled || takes.length === 0) return;
+      setRecordings((prev) => [...takes.filter((t) => !prev.some((p) => p.name === t.name)), ...prev]);
+    });
+    return () => { cancelled = true; };
+  }, [projectId]);
+
+  const removeRecording = useCallback((file: File) => {
+    setRecordings((prev) => prev.filter((f) => f !== file));
+    void dropTake(projectId, file.name);
+  }, [projectId]);
 
   const releaseMicrophone = useCallback(() => {
     if (streamRef.current) {
@@ -162,6 +192,9 @@ export function useUploadEngine(projectId: string) {
               type: mimeType,
             });
             setRecordings((prev) => [...prev, file]);
+            // Also runs when the page is left mid-recording (the mic closing
+            // ends the take), so that take is there on return.
+            void keepTake(projectId, file);
             finished = file;
           }
           releaseMicrophone();
@@ -194,7 +227,7 @@ export function useUploadEngine(projectId: string) {
         console.error("Recording failed to start:", err);
       }
     }
-  }, [isRecording, isPaused, releaseMicrophone]);
+  }, [isRecording, isPaused, releaseMicrophone, projectId]);
 
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
@@ -255,6 +288,7 @@ export function useUploadEngine(projectId: string) {
     setUploading(true);
 
     for (const file of [...recordings, ...extra, ...files]) {
+      if (sent.includes(file)) continue; // never transcribe (and bill) a source twice
       try {
         // Step 1: Get presigned R2 URL. Mobile browsers frequently report
         // file.type as "" for picker files — fall back to octet-stream, which
@@ -334,6 +368,10 @@ export function useUploadEngine(projectId: string) {
           ...p,
           [file.name]: txRes.ok ? "done" : "failed",
         }));
+        if (txRes.ok) {
+          setSent((prev) => [...prev, file]);
+          void dropTake(projectId, file.name);
+        }
       } catch (err) {
         console.error("Upload error:", err);
         setUploadError((p) => ({ ...p, [file.name]: "Something went wrong — try again" }));
@@ -379,7 +417,10 @@ export function useUploadEngine(projectId: string) {
   }
 
   const progressEntries = Object.entries(progress);
+  const unsent = [...recordings, ...files].filter((f) => !sent.includes(f));
+  // A new take after a finished batch is unsent work, not "all done".
   const allDone =
+    unsent.length === 0 && !isRecording && !isPaused &&
     progressEntries.length > 0 &&
     progressEntries.every(([, status]) => status === "done");
 
@@ -387,10 +428,30 @@ export function useUploadEngine(projectId: string) {
   const canInitialize =
     files.length > 0 || recordings.length > 0 || (isPaused && seconds > 0) || youtubeUrl.trim().length > 5;
 
+  // Sources the next tap should send. A source that already failed is left out,
+  // so a file the server refuses can't trap the writer on this step.
+  const hasUnsent =
+    (isPaused && seconds > 0) || unsent.some((f) => progress[f.name] !== "failed");
+  // What leaving right now would interrupt or leave behind (null = nothing).
+  const leaveMessage = isRecording
+    ? "You're still recording"
+    : uploading
+      ? "Your audio is still being sent"
+      : unsent.length > 0 || (isPaused && seconds > 0)
+        ? "Your audio hasn't been transcribed yet"
+        : null;
+  const leaveAdvice = isRecording
+    ? "Press Stop, then Transcribe, and it becomes part of your book."
+    : uploading
+      ? "Give it a moment to finish."
+      : "Press Transcribe first and it becomes part of your book.";
+
   return {
     // File state
     files,
     recordings,
+    sent,
+    removeRecording,
     uploading,
     progress,
     uploadPercent,
@@ -423,5 +484,8 @@ export function useUploadEngine(projectId: string) {
     progressEntries,
     allDone,
     canInitialize,
+    hasUnsent,
+    leaveMessage,
+    leaveAdvice,
   };
 }

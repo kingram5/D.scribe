@@ -9,6 +9,7 @@ import TranscribeButton from "@/components/upload/TranscribeButton";
 import IntakeGrid from "@/components/upload/IntakeGrid";
 import ResearchCorpusList from "@/components/upload/ResearchCorpusList";
 import { useUploadEngine } from "./useUploadEngine";
+import { setUnsavedEdits } from "@/lib/generation-guard";
 import {
   formatRelativeTouched,
   type BrainstormMessage,
@@ -26,6 +27,13 @@ export default function UploadPage() {
   const [pausedSession, setPausedSession] = useState<BrainstormSessionRecord | null>(null);
   const [skipResumePrompt, setSkipResumePrompt] = useState(false);
   const [finishingPaused, setFinishingPaused] = useState(false);
+
+  // Leaving with audio that was never sent used to erase it without a word.
+  const { leaveMessage } = engine;
+  useEffect(() => {
+    setUnsavedEdits(leaveMessage);
+    return () => setUnsavedEdits(null);
+  }, [leaveMessage]);
 
   const refreshPausedSession = useCallback(() => {
     fetch(`/api/brainstorm/session?project_id=${encodeURIComponent(projectId)}`)
@@ -78,11 +86,23 @@ export default function UploadPage() {
     }
   }
 
+  const sendsAudio = !chatting && !engine.isRecording && !engine.uploading && engine.hasUnsent;
+
   return (
     <PageShell
       projectId={projectId}
       currentStep="upload"
-      onNextClick={chatting ? () => setTriggerBrainstormFinish(true) : undefined}
+      onNextClick={
+        chatting ? () => setTriggerBrainstormFinish(true)
+        : sendsAudio ? handleInitialize
+        : undefined
+      }
+      // The big next button sends waiting audio instead of walking away from it.
+      nextLabel={sendsAudio ? "Transcribe" : undefined}
+      nextKeepsWork={sendsAudio}
+      disableNextStep={!chatting && engine.uploading}
+      leaveTitle="Your audio isn't in the book yet"
+      leaveAdvice={engine.leaveAdvice}
     >
       {!showBrainstorm && (
         <div className="ds-upload-stage" style={{ flex: 1, minHeight: 0, overflow: "hidden auto", padding: "6px 40px 32px" }}>
@@ -130,6 +150,8 @@ export default function UploadPage() {
             onToggleRecording={engine.toggleRecording}
             onStopRecording={engine.stopRecording}
             recordings={engine.recordings}
+            sentRecordings={engine.sent}
+            onRemoveRecording={engine.removeRecording}
             files={engine.files}
             uploading={engine.uploading}
             uploadPercent={engine.uploadPercent}

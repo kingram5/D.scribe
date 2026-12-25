@@ -830,6 +830,7 @@ export default function LandingV2() {
       </section>
 
       {/* ─── How it works: the self-playing loop, first thing under the hero (Kyle 2026-12-22) ─── */}
+      <div className="lv2-blend" aria-hidden="true" />
       <section id="how-it-works" className="lv2-section lv2-how" style={{ scrollMarginTop: founding ? 80 + FOUNDING_BAR_HEIGHT : 80 }}>
         <h2 style={{
           fontFamily: "var(--font-playfair), serif", fontStyle: "italic",
@@ -1346,6 +1347,23 @@ export default function LandingV2() {
         .lv2-hero-stats { padding: clamp(24px, 5vw, 40px) clamp(16px, 6vw, 80px); }
 
         .lv2-how { padding: 56px 40px 64px; background: #F7F0E3; color: #2C2419; overflow-x: clip; }
+        /* The dark hero melts into the cream section (Kyle 2026-12-24). Below 1280px the
+           hero text is stacked with room under it, so the photo itself fades out. From
+           1280px text runs to the hero's bottom edge: the photo goes dark there and
+           .lv2-blend, a strip between the two sections, carries the fade clear of any words. */
+        .lv2-blend { display: none; }
+        .lv2-hero::after {
+          content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 110px; z-index: 1; pointer-events: none;
+          background: linear-gradient(to bottom, rgba(150,112,76,0), rgba(160,122,86,0.1) 22%, rgba(178,142,106,0.3) 42%, rgba(205,175,142,0.6) 62%, rgba(232,214,189,0.86) 82%, #F7F0E3);
+        }
+        @media (min-width: 769px) and (max-width: 1279px) { .lv2-hero { padding-bottom: 110px; } }
+        @media (min-width: 1280px) {
+          .lv2-hero::after { height: 140px; background: linear-gradient(to bottom, rgba(26,20,14,0), rgba(26,20,14,0.55) 55%, #1A140E); }
+          .lv2-blend {
+            display: block; height: 150px;
+            background: linear-gradient(to bottom, #1A140E, #2A1E14 12%, #4F3A28 28%, #836549 45%, #B4967A 61%, #DAC5AB 77%, #EFE4D2 90%, #F7F0E3);
+          }
+        }
         .landing-v2 .lv2-how .lv2-price-link { color: #8F5224; }
         .lv2-how h2 { margin: 0 0 28px; }
         @media (max-width: 1279px) {

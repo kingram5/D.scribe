@@ -844,6 +844,8 @@ export default function LandingV2() {
         </div>
       </section>
 
+        <div className="lv2-blend-out" aria-hidden="true" />
+
         {/* Bottom Stats Footer */}
         <div className="lv2-hero-stats" style={{ display: "flex", flexWrap: "wrap", gap: 24, justifyContent: "space-around", background: "rgba(26, 20, 14, 0.95)", backdropFilter: "blur(4px)" }}>
           <div style={{ textAlign: "center" }}>
@@ -868,8 +870,7 @@ export default function LandingV2() {
       {/* ─── Human + AI Collaboration ─── */}
       <section style={{
         padding: "96px 40px",
-        background: "linear-gradient(to bottom, rgba(193,122,71,0.04), transparent)",
-        borderTop: "1px solid rgba(249,247,242,0.06)",
+        background: "linear-gradient(to bottom, transparent, rgba(193,122,71,0.04) 240px, transparent)",
       }}>
         <div className="lv2-humanai-grid" style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 80, alignItems: "center" }}>
           {/* Left: text + pillars */}
@@ -937,7 +938,7 @@ export default function LandingV2() {
 
       {/* ─── Written by real people ─── */}
       <FadeSection>
-        <section className="py-32 relative z-20" style={{ color: "#CBB68A", backgroundColor: "#312109" }}>
+        <section className="py-32 relative z-20" style={{ color: "#CBB68A", background: "linear-gradient(to bottom, #2C2419, #312109 200px, #312109 calc(100% - 200px), #2C2419)" }}>
           <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#1E1810]/60 to-transparent pointer-events-none" />
           <div className="max-w-[1440px] mx-auto px-6 lg:px-12 relative z-10">
             <div className="text-center max-w-3xl mx-auto mb-24">
@@ -1021,7 +1022,6 @@ export default function LandingV2() {
       <FadeSection>
         <section style={{
           padding: "96px 40px", textAlign: "center",
-          borderTop: "1px solid rgba(249,247,242,0.06)",
         }}>
           <h2 style={{
             fontFamily: "var(--font-playfair), serif",
@@ -1052,7 +1052,6 @@ export default function LandingV2() {
       {/* ─── Footer ─── */}
       <footer style={{
         padding: "32px 40px",
-        borderTop: "1px solid rgba(249,247,242,0.06)",
         display: "flex", justifyContent: "space-between", alignItems: "center",
         flexWrap: "wrap", gap: 16,
       }}>
@@ -1352,6 +1351,17 @@ export default function LandingV2() {
            1280px text runs to the hero's bottom edge: the photo goes dark there and
            .lv2-blend, a strip between the two sections, carries the fade clear of any words. */
         .lv2-blend { display: none; }
+        /* The same fade at the other breaks: cream back down to the dark stats band, and
+           the band's own bottom edge into the page brown (the gift card starts 96px down). */
+        .lv2-blend-out {
+          height: 110px;
+          background: linear-gradient(to top, #1B150F, #2A1E14 12%, #4F3A28 28%, #836549 45%, #B4967A 61%, #DAC5AB 77%, #EFE4D2 90%, #F7F0E3);
+        }
+        .lv2-hero-stats { position: relative; }
+        .lv2-hero-stats::after {
+          content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 90px; pointer-events: none;
+          background: linear-gradient(to bottom, #1B150F, rgba(27,21,15,0.5) 50%, rgba(27,21,15,0));
+        }
         .lv2-hero::after {
           content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 110px; z-index: 1; pointer-events: none;
           background: linear-gradient(to bottom, rgba(150,112,76,0), rgba(160,122,86,0.1) 22%, rgba(178,142,106,0.3) 42%, rgba(205,175,142,0.6) 62%, rgba(232,214,189,0.86) 82%, #F7F0E3);
@@ -1359,6 +1369,7 @@ export default function LandingV2() {
         @media (min-width: 769px) and (max-width: 1279px) { .lv2-hero { padding-bottom: 110px; } }
         @media (min-width: 1280px) {
           .lv2-hero::after { height: 140px; background: linear-gradient(to bottom, rgba(26,20,14,0), rgba(26,20,14,0.55) 55%, #1A140E); }
+          .lv2-blend-out { height: 150px; }
           .lv2-blend {
             display: block; height: 150px;
             background: linear-gradient(to bottom, #1A140E, #2A1E14 12%, #4F3A28 28%, #836549 45%, #B4967A 61%, #DAC5AB 77%, #EFE4D2 90%, #F7F0E3);

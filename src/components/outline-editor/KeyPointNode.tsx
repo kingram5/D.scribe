@@ -11,6 +11,8 @@ interface KeyPointNoteProps {
   rotation: number;
   isDragging: boolean;
   isMobile?: boolean;
+  /** Proposed, not saved: drawn dotted. */
+  suggested?: boolean;
   onDragHandlePointerDown?: (e: React.PointerEvent) => void;
   onDragHandlePointerUp?: (e: React.PointerEvent) => void;
   onEdit: (field: "title" | "summary", value: string) => void;
@@ -23,6 +25,7 @@ function KeyPointNoteComponent({
   rotation,
   isDragging,
   isMobile,
+  suggested,
   onDragHandlePointerDown,
   onDragHandlePointerUp,
   onEdit,
@@ -76,12 +79,12 @@ function KeyPointNoteComponent({
       style={{
         width: 280,
         minHeight: 56,
-        background: color,
-        border: `2px solid ${editing ? "rgba(0,0,0,0.45)" : borderColor}`,
+        background: suggested ? `${color}99` : color,
+        border: suggested ? "2.5px dotted #A05526" : `2px solid ${editing ? "rgba(0,0,0,0.45)" : borderColor}`,
         borderRadius: 3,
-        padding: isMobile ? "12px 12px 12px 38px" : "12px 12px 12px 14px",
+        padding: isMobile ? "12px 12px 12px 38px" : suggested ? "22px 12px 10px 14px" : "12px 12px 12px 14px",
         cursor: isDragging ? "grabbing" : "grab",
-        filter: "url(#rough-edge)",
+        filter: suggested ? undefined : "url(#rough-edge)",
         boxShadow: isDragging
           ? "0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)"
           : "0 4px 6px rgba(0,0,0,0.05), 1px 1px 0 rgba(0,0,0,0.02)",
@@ -102,7 +105,11 @@ function KeyPointNoteComponent({
           onPointerUp={onDragHandlePointerUp}
         />
       )}
+      {suggested && (
+        <span style={{ position: "absolute", top: 4, right: 6, padding: "1px 8px", borderRadius: 999, background: "#A05526", color: "#fff", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", lineHeight: 1.6, zIndex: 5 }}>NEW</span>
+      )}
       {/* Corner fold */}
+      {!suggested && <>
       <div style={{
         position: "absolute",
         top: 0,
@@ -124,6 +131,7 @@ function KeyPointNoteComponent({
         borderWidth: "24px 0 0 24px",
         borderColor: `rgba(255,255,255,0.6) transparent transparent transparent`,
       }} />
+      </>}
 
       {/* Delete button */}
       {hovered && (

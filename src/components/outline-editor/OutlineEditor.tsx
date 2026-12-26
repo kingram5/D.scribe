@@ -21,6 +21,10 @@ import { ChapterNote } from "./ChapterNode";
 import { KeyPointNote } from "./KeyPointNode";
 import { EditorToolbar } from "./EditorToolbar";
 import { OutlineListView } from "./OutlineListView";
+import { SuggestionBar } from "./SuggestionBar";
+import { adoptSaved, layOutProposal, readBoard, writtenTakingPoints, type Suggested } from "@/lib/outline-suggestions";
+import type { SortProposal } from "@/lib/point-sorting";
+import { setUnsavedEdits } from "@/lib/generation-guard";
 
 interface OutlineEditorProps {
   projectId: string;
@@ -29,6 +33,10 @@ interface OutlineEditorProps {
   onContinue: () => void;
   /** True while there are changes the auto-save has not finished writing. */
   onUnsavedChange?: (unsaved: boolean) => void;
+  /** New points and chapters to lay on the board, dotted, for the author to place. Read once, on mount. */
+  proposal?: SortProposal | null;
+  onProposalSaved?: (note: string) => void;
+  onProposalCancelled?: () => void;
 }
 
 interface DragColumn {
@@ -123,10 +131,20 @@ function OutlineEditorInner({
   initialKeyPoints,
   onContinue,
   onUnsavedChange,
+  proposal,
+  onProposalSaved,
+  onProposalCancelled,
 }: OutlineEditorProps) {
   const { state, dispatch, undo, redo, canUndo, canRedo } = useOutlineState();
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // While this is set the auto-save is off: approving saves, cancelling reloads.
+  const [suggested, setSuggested] = useState<Suggested | null>(null);
+  const suggestedRef = useRef<Suggested | null>(null);
+  useEffect(() => { suggestedRef.current = suggested; }, [suggested]);
+  const [approving, setApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
+  const shownRef = useRef(-1);
 
   // Always-current refs — used inside stale event handler closures
   const stateRef = useRef(state);
@@ -210,7 +228,9 @@ function OutlineEditorInner({
           ? { ...ch, key_point_ids: uniqueIds }
           : ch;
       });
-      dispatch({ type: "INIT", chapters: deduped, keyPoints: initialKeyPoints });
+      const laidOut = proposal ? layOutProposal(proposal, deduped, projectId) : null;
+      if (laidOut) setSuggested(laidOut.suggested);
+      dispatch({ type: "INIT", chapters: laidOut?.chapters ?? deduped, keyPoints: initialKeyPoints });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -348,7 +368,9 @@ function OutlineEditorInner({
     newCols.forEach((col) => {
       const prev = existing.get(col.chapterId);
       if (prev) {
-        if (layoutMode === "mobile" && !prev.isDragging) {
+        // Every note sits on the grid unless it is in the hand, so undo, delete and
+        // merge put the others back in line too.
+        if (!prev.isDragging) {
           prev.x = col.x;
           prev.y = col.y;
           prev.isDragging = false;
@@ -403,7 +425,7 @@ function OutlineEditorInner({
 
   // Debounced auto-save
   useEffect(() => {
-    if (!state.dirty) return;
+    if (!state.dirty || suggested) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(async () => {
       setSaveStatus("saving");
@@ -418,11 +440,17 @@ function OutlineEditorInner({
               summary: ch.summary,
               key_point_ids: ch.key_point_ids,
               target_word_count: ch.target_word_count,
-              sort_order: ch.sort_order,
-              chapter_number: ch.chapter_number,
             }),
           });
         }
+        // Order goes in one piece: numbers are unique per book, so sending them
+        // chapter by chapter made every reorder fail while the board said Saved.
+        const order = await fetch(`/api/project/${projectId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chapter_order: [...state.chapters].sort((a, b) => a.chapter_number - b.chapter_number).map((ch) => ch.id) }),
+        });
+        if (!order.ok) throw new Error("Chapter order was not saved");
         for (const kp of state.keyPoints) {
           await fetch(`/api/project/${projectId}`, {
             method: "PATCH",
@@ -442,7 +470,75 @@ function OutlineEditorInner({
       }
     }, 1500);
     return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
-  }, [state.dirty, state.chapters, state.keyPoints, projectId, dispatch]);
+  }, [state.dirty, state.chapters, state.keyPoints, projectId, dispatch, suggested]);
+
+  useEffect(() => {
+    setUnsavedEdits(suggested ? "Your new points aren't in the outline yet" : null);
+    return () => setUnsavedEdits(null);
+  }, [suggested]);
+
+  const showSuggestion = useCallback((step: number, fit = false) => {
+    const s = suggestedRef.current;
+    if (!s) return;
+    if (layoutModeRef.current === "mobile") {
+      const all = [...document.querySelectorAll<HTMLElement>(".ds-outline-list [data-suggested]")].filter((el) => !el.querySelector("[data-suggested]"));
+      if (!all.length) return;
+      shownRef.current = (shownRef.current + step) % all.length;
+      all[shownRef.current].scrollIntoView({ block: "start", behavior: "smooth" });
+      return;
+    }
+    const el = canvasRef.current;
+    const cols = columnsListRef.current
+      .map((col) => ({ col, at: columnsRef.current.get(col.chapterId), row: col.kpIds.findIndex((id) => s.points.has(id)) }))
+      .filter((c) => c.at && (c.row >= 0 || s.chapters.has(c.col.chapterId)))
+      .sort((a, b) => a.at!.x - b.at!.x);
+    if (!el || !cols.length) return;
+    if (fit) {
+      const right = Math.max(...columnsListRef.current.map((c) => c.x + c.columnWidth));
+      zoomRef.current = Math.min(1, Math.max(0.75, el.clientWidth / (right + 40)));
+      setZoom(zoomRef.current);
+    }
+    shownRef.current = (shownRef.current + step) % cols.length;
+    const { col, at, row } = cols[shownRef.current];
+    const z = zoomRef.current;
+    const bottom = at!.y + CHAPTER_HEIGHT + KP_TOP_OFFSET + (row + 1) * (KP_HEIGHT + KP_GAP) + 40;
+    // Middle of the screen, low enough for the new note to clear the bar.
+    const next = { x: el.clientWidth / 2 - (at!.x + col.columnWidth / 2) * z, y: Math.min(0, el.clientHeight - 130 - bottom * z) };
+    panRef.current = next;
+    setPan(next);
+  }, []);
+
+  // Open on the first dotted note: in a long book it would otherwise be off screen.
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (!suggested || openedRef.current || columns.length === 0) return;
+    openedRef.current = true;
+    requestAnimationFrame(() => showSuggestion(1, true));
+  }, [suggested, columns, showSuggestion]);
+
+  async function approve() {
+    if (!suggested) return;
+    const board = readBoard(state.chapters, suggested);
+    setApproving(true);
+    setApproveError(null);
+    try {
+      const res = await fetch("/api/outline/expand", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project_id: projectId, additions: board.additions, chapters: board.chapters }),
+      });
+      const saved = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(saved)) throw new Error(saved?.error || "Couldn't save. Try again.");
+      // The notes turn solid where they are; the auto-save then writes the arrangement.
+      dispatch({ type: "ADOPT", chapters: adoptSaved(state.chapters, suggested, saved) });
+      setSuggested(null);
+      onProposalSaved?.(board.note);
+    } catch (err) {
+      setApproveError(err instanceof Error ? err.message : "Couldn't save. Try again.");
+    } finally {
+      setApproving(false);
+    }
+  }
 
   // Find nearest column and compute KP insertion index from drag position
   const findNearestColumn = useCallback((canvasX: number, canvasY: number): { chapterId: string; insertIndex: number } | null => {
@@ -453,6 +549,9 @@ function OutlineEditorInner({
     for (const col of columns) {
       const colState = columnsRef.current.get(col.chapterId);
       if (!colState) continue;
+      // The foreword is written without key points, so a new one would be lost there.
+      const dragged = kpDragRef.current?.kpId;
+      if (dragged && suggestedRef.current?.points.has(dragged) && stateRef.current.chapters.find((c) => c.id === col.chapterId)?.chapter_number === 0) continue;
 
       if (layoutModeRef.current === "mobile") {
         const colCenterY = colState.y + col.columnHeight / 2;
@@ -520,7 +619,7 @@ function OutlineEditorInner({
     const { columns: layoutCols } = buildLayout(
       orderedChapters,
       stateRef.current.keyPoints,
-      "mobile",
+      layoutModeRef.current,
     );
     return new Map(layoutCols.map((col) => [col.chapterId, { x: col.x, y: col.y }]));
   }, []);
@@ -906,7 +1005,10 @@ function OutlineEditorInner({
     if (confirmCombine.type === "keyPoint") {
       dispatch({ type: "COMBINE_KEY_POINTS", targetId: confirmCombine.targetId, sourceId: confirmCombine.sourceId });
     } else {
-      dispatch({ type: "COMBINE_CHAPTERS", targetId: confirmCombine.targetId, sourceId: confirmCombine.sourceId });
+      // A saved chapter never disappears into a dotted one, whichever was dragged.
+      const { targetId, sourceId } = confirmCombine;
+      const flip = !!suggested?.chapters.has(targetId) && !suggested.chapters.has(sourceId);
+      dispatch({ type: "COMBINE_CHAPTERS", targetId: flip ? sourceId : targetId, sourceId: flip ? targetId : sourceId });
     }
     setConfirmCombine(null);
   }
@@ -1268,6 +1370,7 @@ function OutlineEditorInner({
                 rotation={dragCol.rotation}
                 isDragging={dragCol.isDragging}
                 keyPointCount={col.kpIds.length}
+                suggested={suggested?.chapters.has(col.chapterId)}
                 isMobile={isMobileLayout}
                 onDragHandlePointerDown={(e) => handleColumnPointerDown(e, col.chapterId)}
                 onDragHandlePointerUp={handleDragHandlePointerUp}
@@ -1310,6 +1413,7 @@ function OutlineEditorInner({
                         color={col.color}
                         rotation={0}
                         isDragging={isBeingDragged}
+                        suggested={suggested?.points.has(kpId)}
                         isMobile={isMobileLayout}
                         onDragHandlePointerDown={(e) => handleKpPointerDown(e, kpId, col.chapterId, kpIndex, col.color)}
                         onDragHandlePointerUp={handleDragHandlePointerUp}
@@ -1345,6 +1449,7 @@ function OutlineEditorInner({
                 color={kpDrag.color}
                 rotation={-2}
                 isDragging={true}
+                suggested={suggested?.points.has(kpDrag.kpId)}
                 onEdit={() => {}}
                 onDelete={() => {}}
               />
@@ -1355,7 +1460,21 @@ function OutlineEditorInner({
     </>
   );
 
-  const toolbar = (
+  const board = suggested ? readBoard(state.chapters, suggested) : null;
+  const toolbar = board && suggested ? (
+    <SuggestionBar
+      points={board.points}
+      newChapters={board.chapters.length}
+      written={writtenTakingPoints(state.chapters, suggested)}
+      saving={approving}
+      error={approveError}
+      canUndo={canUndo}
+      onUndo={undo}
+      onShowNext={() => showSuggestion(1)}
+      onCancel={() => onProposalCancelled?.()}
+      onApprove={approve}
+    />
+  ) : (
     <EditorToolbar
       onUndo={undo}
       onRedo={redo}
@@ -1373,7 +1492,7 @@ function OutlineEditorInner({
   if (isMobileLayout) {
     return (
       <div className="ds-outline-listwrap">
-        <OutlineListView chapters={state.chapters} keyPoints={state.keyPoints} dispatch={dispatch} />
+        <OutlineListView chapters={state.chapters} keyPoints={state.keyPoints} dispatch={dispatch} suggested={suggested} />
         {toolbar}
       </div>
     );

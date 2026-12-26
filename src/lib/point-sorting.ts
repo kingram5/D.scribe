@@ -85,7 +85,7 @@ export function readApproval(
   body: { additions?: unknown; chapters?: unknown },
   freePointIds: string[],
   chapters: SortChapter[]
-): Pick<SortProposal, "additions"> & { newChapters: { title: string; summary: string; key_point_ids: string[] }[] } {
+): Pick<SortProposal, "additions"> & { newChapters: { ref?: string; title: string; summary: string; key_point_ids: string[] }[] } {
   const free = new Set(freePointIds);
   const allowed = new Set(chapters.filter(canTakePoints).map((c) => c.id));
   const take = (ids: unknown) => (Array.isArray(ids) ? ids : []).filter((id): id is string => typeof id === "string" && free.delete(id));
@@ -96,11 +96,14 @@ export function readApproval(
     const ids = take(a.key_point_ids);
     if (ids.length) additions.set(a.chapter_id, [...(additions.get(a.chapter_id) ?? []), ...ids]);
   }
-  const newChapters: { title: string; summary: string; key_point_ids: string[] }[] = [];
+  const newChapters: { ref?: string; title: string; summary: string; key_point_ids: string[] }[] = [];
   for (const c of (Array.isArray(body.chapters) ? body.chapters : []) as Record<string, unknown>[]) {
     if (!c) continue;
     const ids = take(c.key_point_ids);
-    if (ids.length) newChapters.push({ title: text(c.title) || "Untitled chapter", summary: text(c.summary), key_point_ids: ids });
+    // A chapter approved on the board may hold only notes the author dragged in
+    // from elsewhere. One whose new points were all taken already is a repeat.
+    const onlyMoved = typeof c.ref === "string" && Array.isArray(c.key_point_ids) && c.key_point_ids.length === 0;
+    if (ids.length || onlyMoved) newChapters.push({ ...(typeof c.ref === "string" ? { ref: c.ref } : {}), title: text(c.title) || "Untitled chapter", summary: text(c.summary), key_point_ids: ids });
   }
   return { additions: [...additions].map(([chapter_id, key_point_ids]) => ({ chapter_id, key_point_ids })), newChapters };
 }

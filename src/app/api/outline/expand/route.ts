@@ -82,8 +82,10 @@ export async function POST(req: NextRequest) {
     const targetWordsPerChapter = project.target_words_per_chapter || 2500;
     const { data: inserted, error } = await supabase
       .from("chapters")
-      .insert(newChapters.map((ch, i) => ({
-        ...ch,
+      .insert(newChapters.map(({ title, summary, key_point_ids }, i) => ({
+        title,
+        summary,
+        key_point_ids,
         project_id,
         chapter_number: maxExistingNumber + i + 1,
         target_word_count: targetWordsPerChapter,
@@ -118,7 +120,8 @@ export async function POST(req: NextRequest) {
         .eq("id", project_id);
     }
 
-    return NextResponse.json(inserted);
+    // Tell the board which of its dotted chapters each saved one is.
+    return NextResponse.json((inserted || []).map((c) => ({ ...c, ref: newChapters[c.chapter_number - maxExistingNumber - 1]?.ref })));
   }
 
   // ── Dry-run mode: call Claude, return proposal ──────────────────────────────

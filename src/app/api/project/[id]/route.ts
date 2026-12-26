@@ -2,6 +2,7 @@ import { validDesignPatch } from "@/lib/book-design";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
+import { planOrder } from "@/lib/outline-suggestions";
 import { deleteAudioForProjects } from "@/lib/storage-cleanup";
 
 // ── Mass-assignment allowlists ───────────────────────────────────────────────
@@ -162,6 +163,28 @@ export async function PATCH(
       .single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json(data);
+  }
+
+  // If chapter_order is provided, put the chapters in that order. Numbers are
+  // unique per book, so swapping two one at a time always collides: move the lot
+  // out of the way in one statement, then into place in another.
+  if (body.chapter_order) {
+    const { data: rows, error: readError } = await supabase.from("chapters").select("id, title, chapter_number").eq("project_id", id);
+    if (readError) return NextResponse.json({ error: readError.message }, { status: 500 });
+    const plan = planOrder(body.chapter_order, rows || []);
+    if (!plan) return NextResponse.json({ reordered: false });
+    const titleOf = new Map((rows || []).map((r) => [r.id, r.title]));
+    const clear = Math.max(plan.length, ...(rows || []).map((r) => r.chapter_number));
+    const move = (offset: number) => supabase.from("chapters").upsert(
+      plan.map((p) => ({ id: p.id, project_id: id, title: titleOf.get(p.id), chapter_number: p.chapter_number + offset, sort_order: p.chapter_number + offset - 1 }))
+    );
+    let { error } = await move(clear);
+    if (!error) {
+      ({ error } = await move(0));
+      if (error) ({ error } = await move(0));
+    }
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ reordered: true });
   }
 
   // If delete_key_point_id is provided, delete the key point and clean up chapter references

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Chapter, KeyPoint } from "@/types";
 import type { EditorAction } from "./useOutlineState";
+import type { Suggested } from "@/lib/outline-suggestions";
 
 // Phone outline (Kyle's pick, 2026-09-29): a plain list of chapters and their key
 // points instead of the sticky-note canvas. Everything the canvas does is still
@@ -18,7 +19,12 @@ interface Props {
   chapters: Chapter[];
   keyPoints: KeyPoint[];
   dispatch: (action: EditorAction) => void;
+  /** Proposed, not saved: drawn dotted. */
+  suggested?: Suggested | null;
 }
+
+const DOTTED = "2.5px dotted #A05526";
+const newTag = <span style={{ flexShrink: 0, padding: "1px 8px", borderRadius: 999, background: "#A05526", color: "#fff", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em" }}>NEW</span>;
 
 const INK = "#2C2419";
 const MUTED = "#716A53";
@@ -44,7 +50,7 @@ function TitleInput({ value, onCommit, label, big }: { value: string; onCommit: 
       onBlur={() => { setFocused(false); if (draft !== value) onCommit(draft); }}
       onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
       style={{
-        flex: 1, minWidth: 0, minHeight: 44, padding: "8px 10px", borderRadius: 8,
+        flex: 1, width: "100%", minWidth: 0, minHeight: 44, padding: "8px 10px", borderRadius: 8,
         border: "1px solid rgba(44,36,25,0.12)", background: "rgba(255,255,255,0.75)",
         color: INK, fontSize: big ? 17 : 15, fontWeight: big ? 600 : 500,
         fontFamily: big ? "var(--font-playfair), var(--font-lora), serif" : "var(--font-manrope), sans-serif",
@@ -54,7 +60,7 @@ function TitleInput({ value, onCommit, label, big }: { value: string; onCommit: 
   );
 }
 
-export function OutlineListView({ chapters, keyPoints, dispatch }: Props) {
+export function OutlineListView({ chapters, keyPoints, dispatch, suggested }: Props) {
   const sorted = [...chapters].sort((a, b) => a.chapter_number - b.chapter_number);
   const kpById = new Map(keyPoints.map((kp) => [kp.id, kp]));
 
@@ -67,7 +73,7 @@ export function OutlineListView({ chapters, keyPoints, dispatch }: Props) {
   }
 
   return (
-    <div className="ds-outline-list" style={{ display: "flex", flexDirection: "column", gap: 16, paddingBottom: 150 }}>
+    <div className="ds-outline-list" style={{ display: "flex", flexDirection: "column", gap: 16, paddingBottom: suggested ? 280 : 150 }}>
       {sorted.map((ch, idx) => {
         const kps = ch.key_point_ids.map((id) => kpById.get(id)).filter(Boolean) as KeyPoint[];
         const prev = idx > 0 ? sorted[idx - 1] : null;
@@ -75,12 +81,14 @@ export function OutlineListView({ chapters, keyPoints, dispatch }: Props) {
           <section
             key={ch.id}
             aria-label={`Chapter ${ch.chapter_number}`}
-            style={{ background: "#fdf8ec", border: "1px solid rgba(44,36,25,0.12)", borderRadius: 12, padding: 14 }}
+            data-suggested={suggested?.chapters.has(ch.id) || undefined}
+            style={{ background: "#fdf8ec", border: suggested?.chapters.has(ch.id) ? DOTTED : "1px solid rgba(44,36,25,0.12)", borderRadius: 12, padding: 14 }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 11, fontWeight: 700, color: ACCENT, flexShrink: 0 }}>
                 CH {ch.chapter_number}
               </span>
+              {suggested?.chapters.has(ch.id) && newTag}
               <TitleInput
                 big
                 label={`Chapter ${ch.chapter_number} title`}
@@ -92,7 +100,7 @@ export function OutlineListView({ chapters, keyPoints, dispatch }: Props) {
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
               <button type="button" style={iconBtn} disabled={idx === 0} aria-label={`Move chapter ${ch.chapter_number} up`} onClick={() => moveChapter(idx, -1)}>↑</button>
               <button type="button" style={iconBtn} disabled={idx === sorted.length - 1} aria-label={`Move chapter ${ch.chapter_number} down`} onClick={() => moveChapter(idx, 1)}>↓</button>
-              {prev && (
+              {prev && !(suggested && (suggested.chapters.has(prev.id) !== suggested.chapters.has(ch.id))) && (
                 <button
                   type="button"
                   style={iconBtn}
@@ -118,7 +126,8 @@ export function OutlineListView({ chapters, keyPoints, dispatch }: Props) {
 
             <ol style={{ listStyle: "none", margin: "12px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
               {kps.map((kp, k) => (
-                <li key={kp.id} style={{ borderTop: "1px solid rgba(44,36,25,0.08)", paddingTop: 10 }}>
+                <li key={kp.id} data-suggested={suggested?.points.has(kp.id) || undefined} style={suggested?.points.has(kp.id) ? { border: DOTTED, borderRadius: 10, padding: 10, background: "rgba(255,255,255,0.5)" } : { borderTop: "1px solid rgba(44,36,25,0.08)", paddingTop: 10 }}>
+                  {suggested?.points.has(kp.id) && <div style={{ marginBottom: 6 }}>{newTag}</div>}
                   <TitleInput
                     label={`Key point ${k + 1} in chapter ${ch.chapter_number}`}
                     value={kp.title}
@@ -152,7 +161,7 @@ export function OutlineListView({ chapters, keyPoints, dispatch }: Props) {
                         ))}
                       </select>
                     )}
-                    {k > 0 && (
+                    {k > 0 && !suggested && (
                       <button
                         type="button" style={iconBtn}
                         onClick={() => {

@@ -14,7 +14,6 @@ import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
 import AnalysisMoments from "@/components/analysis/AnalysisMoments";
 import InkUpgradeModal from "@/components/ui/InkUpgradeModal";
-import SortReview, { type SortApproval } from "@/components/analysis/SortReview";
 import type { SortProposal } from "@/lib/point-sorting";
 
 // Code-split: the loading screen imports three.js at module scope (as a
@@ -118,8 +117,10 @@ export default function AnalysisPage() {
   const [numChapters, setNumChapters] = useState(5);
   const [targetWords, setTargetWords] = useState(3000);
   const [showUpgrade, setShowUpgrade] = useState(false);
-  const [expandState, setExpandState] = useState<"idle" | "previewing" | "review" | "confirming">("idle");
+  const [expandState, setExpandState] = useState<"idle" | "previewing" | "review">("idle");
   const [proposal, setProposal] = useState<SortProposal | null>(null);
+  // The editor reads its outline once, so a new key is how it gets fresh data.
+  const [editorKey, setEditorKey] = useState(0);
   const [outlineUnsaved, setOutlineUnsaved] = useState(false);
   const [sortedNote, setSortedNote] = useState<string | null>(null);
   const [expandError, setExpandError] = useState<string | null>(null);
@@ -297,9 +298,6 @@ export default function AnalysisPage() {
     return recordingLabel(data?.audio_uploads.find((u) => u.id === uploadId)?.file_name);
   });
 
-  // The outline editor keeps its own copy of the chapters and saves it back, so
-  // it is off the page from here until the sort is saved or cancelled, and comes
-  // back with fresh data. Otherwise its next save would undo the sort.
   async function refreshProject() {
     const res = await fetch(`/api/project/${projectId}`);
     if (!res.ok) throw new Error("Couldn't load your outline. Try again.");
@@ -321,6 +319,7 @@ export default function AnalysisPage() {
       if (res.status === 402) { setShowUpgrade(true); setExpandState("idle"); return; }
       if (!res.ok) throw new Error(json.error || "Sorting didn't finish. Try again.");
       setProposal(json);
+      setEditorKey((k) => k + 1);
       setExpandState("review");
     } catch (err) {
       setExpandError(err instanceof Error ? err.message : "Sorting didn't finish. Try again.");
@@ -328,26 +327,24 @@ export default function AnalysisPage() {
     }
   }
 
-  async function confirmExpand(approved: SortApproval) {
-    setExpandState("confirming");
-    setExpandError(null);
+  // The board keeps what it shows; this only catches the page up with it.
+  async function proposalSaved(note: string) {
+    setSortedNote(note);
+    setProposal(null);
+    setExpandState("idle");
+    await refreshProject().catch(() => {});
+  }
+
+  async function proposalCancelled() {
     try {
-      const res = await fetch("/api/outline/expand", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id: projectId, additions: approved.additions, chapters: approved.chapters }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Couldn't save. Try again.");
+      // Fresh, not the copy from before: a save that half worked may have placed some points.
       await refreshProject();
-      setSortedNote(approved.note);
-      setExpandState("idle");
-      setProposal(null);
-      setTab("outline");
     } catch (err) {
-      setExpandError(err instanceof Error ? err.message : "Couldn't save. Try again.");
-      setExpandState("review");
+      setExpandError(err instanceof Error ? err.message : "Couldn't load your outline. Try again.");
     }
+    setProposal(null);
+    setExpandState("idle");
+    setEditorKey((k) => k + 1);
   }
 
   if (loading) {
@@ -623,32 +620,27 @@ export default function AnalysisPage() {
           </div>
         )}
 
-        {tab === "outline" && data && proposal && (expandState === "review" || expandState === "confirming") && (
-          <SortReview
-            proposal={proposal}
-            chapters={data.chapters}
-            keyPoints={data.key_points}
-            saving={expandState === "confirming"}
-            error={expandError}
-            onCancel={() => { setExpandState("idle"); setProposal(null); setExpandError(null); }}
-            onConfirm={confirmExpand}
-          />
-        )}
-
         {tab === "outline" && sortedNote && expandState === "idle" && (
           <p role="status" data-testid="sorted-note" style={{ padding: "12px 20px", marginBottom: 16, fontSize: 14, color: "#2F5D3A", background: "rgba(63,125,78,0.08)", border: "1px solid rgba(63,125,78,0.25)", borderRadius: 12 }}>
             {sortedNote}
           </p>
         )}
 
-        {tab === "outline" && hasChapters && data && expandState === "idle" && (
-          <OutlineEditor
-            onUnsavedChange={setOutlineUnsaved}
-            projectId={projectId}
-            initialChapters={data.chapters}
-            initialKeyPoints={data.key_points}
-            onContinue={() => router.push(`/project/${projectId}/generate`)}
-          />
+        {/* Kept on the page behind the other tabs while new points are being placed, so the arrangement isn't lost. */}
+        {hasChapters && data && (tab === "outline" || expandState === "review") && (
+          <div inert={expandState === "previewing"} style={{ display: tab === "outline" ? undefined : "none", opacity: expandState === "previewing" ? 0.6 : 1 }}>
+            <OutlineEditor
+              key={editorKey}
+              onUnsavedChange={setOutlineUnsaved}
+              projectId={projectId}
+              initialChapters={data.chapters}
+              initialKeyPoints={data.key_points}
+              onContinue={() => router.push(`/project/${projectId}/generate`)}
+              proposal={proposal}
+              onProposalSaved={proposalSaved}
+              onProposalCancelled={proposalCancelled}
+            />
+          </div>
         )}
 
         {tab === "outline" && !hasChapters && (

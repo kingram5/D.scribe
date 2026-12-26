@@ -2,6 +2,7 @@
 
 import { useReducer, useCallback, useRef, useEffect, useState } from "react";
 import { Chapter, KeyPoint } from "@/types";
+import { renumber } from "@/lib/outline-suggestions";
 
 export interface EditorState {
   chapters: Chapter[];
@@ -22,9 +23,12 @@ export type EditorAction =
   | { type: "ADD_CHAPTER"; afterChapterId?: string }
   | { type: "ADD_KEY_POINT"; chapterId: string }
   | { type: "REORDER_CHAPTERS"; orderedIds: string[] }
-  | { type: "MARK_CLEAN" };
+  | { type: "MARK_CLEAN" }
+  | { type: "ADOPT"; chapters: Chapter[] };
 
-function editorReducer(state: EditorState, action: EditorAction): EditorState {
+const inOrder = (chapters: Chapter[]) => [...chapters].sort((a, b) => a.chapter_number - b.chapter_number);
+
+export function editorReducer(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
     case "INIT":
       return { chapters: action.chapters, keyPoints: action.keyPoints, dirty: false };
@@ -94,10 +98,9 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         target_word_count: target.target_word_count + source.target_word_count,
       };
 
-      const chapters = state.chapters
+      const chapters = renumber(inOrder(state.chapters)
         .map((ch) => (ch.id === action.targetId ? merged : ch))
-        .filter((ch) => ch.id !== action.sourceId)
-        .map((ch, i) => ({ ...ch, chapter_number: i + 1, sort_order: i }));
+        .filter((ch) => ch.id !== action.sourceId));
 
       return { ...state, chapters, dirty: true };
     }
@@ -117,9 +120,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     }
 
     case "DELETE_CHAPTER": {
-      const chapters = state.chapters
-        .filter((ch) => ch.id !== action.chapterId)
-        .map((ch, i) => ({ ...ch, chapter_number: i + 1, sort_order: i }));
+      const chapters = renumber(inOrder(state.chapters).filter((ch) => ch.id !== action.chapterId));
       return { ...state, chapters, dirty: true };
     }
 
@@ -150,11 +151,11 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
-      const chapters = [...state.chapters];
+      const chapters = inOrder(state.chapters);
       chapters.splice(insertIdx, 0, newChapter);
       return {
         ...state,
-        chapters: chapters.map((ch, i) => ({ ...ch, chapter_number: i + 1, sort_order: i })),
+        chapters: renumber(chapters),
         dirty: true,
       };
     }
@@ -182,12 +183,14 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
 
     case "REORDER_CHAPTERS": {
       const { orderedIds } = action;
-      const chapters = state.chapters.map((ch) => {
-        const newNum = orderedIds.indexOf(ch.id) + 1;
-        return { ...ch, chapter_number: newNum, sort_order: newNum - 1 };
-      });
+      const at = (ch: Chapter) => (ch.chapter_number === 0 ? -1 : orderedIds.indexOf(ch.id));
+      const chapters = renumber([...state.chapters].sort((a, b) => at(a) - at(b)));
       return { ...state, chapters, dirty: true };
     }
+
+    // Approved suggestions are on the server; the arrangement still has to be saved.
+    case "ADOPT":
+      return { ...state, chapters: action.chapters, dirty: true };
 
     case "MARK_CLEAN":
       return { ...state, dirty: false };
@@ -217,9 +220,9 @@ export function useOutlineState() {
   }, []);
 
   const dispatch = useCallback((action: EditorAction) => {
-    if (action.type === "INIT" || action.type === "MARK_CLEAN") {
+    if (action.type === "INIT" || action.type === "MARK_CLEAN" || action.type === "ADOPT") {
       rawDispatch(action);
-      if (action.type === "INIT") {
+      if (action.type !== "MARK_CLEAN") {
         pastRef.current = [];
         futureRef.current = [];
       }

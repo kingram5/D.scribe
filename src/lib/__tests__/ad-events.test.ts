@@ -125,17 +125,17 @@ describe("trackAdCheckoutStart", () => {
 describe("trackAdPurchase", () => {
   const purchase = { sessionId: "cs_test_abc123456", plan: "premium", value: 49, currency: "usd" };
 
-  it("sends Purchase with the confirmed value, upper-case currency and the session id as event id", async () => {
+  it("sends Purchase with the confirmed value, upper-case currency and a hash, never the session id, as event id", async () => {
     await expect(trackAdPurchase(purchase)).resolves.toBe(true);
     expect(win.ttq!.track).toHaveBeenCalledWith(
       "Purchase",
       { value: 49, currency: "USD", content_id: "premium", content_type: "product" },
-      { event_id: "cs_test_abc123456" },
+      { event_id: "pu_512ec054" },
     );
     expect(win.fbq).toHaveBeenCalledWith(
       "track", "Purchase",
       { value: 49, currency: "USD", content_ids: ["premium"], content_type: "product" },
-      { eventID: "cs_test_abc123456" },
+      { eventID: "pu_512ec054" },
     );
   });
 

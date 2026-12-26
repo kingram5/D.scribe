@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { normalizeGiftCode, formatGiftCode, GIFT_PRICE_CENTS } from "@/lib/gift-rules";
 import { FOUNDING_MONTHLY } from "@/lib/founding-offer";
 
@@ -116,7 +115,9 @@ export function RedeemForm({ initialCode, signedIn, email, autoClaim = false }: 
         <p style={{ fontFamily: sans, fontSize: 15, lineHeight: 1.6, color: "#C8C0B4", marginTop: 10 }}>
           {doneText(done)} Start a book and talk it through: D.scribe does the writing.
         </p>
-        <Link href="/dashboard" style={{ ...primary, marginTop: 16 }}>Start my book</Link>
+        {/* Plain links on purpose (src/lib/gift-privacy.ts): a full load brings the page tags back. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/dashboard" style={{ ...primary, marginTop: 16 }}>Start my book</a>
       </div>
     );
   }
@@ -161,7 +162,7 @@ export function RedeemForm({ initialCode, signedIn, email, autoClaim = false }: 
           </>
         ) : (
           <>
-            <Link href={loginHref} style={primary}>Open your gift</Link>
+            <a href={loginHref} style={primary}>Open your gift</a>
             <p style={{ fontFamily: sans, fontSize: 13, lineHeight: 1.6, color: "#8F8677", marginTop: 12 }}>
               Next, type your email and we&apos;ll send you a sign-in link. No password, no card. Your gift starts once you&apos;re signed in.
             </p>

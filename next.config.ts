@@ -72,6 +72,16 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy-Report-Only", value: csp },
         ],
       },
+      // These addresses open a gift (src/lib/gift-privacy.ts): the next page sees only our origin.
+      ...["/gift/thanks", "/gift/print", "/redeem"].map((source) => ({
+        source,
+        headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+      })),
+      {
+        source: "/login",
+        has: [{ type: "query" as const, key: "next", value: "/redeem.*" }],
+        headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+      },
     ];
   },
   // HeyCatch short links (2026-09-10, rule verbatim from https://heycatch.ai/agents.md):

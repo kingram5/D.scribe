@@ -3,8 +3,8 @@
 // Gift buyers are guests: no account, so no sign-up event. The checkout start
 // fires from the buy form (upgrade-ad.ts startGiftCheckoutAdEvent); the
 // purchase fires on /gift/thanks, only from what Stripe itself confirmed on
-// the server (paid, the amount actually charged), with the Checkout session id
-// as the de-duplication id. A thank-you page reopened days later sends nothing.
+// the server (paid, the amount actually charged), with a hash of the
+// Checkout session id as the de-duplication id. A thank-you page reopened days later sends nothing.
 import type { ConfirmedPurchase } from "@/lib/ad-events";
 
 export const GIFT_AD_PLAN = "gift";

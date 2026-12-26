@@ -3,6 +3,7 @@
 import Script from "next/script";
 import { useEffect, useState } from "react";
 import { readConsent, CONSENT_EVENT } from "@/lib/consent";
+import { trackersBlocked } from "@/lib/gift-privacy";
 
 /**
  * Marketing pixels for paid attribution (TikTok Pixel + LinkedIn Insight Tag + Meta Pixel).
@@ -15,6 +16,8 @@ import { readConsent, CONSENT_EVENT } from "@/lib/consent";
  * Pixel IDs are public (they name the ad account, not credentials) — shipped via
  * NEXT_PUBLIC_* env vars, available client-side.
  *
+ * Never loads on a page whose address opens a gift (src/lib/gift-privacy.ts).
+ *
  * Wired into src/app/layout.tsx via <MarketingPixels />.
  */
 export function MarketingPixels() {
@@ -24,7 +27,7 @@ export function MarketingPixels() {
   const [marketingOk, setMarketingOk] = useState(false);
 
   useEffect(() => {
-    const sync = () => setMarketingOk(readConsent()?.marketing === true);
+    const sync = () => setMarketingOk(readConsent()?.marketing === true && !trackersBlocked());
     sync();
     window.addEventListener(CONSENT_EVENT, sync);
     return () => window.removeEventListener(CONSENT_EVENT, sync);

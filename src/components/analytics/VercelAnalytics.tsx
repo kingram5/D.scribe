@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { readConsent, CONSENT_EVENT } from "@/lib/consent";
+import { holdsGiftLink, trackersBlocked } from "@/lib/gift-privacy";
 
 // Vercel Web Analytics (raw traffic, referrers, top pages) for the growth
 // dashboard's "see raw traffic" link, Kyle 2026-11-25. Cookieless page-view
@@ -23,7 +24,7 @@ export function VercelAnalytics() {
   const [ok, setOk] = useState(false);
 
   useEffect(() => {
-    const sync = () => setOk(notDeclined());
+    const sync = () => setOk(notDeclined() && !trackersBlocked()); // never on a gift link page
     sync();
     window.addEventListener(CONSENT_EVENT, sync);
     return () => window.removeEventListener(CONSENT_EVENT, sync);
@@ -31,5 +32,5 @@ export function VercelAnalytics() {
 
   // SSR and the first client render both produce null: no hydration mismatch.
   if (!ok) return null;
-  return <Analytics beforeSend={(event) => (notDeclined() ? event : null)} />;
+  return <Analytics beforeSend={(event) => (notDeclined() && !holdsGiftLink(event.url) ? event : null)} />;
 }

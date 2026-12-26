@@ -11,8 +11,8 @@
 // throws: analytics must never break sign-in or checkout.
 //
 // No personal data rides along: no email, name or user id. Purchase carries the
-// amount the server confirmed and the Stripe session id as the event id, so a
-// later server-side feed can be de-duplicated against it.
+// amount the server confirmed and a one-way hash of the Stripe session id as the
+// event id (never the id itself: for a gift, that id opens the gift).
 //
 // Event names (checked 11/30 against each platform's docs): TikTok
 // CompleteRegistration / InitiateCheckout / Purchase; Meta the same three;
@@ -21,6 +21,7 @@
 
 import { CONSENT_EVENT, readConsent } from "@/lib/consent";
 import { isFirstConfirmedSession } from "@/lib/heycatch";
+import { SITE_URL } from "@/lib/site";
 import type { User } from "@supabase/supabase-js";
 
 type TtqLike = { track: (event: string, props?: Record<string, unknown>, opts?: Record<string, unknown>) => void };
@@ -136,15 +137,21 @@ export function trackAdSignup(): Promise<boolean> {
   return whenReady((w) => sendSignup(w));
 }
 
-/** Non-reversible per-account event id (FNV-1a of the user id), so the same sign-up sent from two pages can be merged by the platforms without sending the id itself. */
-function signupEventId(userId: string): string {
+/** FNV-1a, 32 bits: enough to merge duplicates, far too short to recover a long random id. */
+function shortHash(text: string): string {
   let h = 0x811c9dc5;
-  for (let i = 0; i < userId.length; i++) {
-    h ^= userId.charCodeAt(i);
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
     h = Math.imul(h, 0x01000193) >>> 0;
   }
-  return "su_" + h.toString(16).padStart(8, "0");
+  return h.toString(16).padStart(8, "0");
 }
+
+/** Per-account event id, so the same sign-up sent from two pages can be merged by the platforms without sending the id itself. */
+const signupEventId = (userId: string) => "su_" + shortHash(userId);
+
+/** Per-purchase event id, safe to hand to an ad platform. */
+export const purchaseEventId = (sessionId: string) => "pu_" + shortHash(sessionId);
 
 function sendSignup(w: AdWindow, eventId?: string): void {
   if (eventId) {
@@ -222,7 +229,7 @@ function sendCheckoutStart(w: AdWindow, plan: string): void {
 }
 
 export type ConfirmedPurchase = {
-  /** Stripe Checkout session id: the event id for de-duplication, and the once-only key. */
+  /** Stripe Checkout session id: the once-only key on this device. Platforms only ever get a hash of it. */
   sessionId: string;
   plan: string;
   /** Amount actually paid, in major units, as confirmed by the server. */
@@ -252,12 +259,47 @@ export async function trackAdPurchase(p: ConfirmedPurchase): Promise<boolean> {
   if (!p.sessionId || !Number.isFinite(p.value) || p.value < 0) return false;
   if (alreadySent(p.sessionId)) return false;
   const currency = p.currency.toUpperCase();
+  const eventId = purchaseEventId(p.sessionId);
   const sent = await whenReady((w) => {
-    safe(() => w.ttq?.track("Purchase", { value: p.value, currency, content_id: p.plan, content_type: "product" }, { event_id: p.sessionId }));
-    safe(() => w.fbq?.("track", "Purchase", { value: p.value, currency, content_ids: [p.plan], content_type: "product" }, { eventID: p.sessionId }));
+    safe(() => w.ttq?.track("Purchase", { value: p.value, currency, content_id: p.plan, content_type: "product" }, { event_id: eventId }));
+    safe(() => w.fbq?.("track", "Purchase", { value: p.value, currency, content_ids: [p.plan], content_type: "product" }, { eventID: eventId }));
     const li = LINKEDIN_PURCHASE();
-    if (li) safe(() => w.lintrk?.("track", { conversion_id: li, event_id: p.sessionId }));
+    if (li) safe(() => w.lintrk?.("track", { conversion_id: li, event_id: eventId }));
   });
   if (sent) markSent(p.sessionId);
   return sent;
+}
+
+/**
+ * A paid gift, sent from /gift/thanks. That page's address opens the gift, so no
+ * ad tag loads there (src/lib/gift-privacy.ts). Meta gets one image request that
+ * we fill in ourselves: fixed clean address, amount, hashed event id, no
+ * referrer. TikTok and LinkedIn offer nothing like it and get no gift purchase.
+ */
+export async function trackGiftPurchase(p: ConfirmedPurchase): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  const pixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID;
+  if (!pixelId || !p.sessionId || !Number.isFinite(p.value) || p.value < 0) return false;
+  if (alreadySent(p.sessionId)) return false;
+  try {
+    if (!(await waitForConsent())) return false;
+    const q = new URLSearchParams({
+      id: pixelId,
+      ev: "Purchase",
+      dl: `${SITE_URL}/gift/thanks`,
+      eid: purchaseEventId(p.sessionId),
+      "cd[value]": String(p.value),
+      "cd[currency]": p.currency.toUpperCase(),
+      "cd[content_ids]": JSON.stringify([p.plan]),
+      "cd[content_type]": "product",
+      noscript: "1",
+    });
+    const img = new Image(1, 1);
+    img.referrerPolicy = "no-referrer";
+    img.src = `https://www.facebook.com/tr?${q.toString()}`;
+    markSent(p.sessionId);
+    return true;
+  } catch {
+    return false;
+  }
 }

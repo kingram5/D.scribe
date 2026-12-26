@@ -13,7 +13,7 @@ vi.mock("@/lib/consent", () => ({
   readConsent: () => ({ analytics: true, marketing: h.marketing }),
 }));
 
-import { trackAdPurchase } from "@/lib/ad-events";
+import { purchaseEventId, trackGiftPurchase } from "@/lib/ad-events";
 import { GIFT_PURCHASE_WINDOW_S, giftPurchaseFor, giftPurchaseForVisit } from "@/lib/gift-ad";
 import { REDIRECT_AD_BUDGET_MS, startGiftCheckoutAdEvent } from "@/lib/upgrade-ad";
 
@@ -77,14 +77,32 @@ describe("giftPurchaseFor (what the server confirmed)", () => {
     expect(giftPurchaseFor({ ...paid, created: NOW - GIFT_PURCHASE_WINDOW_S - 1 }, NOW)).toBeNull();
   });
 
-  it("the purchase reaches Meta and TikTok once, with the amount and the session id as the event id", async () => {
-    const p = trackAdPurchase(giftPurchaseFor(paid, NOW)!);
-    await vi.advanceTimersByTimeAsync(0);
-    await expect(p).resolves.toBe(true);
-    expect(win.fbq).toHaveBeenCalledWith("track", "Purchase", { value: 99, currency: "USD", content_ids: ["gift"], content_type: "product" }, { eventID: paid.id });
-    expect(win.ttq!.track).toHaveBeenCalledWith("Purchase", expect.objectContaining({ value: 99, content_id: "gift" }), { event_id: paid.id });
-    await expect(trackAdPurchase(giftPurchaseFor(paid, NOW)!)).resolves.toBe(false);
-    expect(win.fbq).toHaveBeenCalledTimes(1);
+  it("the purchase reaches Meta once, with the amount and nothing that opens the gift", async () => {
+    vi.stubEnv("NEXT_PUBLIC_META_PIXEL_ID", "123");
+    const sent: { src: string; referrerPolicy: string }[] = [];
+    vi.stubGlobal("Image", class { src = ""; referrerPolicy = ""; constructor() { sent.push(this); } });
+    try {
+      h.marketing = false;
+      const waiting = trackGiftPurchase(giftPurchaseFor(paid, NOW)!);
+      await vi.advanceTimersByTimeAsync(121_000);
+      await expect(waiting).resolves.toBe(false);
+      expect(sent).toHaveLength(0);
+
+      h.marketing = true;
+      await expect(trackGiftPurchase(giftPurchaseFor(paid, NOW)!)).resolves.toBe(true);
+      await expect(trackGiftPurchase(giftPurchaseFor(paid, NOW)!)).resolves.toBe(false);
+      expect(sent).toHaveLength(1);
+      const url = new URL(sent[0].src);
+      expect(url.searchParams.get("cd[value]")).toBe("99");
+      expect(url.searchParams.get("eid")).toBe(purchaseEventId(paid.id));
+      expect(url.searchParams.get("dl")).toBe("https://www.d-scribe.app/gift/thanks");
+      expect(sent[0].src).not.toContain(paid.id);
+      expect(sent[0].referrerPolicy).toBe("no-referrer");
+      expect(win.fbq).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });
 

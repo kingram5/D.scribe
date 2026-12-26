@@ -247,7 +247,7 @@ export default async function GiftPage() {
         </Section>
 
         <footer style={{ ...small, lineHeight: 1.9, color: MUTED, marginTop: 48, paddingTop: 20, borderTop: `1px solid ${LINE}` }}>
-          <p style={{ margin: 0 }}>Already have a code? <Link href="/redeem" style={{ color: COPPER }}>Redeem it here</Link>.</p>
+          <p style={{ margin: 0 }}>Already have a code? {/* full load: src/lib/gift-privacy.ts */}{/* eslint-disable-next-line @next/next/no-html-link-for-pages */}<a href="/redeem" style={{ color: COPPER }}>Redeem it here</a>.</p>
           <p style={{ margin: 0 }}>
             <Link href="/legal/terms" style={{ color: BODY }}>Terms</Link> &middot; <Link href="/legal/privacy" style={{ color: BODY }}>Privacy</Link> &middot; <Link href="/legal/refunds" style={{ color: BODY }}>Refunds</Link> &middot; <Mail />
           </p>

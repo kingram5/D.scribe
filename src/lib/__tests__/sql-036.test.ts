@@ -87,8 +87,10 @@ describe("migration 036", () => {
   });
 
   it("deletes a single point, remembers its chapter, and takes it off that chapter", async () => {
-    await save({ delete_points: [K2] });
-    await save({ delete_points: [K2] });
+    // As the board sends it: the chapter's shorter list and the delete together.
+    const ops = { edit_chapters: [{ id: B, key_point_ids: [] }], delete_points: [K2] };
+    await save(ops);
+    await save(ops);
     expect(await points()).toEqual(["one", "three"]);
     expect((await one<{ k: string[] }>(`select key_point_ids k from chapters where id='${B}'`)).k).toEqual([]);
     expect((await one<{ c: string }>(`select deleted_chapter c from key_points where id='${K2}'`)).c).toBe(B);

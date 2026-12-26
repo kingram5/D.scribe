@@ -20,7 +20,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const known = Object.entries(SAVE_ERRORS).find(([code]) => error.message?.includes(code));
     if (known) return NextResponse.json({ code: known[0], error: known[1].message }, { status: known[1].status });
     logger.error("Outline board save failed", { route: "/api/project/[id]/board", userId: user.id, meta: { projectId: id }, error });
-    return NextResponse.json({ error: "Your change wasn't saved. Try again." }, { status: 500 });
+    return NextResponse.json({ error: "Your change wasn't saved." }, { status: 500 });
   }
   return NextResponse.json({ saved: true });
 }

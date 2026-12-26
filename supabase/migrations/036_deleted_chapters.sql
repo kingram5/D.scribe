@@ -70,6 +70,11 @@ begin
   perform 1 from projects where id = p_project_id and user_id = p_user_id for update;
   if not found then raise exception 'project_not_found'; end if;
 
+  -- Note where each point being deleted sits now: the edits below take it out.
+  update key_points k set deleted_chapter =
+      (select c.id from chapters c where c.project_id = p_project_id and c.key_point_ids ? k.id::text limit 1)
+    where k.project_id = p_project_id and coalesce(p_ops->'delete_points', '[]') ? k.id::text;
+
   -- Points first: chapters refer to them.
   for v_item in select * from jsonb_array_elements(coalesce(p_ops->'add_points', '[]')) loop
     v_id := (v_item->>'id')::uuid;
@@ -163,8 +168,7 @@ begin
   end loop;
 
   for v_id in select value::uuid from jsonb_array_elements_text(coalesce(p_ops->'delete_points', '[]')) loop
-    update key_points k set project_id = null, deleted_from = p_project_id, deleted_at = now(),
-        deleted_chapter = (select c.id from chapters c where c.project_id = p_project_id and c.key_point_ids ? v_id::text limit 1)
+    update key_points k set project_id = null, deleted_from = p_project_id, deleted_at = now()
       where k.id = v_id and k.project_id = p_project_id
       returning jsonb_build_array(k.title) into v_titles;
     continue when not found;

@@ -392,7 +392,7 @@ export default function AnalysisPage() {
     );
   }
 
-  const hasAnalysis = (data?.key_points?.length || 0) > 0;
+  const hasAnalysis = (data?.key_points?.length || 0) > 0 || hadBoard || (data?.deleted_chapters || 0) > 0;
   const hasChapters = (data?.chapters?.length || 0) > 0;
   const showBoard = hasChapters || hadBoard || (data?.deleted_chapters || 0) > 0;
 

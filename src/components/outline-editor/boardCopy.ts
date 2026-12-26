@@ -11,7 +11,8 @@ export interface Ask {
 export const isWritten = (c: Chapter) => c.status === "generated" || c.status === "edited";
 export const chapterName = (c: Chapter) => (c.chapter_number === 0 ? "the foreword" : `Chapter ${c.chapter_number}`);
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const points = (n: number) => `${n} key point${n === 1 ? "" : "s"}`;
+/** After "its": "its key point", "its 4 key points". */
+const points = (n: number) => (n === 1 ? "key point" : `${n} key points`);
 const quoted = (t: string) => `"${t.trim() || "Untitled"}"`;
 
 /** Null when there is nothing in the chapter to lose: Undo is enough. */
@@ -20,7 +21,7 @@ export function askDeleteChapter(c: Chapter, chapterCount: number, suggested: bo
   if (suggested) {
     return n === 0 ? null : {
       title: `Remove ${quoted(c.title)}?`,
-      lines: [`Its ${points(n)} won't be deleted. They go back to unsorted, and you can place them another time.`],
+      lines: [`Its ${points(n)} won't be deleted. ${n === 1 ? "It goes" : "They go"} back to unsorted, to place another time.`],
       confirm: "Remove chapter", cancel: "Keep it",
     };
   }

@@ -76,7 +76,7 @@ describe("what the author is told", () => {
   it("says what goes, what is kept and how to get it back", () => {
     const text = askDeleteChapter(saved.chapters[1], 3, false)!.lines.join(" ");
     expect(text).toMatch(/comes out of your book.*move up one number/);
-    expect(text).toMatch(/text, every saved version and its 1 key point are kept in Deleted.*restore it anytime/);
+    expect(text).toMatch(/text, every saved version and its key point are kept in Deleted.*restore it anytime/);
     expect(askDeleteChapter(saved.chapters[3], 3, false)!.lines[0]).toBe("It comes out of your book.");
     expect(saidChapterDeleted(saved.chapters[1], false)).toContain("Its text is kept in Deleted");
   });

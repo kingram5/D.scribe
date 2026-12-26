@@ -482,7 +482,7 @@ function OutlineEditorInner({
           });
           if (!res.ok) {
             const body = await res.json().catch(() => ({}));
-            throw Object.assign(new Error(body.error || "Your change wasn't saved. Try again."), { code: body.code });
+            throw Object.assign(new Error(body.error || "Your change wasn't saved."), { code: body.code });
           }
           savedRef.current = now;
           onSavedRef.current?.(now);

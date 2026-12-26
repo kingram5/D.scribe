@@ -156,7 +156,7 @@ export function OutlineListView({ chapters, keyPoints, dispatch, suggested }: Pr
                         style={{ ...iconBtn, fontWeight: 500, maxWidth: 170 }}
                       >
                         <option value="">Move to…</option>
-                        {sorted.filter((c) => c.id !== ch.id).map((c) => (
+                        {sorted.filter((c) => c.id !== ch.id && c.chapter_number > 0).map((c) => (
                           <option key={c.id} value={c.id}>Ch {c.chapter_number}: {c.title}</option>
                         ))}
                       </select>

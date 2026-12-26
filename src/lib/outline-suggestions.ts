@@ -13,6 +13,8 @@ export interface Suggested {
 }
 
 const PREFIX = "suggested-";
+/** Holds points nobody could place. It never becomes a chapter: the author empties it first. */
+const HOLDING = `${PREFIX}holding`;
 
 /** Chapter numbers in board order. The foreword is chapter 0 and always stays there. */
 export function renumber(chapters: Chapter[]): Chapter[] {
@@ -29,11 +31,11 @@ export function layOutProposal(proposal: SortProposal, chapters: Chapter[], proj
   const last = Math.max(0, ...chapters.map((c) => c.chapter_number));
   const now = new Date().toISOString();
   const added = [
-    ...proposal.proposed_chapters,
+    ...proposal.proposed_chapters.map((c, i) => ({ ...c, id: `${PREFIX}${i}` })),
     // Points nobody could place still have to be somewhere the author can grab them.
-    ...(proposal.unplaced.length ? [{ title: "Points to place", summary: "", key_point_ids: proposal.unplaced }] : []),
+    ...(proposal.unplaced.length ? [{ id: HOLDING, title: "Points to place", summary: "", key_point_ids: proposal.unplaced }] : []),
   ].map((c, i): Chapter => ({
-    id: `${PREFIX}${i}`,
+    id: c.id,
     project_id: projectId,
     chapter_number: last + i + 1,
     title: c.title,
@@ -58,6 +60,8 @@ export interface Approval {
   additions: { chapter_id: string; key_point_ids: string[] }[];
   chapters: { ref: string; title: string; summary: string; key_point_ids: string[] }[];
   points: number;
+  /** Notes still in the holding chapter. Adding waits until it is empty. */
+  held: number;
   note: string;
 }
 
@@ -75,13 +79,14 @@ export function readBoard(chapters: Chapter[], s: Suggested): Approval {
   const fresh = (c: Chapter) => c.key_point_ids.filter((id) => s.points.has(id));
   const inOrder = [...chapters].sort((a, b) => a.chapter_number - b.chapter_number);
   const additions = inOrder.filter((c) => !s.chapters.has(c.id) && canTakePoints(c)).map((c) => ({ chapter_id: c.id, key_point_ids: fresh(c) })).filter((a) => a.key_point_ids.length > 0);
-  const added = inOrder.filter((c) => s.chapters.has(c.id)).map((c) => ({ ref: c.id, title: c.title, summary: c.summary, key_point_ids: fresh(c) }));
+  const added = inOrder.filter((c) => s.chapters.has(c.id) && c.id !== HOLDING).map((c) => ({ ref: c.id, title: c.title, summary: c.summary, key_point_ids: fresh(c) }));
   const points = [...additions, ...added].reduce((n, c) => n + c.key_point_ids.length, 0);
   const written = writtenTakingPoints(chapters, s);
   return {
     additions,
     chapters: added,
     points,
+    held: chapters.find((c) => c.id === HOLDING)?.key_point_ids.length ?? 0,
     note: `Added ${points} key point${points === 1 ? "" : "s"}${added.length ? ` and ${added.length} new chapter${added.length === 1 ? "" : "s"}` : ""} to your outline.` +
       (written ? ` ${written}: regenerate on the Draft step to bring the new points in.` : ""),
   };
@@ -90,11 +95,12 @@ export function readBoard(chapters: Chapter[], s: Suggested): Approval {
 /** Swap the dotted chapters for the saved ones, keeping the author's arrangement. */
 export function adoptSaved(chapters: Chapter[], s: Suggested, saved: (Chapter & { ref?: string })[]): Chapter[] {
   const byRef = new Map(saved.map(({ ref, ...row }) => [ref, row]));
-  return chapters.flatMap((c) => {
+  const solid = [...chapters].sort((x, y) => x.chapter_number - y.chapter_number).flatMap((c) => {
     if (!s.chapters.has(c.id)) return [c];
     const row = byRef.get(c.id);
     return row ? [{ ...row, key_point_ids: c.key_point_ids, chapter_number: c.chapter_number, sort_order: c.sort_order } as Chapter] : [];
   });
+  return renumber(solid);
 }
 
 /**

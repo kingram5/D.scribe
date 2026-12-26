@@ -27,11 +27,13 @@ describe("suggestions on the board", () => {
     let s: EditorState = { chapters, keyPoints: [], dirty: false };
     s = editorReducer(s, { type: "MOVE_KEY_POINT", keyPointId: "n1", fromChapterId: "a", toChapterId: "b", toIndex: 0 });
     s = editorReducer(s, { type: "MOVE_KEY_POINT", keyPointId: "1", fromChapterId: "a", toChapterId: "suggested-0" });
-    s = editorReducer(s, { type: "DELETE_CHAPTER", chapterId: "suggested-1" });
+    expect(readBoard(s.chapters, suggested).held).toBe(1);
+    s = editorReducer(s, { type: "MOVE_KEY_POINT", keyPointId: "n3", fromChapterId: "suggested-holding", toChapterId: "b" });
     const out = readBoard(s.chapters, suggested);
-    expect(out.additions).toEqual([{ chapter_id: "b", key_point_ids: ["n1"] }]);
+    expect(out.additions).toEqual([{ chapter_id: "b", key_point_ids: ["n1", "n3"] }]);
     expect(out.chapters).toEqual([{ ref: "suggested-0", title: "New", summary: "s", key_point_ids: ["n2"] }]);
-    expect(out.note).toBe("Added 2 key points and 1 new chapter to your outline.");
+    expect(out.held).toBe(0);
+    expect(out.note).toBe("Added 3 key points and 1 new chapter to your outline.");
   });
 
   it("says when a written chapter is taking a point", () => {
@@ -40,10 +42,10 @@ describe("suggestions on the board", () => {
 
   it("keeps the author's order and points when dotted chapters become real", () => {
     let s: EditorState = { chapters, keyPoints: [], dirty: false };
-    s = editorReducer(s, { type: "REORDER_CHAPTERS", orderedIds: ["fw", "a", "suggested-0", "b", "suggested-1"] });
-    const saved = [{ ...ch("real1", 4), ref: "suggested-1" }, { ...ch("real0", 3), ref: "suggested-0" }];
+    s = editorReducer(s, { type: "REORDER_CHAPTERS", orderedIds: ["fw", "a", "suggested-holding", "suggested-0", "b"] });
+    const saved = [{ ...ch("real0", 3), ref: "suggested-0" }];
     const out = adoptSaved(s.chapters, suggested, saved);
-    expect(order(out)).toEqual(["0fw", "1a", "2real0", "3b", "4real1"]);
+    expect(order(out)).toEqual(["0fw", "1a", "2real0", "3b"]);
     expect(out.find((c) => c.id === "real0")!.key_point_ids).toEqual(["n2"]);
     expect(out.some((c) => "ref" in c)).toBe(false);
   });

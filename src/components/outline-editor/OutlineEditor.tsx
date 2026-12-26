@@ -662,11 +662,13 @@ function OutlineEditorInner({
   const checkDropInteraction = useCallback((sourceId: string, sourceCol: DragColumn): boolean => {
     // Mobile stacks chapters vertically — overlap-based combine blocks reorder drops.
     if (layoutModeRef.current === "mobile") return false;
+    // Placing suggestions is about where a chapter goes, never about merging it.
+    if (suggestedRef.current) return false;
 
     for (const [targetId, targetCol] of columnsRef.current) {
       if (targetId === sourceId) continue;
 
-      const overlapX = Math.abs(sourceCol.x - targetCol.x) < CHAPTER_WIDTH * 0.6;
+      const overlapX = Math.abs(sourceCol.x - targetCol.x) < CHAPTER_WIDTH * 0.3; // on top of it: a drop in the gap between two is a move
       const overlapY = Math.abs(sourceCol.y - targetCol.y) < CHAPTER_HEIGHT * 0.6;
       if (overlapX && overlapY) {
         setConfirmCombine({ sourceId, targetId, type: "chapter" });
@@ -1005,10 +1007,7 @@ function OutlineEditorInner({
     if (confirmCombine.type === "keyPoint") {
       dispatch({ type: "COMBINE_KEY_POINTS", targetId: confirmCombine.targetId, sourceId: confirmCombine.sourceId });
     } else {
-      // A saved chapter never disappears into a dotted one, whichever was dragged.
-      const { targetId, sourceId } = confirmCombine;
-      const flip = !!suggested?.chapters.has(targetId) && !suggested.chapters.has(sourceId);
-      dispatch({ type: "COMBINE_CHAPTERS", targetId: flip ? sourceId : targetId, sourceId: flip ? targetId : sourceId });
+      dispatch({ type: "COMBINE_CHAPTERS", targetId: confirmCombine.targetId, sourceId: confirmCombine.sourceId });
     }
     setConfirmCombine(null);
   }
@@ -1466,6 +1465,7 @@ function OutlineEditorInner({
       points={board.points}
       newChapters={board.chapters.length}
       written={writtenTakingPoints(state.chapters, suggested)}
+      held={board.held}
       saving={approving}
       error={approveError}
       canUndo={canUndo}

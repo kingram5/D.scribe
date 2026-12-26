@@ -12,6 +12,9 @@ interface EditorToolbarProps {
   isDirty: boolean;
   onContinue: () => void;
   hasChapters: boolean;
+  /** How many chapters and key points are in Deleted. */
+  deletedCount: number;
+  onShowDeleted: () => void;
 }
 
 const COLOR_OPTIONS: { color: NoteColor; label: string; border: string }[] = [
@@ -31,7 +34,10 @@ export function EditorToolbar({
   isDirty,
   onContinue,
   hasChapters,
+  deletedCount,
+  onShowDeleted,
 }: EditorToolbarProps) {
+  const failed = saveStatus === "error";
   const isSaving = isDirty || saveStatus === "saving";
   return (
     <>
@@ -125,6 +131,16 @@ export function EditorToolbar({
 
       <div className="ds-tb-divider" style={{ width: 1, height: 20, background: "rgba(0,0,0,0.1)", margin: "0 4px" }} />
 
+      <button
+        type="button"
+        className="ds-tb-deleted"
+        onClick={onShowDeleted}
+        title="Chapters and key points you deleted"
+        style={{ minHeight: 32, padding: "4px 12px", flexShrink: 0, borderRadius: 999, border: "1px solid rgba(0,0,0,0.14)", background: "rgba(255,255,255,0.8)", color: "#191816", fontSize: 13, fontWeight: 700, fontFamily: "'Kalam', cursive", cursor: "pointer", whiteSpace: "nowrap" }}
+      >
+        Deleted{deletedCount > 0 ? ` (${deletedCount})` : ""}
+      </button>
+
       {/* Save status */}
       <span className="ds-tb-status" style={{
         fontSize: 11,
@@ -138,7 +154,7 @@ export function EditorToolbar({
       }}>
         {saveStatus === "saving" ? "Saving..."
           : saveStatus === "saved" ? "Saved"
-          : saveStatus === "error" ? "Failed"
+          : saveStatus === "error" ? "Not saved"
           : "\u00A0"}
       </span>
 
@@ -161,7 +177,7 @@ export function EditorToolbar({
             transition: "background 0.15s",
           }}
         >
-          {isSaving ? "Saving..." : "Continue to Generate"}
+          {failed ? "Not saved yet" : isSaving ? "Saving..." : "Continue to Generate"}
         </button>
       )}
     </div>

@@ -88,7 +88,7 @@ export async function GET(
   if (error) return NextResponse.json({ error: error.message }, { status: 404 });
 
   // Fetch related data in parallel
-  const [audioRes, transcriptRes, keyPointsRes, chaptersRes, nodesRes, edgesRes, prRes] = await Promise.all([
+  const [audioRes, transcriptRes, keyPointsRes, chaptersRes, nodesRes, edgesRes, prRes, deletedPointsRes, deletedChaptersRes] = await Promise.all([
     supabase.from("audio_uploads").select("*").eq("project_id", id).order("created_at"),
     supabase.from("transcripts").select("*").eq("project_id", id).order("created_at"),
     supabase.from("key_points").select("*").eq("project_id", id).order("created_at"),
@@ -97,6 +97,9 @@ export async function GET(
     supabase.from("mind_map_edges").select("*").eq("project_id", id),
     // Newest Publisher-Ready run places the project on the 9-step pipeline (null when none).
     supabase.from("pr_runs").select("status").eq("project_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    // Deleted points still prove their recording was read (migration 036).
+    supabase.from("key_points").select("transcript_id, created_at").eq("deleted_from", id),
+    supabase.from("chapters").select("id", { count: "exact", head: true }).eq("deleted_from", id),
   ]);
 
   return NextResponse.json({
@@ -105,6 +108,8 @@ export async function GET(
     transcripts: transcriptRes.data || [],
     key_points: keyPointsRes.data || [],
     chapters: chaptersRes.data || [],
+    deleted_points: deletedPointsRes.data || [],
+    deleted_chapters: deletedChaptersRes.count ?? 0,
     mind_map_nodes: nodesRes.data || [],
     mind_map_edges: edgesRes.data || [],
     pr_status: prRes.data?.status ?? null,
@@ -187,46 +192,7 @@ export async function PATCH(
     return NextResponse.json({ reordered: true });
   }
 
-  // If delete_key_point_id is provided, delete the key point and clean up chapter references
-  if (body.delete_key_point_id) {
-    const kpId = body.delete_key_point_id;
-    // Remove from all chapters' key_point_ids
-    const { data: chapters } = await supabase
-      .from("chapters")
-      .select("id, key_point_ids, blended_key_point_ids")
-      .eq("project_id", id);
-    if (chapters) {
-      for (const ch of chapters) {
-        const kpIds = (ch.key_point_ids || []).filter((kid: string) => kid !== kpId);
-        const blended = (ch.blended_key_point_ids || []).filter((kid: string) => kid !== kpId);
-        if (kpIds.length !== (ch.key_point_ids || []).length) {
-          await supabase.from("chapters").update({ key_point_ids: kpIds, blended_key_point_ids: blended }).eq("id", ch.id);
-        }
-      }
-    }
-    const { error } = await supabase.from("key_points").delete().eq("id", kpId).eq("project_id", id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ deleted: true });
-  }
-
-  // If delete_chapter_id is provided, delete chapter and renumber
-  if (body.delete_chapter_id) {
-    const chId = body.delete_chapter_id;
-    const { error } = await supabase.from("chapters").delete().eq("id", chId).eq("project_id", id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    // Renumber remaining chapters
-    const { data: remaining } = await supabase
-      .from("chapters")
-      .select("id")
-      .eq("project_id", id)
-      .order("sort_order");
-    if (remaining) {
-      for (let i = 0; i < remaining.length; i++) {
-        await supabase.from("chapters").update({ chapter_number: i + 1, sort_order: i }).eq("id", remaining[i].id);
-      }
-    }
-    return NextResponse.json({ deleted: true });
-  }
+  // Deleting chapters and key points goes through ./board, which keeps them restorable.
 
   // If transcript_id is provided, update the transcript
   if (body.transcript_id) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { setGenerationBusy } from "@/lib/generation-guard";
 import { KeyPoint, VoiceProfile, Chapter, Audience, AudioUpload, Transcript } from "@/types";
@@ -36,6 +36,9 @@ interface AnalysisData {
   voice_profile: VoiceProfile | null;
   transcripts: Transcript[];
   audio_uploads: AudioUpload[];
+  /** Points the author deleted. Their recording was still read, so it is never read (and charged) again. */
+  deleted_points: Pick<KeyPoint, "transcript_id" | "created_at">[];
+  deleted_chapters: number;
 }
 
 function toAnalysisData(project: Partial<AnalysisData>): AnalysisData {
@@ -45,8 +48,12 @@ function toAnalysisData(project: Partial<AnalysisData>): AnalysisData {
     voice_profile: project.voice_profile ?? null,
     transcripts: project.transcripts || [],
     audio_uploads: project.audio_uploads || [],
+    deleted_points: project.deleted_points || [],
+    deleted_chapters: project.deleted_chapters || 0,
   };
 }
+
+const everRead = (d: AnalysisData) => [...d.key_points, ...d.deleted_points];
 
 // The model returns voice-profile fields as either a string or a string[], and stored rows carry
 // both shapes, so the declared VoiceProfile type does not describe the data. Read every field
@@ -122,6 +129,8 @@ export default function AnalysisPage() {
   // The editor reads its outline once, so a new key is how it gets fresh data.
   const [editorKey, setEditorKey] = useState(0);
   const [outlineUnsaved, setOutlineUnsaved] = useState(false);
+  // A board emptied by deleting stays open: Deleted is where the chapters are.
+  const [hadBoard, setHadBoard] = useState(false);
   const [sortedNote, setSortedNote] = useState<string | null>(null);
   const [expandError, setExpandError] = useState<string | null>(null);
 
@@ -167,7 +176,7 @@ export default function AnalysisPage() {
         setAnalyzing(false);
         return;
       }
-      const queue = unreadRecordings(projData.transcripts, projData.key_points, loadProgress(projectId));
+      const queue = unreadRecordings(projData.transcripts, everRead(projData), loadProgress(projectId));
 
       const headers = { "Content-Type": "application/json" };
       const outOfInk = () => {
@@ -290,13 +299,23 @@ export default function AnalysisPage() {
   // Recordings added after the outline was built (or skipped before Analysis
   // read them all). Recomputed when a run ends, so a resumed run shows what's left.
   const unread = useMemo(
-    () => (data && !analyzing ? unreadRecordings(data.transcripts, data.key_points, loadProgress(projectId)) : []),
+    () => (data && !analyzing ? unreadRecordings(data.transcripts, everRead(data), loadProgress(projectId)) : []),
     [data, analyzing, projectId]
   );
   const unreadNames = unread.map(({ id }) => {
     const uploadId = data?.transcripts.find((t) => t.id === id)?.audio_upload_id;
     return recordingLabel(data?.audio_uploads.find((u) => u.id === uploadId)?.file_name);
   });
+
+  // The board saves itself; the rest of the page follows what it saved.
+  const outlineSaved = useCallback(({ chapters, keyPoints }: Pick<AnalysisData, "chapters"> & { keyPoints: KeyPoint[] }) => {
+    setHadBoard(true);
+    setData((d) => {
+      if (!d) return d;
+      const kept = new Set(keyPoints.map((kp) => kp.id));
+      return { ...d, chapters, key_points: keyPoints, deleted_points: [...d.deleted_points, ...d.key_points.filter((kp) => !kept.has(kp.id))] };
+    });
+  }, []);
 
   async function refreshProject() {
     const res = await fetch(`/api/project/${projectId}`);
@@ -375,6 +394,7 @@ export default function AnalysisPage() {
 
   const hasAnalysis = (data?.key_points?.length || 0) > 0;
   const hasChapters = (data?.chapters?.length || 0) > 0;
+  const showBoard = hasChapters || hadBoard || (data?.deleted_chapters || 0) > 0;
 
   // Pre-analysis: show audience selector + run analysis button
   if (!hasAnalysis) {
@@ -626,12 +646,13 @@ export default function AnalysisPage() {
           </p>
         )}
 
-        {/* Kept on the page behind the other tabs while new points are being placed, so the arrangement isn't lost. */}
-        {hasChapters && data && (tab === "outline" || expandState === "review") && (
+        {/* Kept on the page behind the other tabs, so unsaved changes and undo survive a look at the voice profile. */}
+        {showBoard && data && (
           <div inert={expandState === "previewing"} style={{ display: tab === "outline" ? undefined : "none", opacity: expandState === "previewing" ? 0.6 : 1 }}>
             <OutlineEditor
               key={editorKey}
               onUnsavedChange={setOutlineUnsaved}
+              onSaved={outlineSaved}
               projectId={projectId}
               initialChapters={data.chapters}
               initialKeyPoints={data.key_points}
@@ -643,7 +664,7 @@ export default function AnalysisPage() {
           </div>
         )}
 
-        {tab === "outline" && !hasChapters && (
+        {tab === "outline" && !showBoard && (
           <EmptyState
             message="No outline yet. Run analysis and the chapters will surface."
             actionLabel="Re-analyze"

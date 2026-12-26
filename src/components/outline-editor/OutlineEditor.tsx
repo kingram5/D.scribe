@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chapter, KeyPoint } from "@/types";
-import { useOutlineState } from "./useOutlineState";
+import { useOutlineState, type EditorAction } from "./useOutlineState";
 import {
   buildLayout,
   CHAPTER_WIDTH,
@@ -22,6 +22,9 @@ import { KeyPointNote } from "./KeyPointNode";
 import { EditorToolbar } from "./EditorToolbar";
 import { OutlineListView } from "./OutlineListView";
 import { SuggestionBar } from "./SuggestionBar";
+import { AskDialog, BoardNotice, DeletedPanel } from "./BoardDialogs";
+import { askDeleteChapter, askMergeChapters, askMergePoints, saidChapterDeleted, saidMerged, saidPointDeleted, saidPointRestored, saidRestored, type Ask } from "./boardCopy";
+import { boardChanges, type Board, type DeletedChapter, type DeletedItems, type DeletedPoint } from "@/lib/outline-save";
 import { adoptSaved, layOutProposal, readBoard, writtenTakingPoints, type Suggested } from "@/lib/outline-suggestions";
 import type { SortProposal } from "@/lib/point-sorting";
 import { setUnsavedEdits } from "@/lib/generation-guard";
@@ -33,6 +36,8 @@ interface OutlineEditorProps {
   onContinue: () => void;
   /** True while there are changes the auto-save has not finished writing. */
   onUnsavedChange?: (unsaved: boolean) => void;
+  /** The outline as it was just saved. */
+  onSaved?: (board: Board) => void;
   /** New points and chapters to lay on the board, dotted, for the author to place. Read once, on mount. */
   proposal?: SortProposal | null;
   onProposalSaved?: (note: string) => void;
@@ -64,6 +69,9 @@ interface KpDragState {
   grabOffsetY: number;
   color: NoteColor;
 }
+
+const boardOf = (s: Board): Board => ({ chapters: s.chapters, keyPoints: s.keyPoints });
+const NOTICE_MS = 12_000;
 
 function randomRotation(range: number) {
   return (Math.random() - 0.5) * 2 * range;
@@ -131,11 +139,46 @@ function OutlineEditorInner({
   initialKeyPoints,
   onContinue,
   onUnsavedChange,
+  onSaved,
   proposal,
   onProposalSaved,
   onProposalCancelled,
 }: OutlineEditorProps) {
-  const { state, dispatch, undo, redo, canUndo, canRedo } = useOutlineState();
+  const { state, dispatch: change, undo: stepBack, redo: stepForward, canUndo, canRedo } = useOutlineState();
+  // The line saying what was just deleted. Its Undo is the ordinary undo, so the
+  // next change of any kind takes it away.
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [notice]);
+  const dispatch = useCallback((action: EditorAction) => {
+    change(action);
+    if (action.type !== "MARK_CLEAN") setNotice(null);
+  }, [change]);
+  const undo = useCallback(() => { stepBack(); setNotice(null); }, [stepBack]);
+  const redo = useCallback(() => { stepForward(); setNotice(null); }, [stepForward]);
+  // What the server has, so a save only sends the difference.
+  const savedRef = useRef<Board>({ chapters: initialChapters, keyPoints: initialKeyPoints });
+  const savingRef = useRef(false);
+  const [saveError, setSaveError] = useState<{ text: string; reload: boolean } | null>(null);
+  const onSavedRef = useRef(onSaved);
+  useEffect(() => { onSavedRef.current = onSaved; }, [onSaved]);
+  const [deleted, setDeleted] = useState<DeletedItems | null>(null);
+  const [deletedError, setDeletedError] = useState(false);
+  const [showDeleted, setShowDeleted] = useState(false);
+  const loadDeleted = useCallback(async () => {
+    setDeletedError(false);
+    try {
+      const res = await fetch(`/api/project/${projectId}/board`);
+      if (!res.ok) throw new Error();
+      setDeleted(await res.json());
+    } catch {
+      setDeletedError(true);
+    }
+  }, [projectId]);
+  useEffect(() => { void loadDeleted(); }, [loadDeleted]);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // While this is set the auto-save is off: approving saves, cancelling reloads.
@@ -207,12 +250,8 @@ function OutlineEditorInner({
   const panStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const pinchRef = useRef<{ initialDistance: number; initialZoom: number } | null>(null);
 
-  // Combine dialog
-  const [confirmCombine, setConfirmCombine] = useState<{
-    sourceId: string;
-    targetId: string;
-    type: "keyPoint" | "chapter";
-  } | null>(null);
+  // The question on screen, and what a yes does.
+  const [question, setQuestion] = useState<{ ask: Ask; danger: boolean; yes: () => void } | null>(null);
 
   // Initialize state — deduplicate KPs so each appears in only one chapter
   useEffect(() => {
@@ -423,59 +462,75 @@ function OutlineEditorInner({
 
   useEffect(() => { onUnsavedChange?.(state.dirty); }, [state.dirty, onUnsavedChange]);
 
-  // Debounced auto-save
+  // Auto-save. Sends what changed since the last save, in one piece. Something
+  // changed while a save is on its way goes out right after it.
+  const saveNow = useCallback(async () => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    if (savingRef.current || suggestedRef.current) return;
+    savingRef.current = true;
+    setSaveError(null);
+    try {
+      for (;;) {
+        const now = boardOf(stateRef.current);
+        const changes = boardChanges(savedRef.current, now);
+        if (changes) {
+          setSaveStatus("saving");
+          const res = await fetch(`/api/project/${projectId}/board`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(changes),
+          });
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            throw Object.assign(new Error(body.error || "Your change wasn't saved. Try again."), { code: body.code });
+          }
+          savedRef.current = now;
+          onSavedRef.current?.(now);
+          if (changes.add_chapters.length || changes.add_points.length || changes.delete_chapters.length || changes.delete_points.length) void loadDeleted();
+        }
+        if (stateRef.current.chapters === now.chapters && stateRef.current.keyPoints === now.keyPoints) {
+          dispatch({ type: "MARK_CLEAN" });
+          setSaveStatus(changes ? "saved" : "idle");
+          return;
+        }
+      }
+    } catch (err) {
+      const e = err as Error & { code?: string };
+      // A dropped connection says "Failed to fetch"; the author needs the plain version.
+      setSaveError({ text: e instanceof TypeError ? "Your change wasn't saved. Check your connection and try again." : e.message, reload: e.code === "outline_changed" });
+      setSaveStatus("error");
+    } finally {
+      savingRef.current = false;
+    }
+  }, [projectId, dispatch, loadDeleted]);
+
   useEffect(() => {
     if (!state.dirty || suggested) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(async () => {
-      setSaveStatus("saving");
-      try {
-        for (const ch of state.chapters) {
-          await fetch(`/api/project/${projectId}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              chapter_id: ch.id,
-              title: ch.title,
-              summary: ch.summary,
-              key_point_ids: ch.key_point_ids,
-              target_word_count: ch.target_word_count,
-            }),
-          });
-        }
-        // Order goes in one piece: numbers are unique per book, so sending them
-        // chapter by chapter made every reorder fail while the board said Saved.
-        const order = await fetch(`/api/project/${projectId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ chapter_order: [...state.chapters].sort((a, b) => a.chapter_number - b.chapter_number).map((ch) => ch.id) }),
-        });
-        if (!order.ok) throw new Error("Chapter order was not saved");
-        for (const kp of state.keyPoints) {
-          await fetch(`/api/project/${projectId}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              key_point_id: kp.id,
-              title: kp.title,
-              summary: kp.summary,
-            }),
-          });
-        }
-        dispatch({ type: "MARK_CLEAN" });
-        setSaveStatus("saved");
-        setTimeout(() => setSaveStatus("idle"), 2000);
-      } catch {
-        setSaveStatus("error");
-      }
-    }, 1500);
+    saveTimerRef.current = setTimeout(saveNow, 1000);
     return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
-  }, [state.dirty, state.chapters, state.keyPoints, projectId, dispatch, suggested]);
+  }, [state.dirty, state.chapters, state.keyPoints, saveNow, suggested]);
+
+  // Leaving the page inside that second still saves.
+  useEffect(() => {
+    const flush = () => {
+      if (!stateRef.current.dirty || suggestedRef.current) return;
+      const changes = boardChanges(savedRef.current, boardOf(stateRef.current));
+      if (changes) void fetch(`/api/project/${projectId}/board`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(changes), keepalive: true }).catch(() => {});
+    };
+    return flush;
+  }, [projectId]);
 
   useEffect(() => {
-    setUnsavedEdits(suggested ? "Your new points aren't in the outline yet" : null);
+    if (saveStatus !== "saved") return;
+    const t = setTimeout(() => setSaveStatus("idle"), 2000);
+    return () => clearTimeout(t);
+  }, [saveStatus]);
+
+  useEffect(() => {
+    setUnsavedEdits(suggested ? "Your new points aren't in the outline yet" : state.dirty ? "Your last outline change isn't saved yet" : null);
     return () => setUnsavedEdits(null);
-  }, [suggested]);
+  }, [suggested, state.dirty]);
 
   const showSuggestion = useCallback((step: number, fit = false) => {
     const s = suggestedRef.current;
@@ -530,7 +585,9 @@ function OutlineEditorInner({
       const saved = await res.json().catch(() => null);
       if (!res.ok || !Array.isArray(saved)) throw new Error(saved?.error || "Couldn't save. Try again.");
       // The notes turn solid where they are; the auto-save then writes the arrangement.
+      savedRef.current = { ...savedRef.current, chapters: [...savedRef.current.chapters, ...saved] };
       dispatch({ type: "ADOPT", chapters: adoptSaved(state.chapters, suggested, saved) });
+      suggestedRef.current = null;
       setSuggested(null);
       onProposalSaved?.(board.note);
     } catch (err) {
@@ -658,6 +715,7 @@ function OutlineEditorInner({
     }
   }, [getLayoutPositionsForOrder, getSortedChapterIds]);
 
+  const mergeRef = useRef<(sourceId: string, targetId: string) => void>(() => {});
   // Check if a dropped column overlaps another column (chapter-chapter combine).
   const checkDropInteraction = useCallback((sourceId: string, sourceCol: DragColumn): boolean => {
     // Mobile stacks chapters vertically — overlap-based combine blocks reorder drops.
@@ -671,7 +729,7 @@ function OutlineEditorInner({
       const overlapX = Math.abs(sourceCol.x - targetCol.x) < CHAPTER_WIDTH * 0.3; // on top of it: a drop in the gap between two is a move
       const overlapY = Math.abs(sourceCol.y - targetCol.y) < CHAPTER_HEIGHT * 0.6;
       if (overlapX && overlapY) {
-        setConfirmCombine({ sourceId, targetId, type: "chapter" });
+        mergeRef.current(sourceId, targetId);
         return true;
       }
     }
@@ -1002,14 +1060,85 @@ function OutlineEditorInner({
     };
   }, [clearLongPress, handlePointerMove, handlePointerUp]);
 
-  function handleConfirmCombine() {
-    if (!confirmCombine) return;
-    if (confirmCombine.type === "keyPoint") {
-      dispatch({ type: "COMBINE_KEY_POINTS", targetId: confirmCombine.targetId, sourceId: confirmCombine.sourceId });
-    } else {
-      dispatch({ type: "COMBINE_CHAPTERS", targetId: confirmCombine.targetId, sourceId: confirmCombine.sourceId });
+  const find = (id: string) => state.chapters.find((c) => c.id === id);
+
+  function deleteChapter(id: string) {
+    const chapter = find(id);
+    if (!chapter) return;
+    const dotted = !!suggested?.chapters.has(id);
+    const run = () => {
+      dispatch({ type: "DELETE_CHAPTER", chapterId: id, keepPoints: dotted });
+      setNotice(saidChapterDeleted(chapter, dotted));
+    };
+    const ask = askDeleteChapter(chapter, state.chapters.filter((c) => c.chapter_number > 0).length, dotted);
+    if (ask) setQuestion({ ask, danger: true, yes: run });
+    else run();
+  }
+
+  function deletePoint(id: string) {
+    const point = state.keyPoints.find((k) => k.id === id);
+    if (!point) return;
+    dispatch({ type: "DELETE_KEY_POINT", keyPointId: id });
+    setNotice(saidPointDeleted(point.title));
+  }
+
+  function mergeChapters(sourceId: string, targetId: string) {
+    const [source, target] = [find(sourceId), find(targetId)];
+    if (!source || !target) return;
+    setQuestion({ ask: askMergeChapters(source, target), danger: false, yes: () => {
+      dispatch({ type: "COMBINE_CHAPTERS", targetId, sourceId });
+      setNotice(saidMerged(source, target));
+    } });
+  }
+
+  useEffect(() => { mergeRef.current = mergeChapters; });
+
+  function mergePoints(sourceId: string, targetId: string) {
+    const title = (id: string) => state.keyPoints.find((k) => k.id === id)?.title ?? "";
+    setQuestion({ ask: askMergePoints(title(sourceId), title(targetId)), danger: false, yes: () => {
+      dispatch({ type: "COMBINE_KEY_POINTS", targetId, sourceId });
+      setNotice("The two key points are now one.");
+    } });
+  }
+
+  const inBook = new Set([...state.chapters.map((c) => c.id), ...state.keyPoints.map((k) => k.id)]);
+  const deletedNow = deleted && {
+    chapters: deleted.chapters.filter((d) => !inBook.has(d.chapter.id)),
+    points: deleted.points.filter((d) => !inBook.has(d.point.id)),
+  };
+
+  // Bring a restored note into view: in a long book it can land off screen.
+  const [goTo, setGoTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!goTo) return;
+    const at = columnsRef.current.get(goTo);
+    if (!at) return;
+    setGoTo(null);
+    if (layoutModeRef.current === "mobile") {
+      document.querySelector(`.ds-outline-list [data-outline-chapter="${goTo}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    } else if (canvasRef.current) {
+      const next = { x: canvasRef.current.clientWidth / 2 - (at.x + CHAPTER_WIDTH / 2) * zoomRef.current, y: 40 - at.y * zoomRef.current };
+      panRef.current = next;
+      setPan(next);
     }
-    setConfirmCombine(null);
+  }, [goTo, columns]);
+
+  function restoreChapter({ chapter, points }: DeletedChapter) {
+    dispatch({ type: "RESTORE_CHAPTER", chapter, points });
+    const count = state.chapters.filter((c) => c.chapter_number > 0).length;
+    setNotice(saidRestored({ ...chapter, chapter_number: Math.min(chapter.chapter_number, count + 1) }));
+    setShowDeleted(false);
+    setGoTo(chapter.id);
+  }
+
+  function restorePoint({ point, chapter_id }: DeletedPoint) {
+    const numbered = [...state.chapters].filter((c) => c.chapter_number > 0).sort((a, b) => a.chapter_number - b.chapter_number);
+    const home = numbered.find((c) => c.id === chapter_id) ?? numbered.at(-1);
+    if (!home) { setShowDeleted(false); setNotice("Add a chapter first, then restore this key point into it."); return; }
+    dispatch({ type: "RESTORE_KEY_POINT", point, chapterId: home.id });
+    setNotice(saidPointRestored(point.title, home));
+    setShowDeleted(false);
+    setGoTo(home.id);
   }
 
   // Canvas pan on background drag
@@ -1374,7 +1503,7 @@ function OutlineEditorInner({
                 onDragHandlePointerDown={(e) => handleColumnPointerDown(e, col.chapterId)}
                 onDragHandlePointerUp={handleDragHandlePointerUp}
                 onEdit={(field, value) => dispatch({ type: "EDIT_CHAPTER", chapterId: chapter.id, field, value })}
-                onDelete={() => dispatch({ type: "DELETE_CHAPTER", chapterId: chapter.id })}
+                onDelete={() => deleteChapter(chapter.id)}
                 onAddKeyPoint={() => dispatch({ type: "ADD_KEY_POINT", chapterId: chapter.id })}
               />
 
@@ -1417,7 +1546,7 @@ function OutlineEditorInner({
                         onDragHandlePointerDown={(e) => handleKpPointerDown(e, kpId, col.chapterId, kpIndex, col.color)}
                         onDragHandlePointerUp={handleDragHandlePointerUp}
                         onEdit={(field, value) => dispatch({ type: "EDIT_KEY_POINT", keyPointId: kp.id, field, value })}
-                        onDelete={() => dispatch({ type: "DELETE_KEY_POINT", keyPointId: kp.id })}
+                        onDelete={() => deletePoint(kp.id)}
                       />
                     </div>
                   );
@@ -1485,15 +1614,34 @@ function OutlineEditorInner({
       isDirty={state.dirty}
       onContinue={onContinue}
       hasChapters={state.chapters.length > 0}
+      deletedCount={deletedNow ? deletedNow.chapters.length + deletedNow.points.length : 0}
+      onShowDeleted={() => { setShowDeleted(true); if (!deleted) void loadDeleted(); }}
     />
+  );
+
+  const overlays = (
+    <>
+      {saveError ? (
+        <BoardNotice error text={saveError.text} actions={saveError.reload ? [{ label: "Reload", run: () => { setUnsavedEdits(null); window.location.reload(); } }] : [{ label: "Try again", run: () => void saveNow() }]} />
+      ) : notice && (
+        <BoardNotice text={notice} raised={!!suggested} actions={canUndo ? [{ label: "Undo", run: undo }] : []} />
+      )}
+      {question && (
+        <AskDialog ask={question.ask} danger={question.danger} onCancel={() => setQuestion(null)} onConfirm={() => { setQuestion(null); question.yes(); }} />
+      )}
+      {showDeleted && (
+        <DeletedPanel items={deletedNow} error={deletedError} live={state.chapters} onRestoreChapter={restoreChapter} onRestorePoint={restorePoint} onRetry={() => void loadDeleted()} onClose={() => setShowDeleted(false)} />
+      )}
+    </>
   );
 
   // Phones get a plain list instead of the canvas (Kyle's pick, 2026-09-29).
   if (isMobileLayout) {
     return (
       <div className="ds-outline-listwrap">
-        <OutlineListView chapters={state.chapters} keyPoints={state.keyPoints} dispatch={dispatch} suggested={suggested} />
+        <OutlineListView chapters={state.chapters} keyPoints={state.keyPoints} dispatch={dispatch} suggested={suggested} onDeleteChapter={deleteChapter} onDeletePoint={deletePoint} onMergeChapters={mergeChapters} onMergePoints={mergePoints} />
         {toolbar}
+        {overlays}
       </div>
     );
   }
@@ -1575,69 +1723,13 @@ function OutlineEditorInner({
       ) : (
         boardLayers
       )}
-      {confirmCombine && (
-        <div style={{
-          position: "absolute",
-          left: "50%",
-          top: "50%",
-          transform: "translate(-50%, -50%)",
-          padding: "16px 24px",
-          background: "white",
-          borderRadius: 12,
-          boxShadow: "0 8px 32px rgba(0,0,0,0.15)",
-          border: "1px solid rgba(0,0,0,0.1)",
-          zIndex: 1000,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 12,
-          fontFamily: "'Kalam', cursive",
-        }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: "#191816" }}>
-            Combine these {confirmCombine.type === "chapter" ? "chapters" : "key points"}?
-          </div>
-          <div style={{ fontSize: 12, color: "#7a7369" }}>
-            This will merge their content together.
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              onClick={() => setConfirmCombine(null)}
-              style={{
-                padding: "6px 16px",
-                fontSize: 12,
-                fontWeight: 600,
-                border: "1px solid rgba(0,0,0,0.1)",
-                borderRadius: 8,
-                background: "white",
-                color: "#7a7369",
-                cursor: "pointer",
-                fontFamily: "'Kalam', cursive",
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleConfirmCombine}
-              style={{
-                padding: "6px 16px",
-                fontSize: 12,
-                fontWeight: 600,
-                border: "none",
-                borderRadius: 8,
-                background: "#191816",
-                color: "white",
-                cursor: "pointer",
-                fontFamily: "'Kalam', cursive",
-              }}
-            >
-              Combine
-            </button>
-          </div>
-        </div>
+      {state.chapters.length === 0 && !state.dirty && (
+        <p style={{ position: "absolute", inset: "40% 0 auto", textAlign: "center", fontSize: 15, color: "#6b6459", pointerEvents: "none" }}>No chapters here. Add one with a + button below, or open Deleted to bring one back.</p>
       )}
 
       {/* Toolbar */}
       {toolbar}
+      {overlays}
     </div>
   );
 }

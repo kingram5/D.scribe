@@ -39,6 +39,9 @@ type ScrubbableEvent = {
   exception?: { values?: Array<{ value?: string }> };
   breadcrumbs?: Breadcrumb[];
   user?: Record<string, unknown>;
+  contexts?: object;
+  tags?: object;
+  transaction?: string;
 };
 
 const SAFE_EXTRA_KEYS = new Set(["boundary", "digest"]);
@@ -52,6 +55,43 @@ function truncate(s: string, max: number): string {
 function stripQuery(url: string): string {
   const q = url.indexOf("?");
   return q === -1 ? url : url.slice(0, q);
+}
+
+// A page address inside any text, up to its "?" — everything after it goes.
+const ADDRESS_QUERY = /((?:https?:\/\/|\/)[^\s"'<>?#]*)\?[^\s"'<>]*/g;
+// A Stripe Checkout id opens a gift, and it also sits in Stripe API paths.
+const CHECKOUT_ID = /cs_(live|test)_\w+/g;
+
+/** Strip address queries and checkout ids from every string inside a value. */
+function scrubAddresses(v: unknown, depth = 0): unknown {
+  if (typeof v === "string") {
+    return v.replace(ADDRESS_QUERY, "$1").replace(CHECKOUT_ID, "cs_$1_[removed]");
+  }
+  if (v === null || typeof v !== "object") return v;
+  if (depth > 12) return undefined; // unknown depth = drop it
+  if (Array.isArray(v)) return v.map((x) => scrubAddresses(x, depth + 1));
+  if (Object.getPrototypeOf(v) !== Object.prototype) return v;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(v)) {
+    // "url.query", "http.query", "query_string": the bare query, no "?" to find.
+    if (/^(?:url|http)\.query$|^query_string$/.test(key)) continue;
+    out[key] = scrubAddresses(value, depth + 1);
+  }
+  return out;
+}
+
+/**
+ * Sentry `beforeSendTransaction` hook (performance traces). `beforeSend` never
+ * sees these, and they carry the full page address, gift codes included. The
+ * browser cannot opt out with tracesSampleRate: 0 either, because it inherits
+ * the server's decision to sample the visit.
+ */
+export function scrubTransaction<T extends object>(event: T): T {
+  for (const key of ["request", "contexts", "tags", "transaction", "spans", "breadcrumbs", "extra"] as const) {
+    const e = event as Record<string, unknown>;
+    if (e[key] !== undefined) e[key] = scrubAddresses(e[key]);
+  }
+  return event;
 }
 
 /** True when a non-string value would serialize small enough to be an id/flag bag. */
@@ -120,6 +160,14 @@ export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
         }
       }
     }
+  }
+
+  // Error events also carry the trace context, tags and Referer of the page.
+  if (event.contexts) event.contexts = scrubAddresses(event.contexts) as object;
+  if (event.tags) event.tags = scrubAddresses(event.tags) as object;
+  if (event.transaction) event.transaction = scrubAddresses(event.transaction) as string;
+  if (event.request?.headers) {
+    event.request.headers = scrubAddresses(event.request.headers) as Record<string, unknown>;
   }
 
   // 5. User — Sentry can populate email + IP here. The id is all diagnosis needs.

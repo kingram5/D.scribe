@@ -165,7 +165,7 @@ export async function ensureBalance(userId: string): Promise<InkBalance> {
 }
 
 /** The refusal when a daily dollar ceiling is full (migration 037), or null when there is room. */
-async function dailyRefusal(userId: string, balance: number, tier: string): Promise<InkCheck | null> {
+export async function dailyRefusal(userId: string, balance = 0, tier = ""): Promise<InkCheck | null> {
   const scope = await dailyCeilingHit(userId);
   if (!scope) return null;
   return {

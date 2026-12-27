@@ -4,6 +4,8 @@ import { requireAuth } from "@/lib/auth";
 import { createServerClient } from "@/lib/supabase";
 import { getTtsLimit, resolveTheoTtsModel, THEO_TTS_FALLBACK_MODEL } from "@/lib/tts";
 import { stripFormatMarkers } from "@/lib/export/format-markers";
+import { dailyRefusal } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { ttsGateLocked } from "@/lib/topups";
@@ -18,6 +20,10 @@ export async function POST(req: NextRequest) {
       status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) },
     });
   }
+
+  // Speech is not charged in Ink, but it stops with everything else when a daily ceiling is full (037).
+  const ceiling = await dailyRefusal(user.id);
+  if (ceiling) return inkDenied(ceiling);
 
   const { text: rawText } = await req.json();
   if (!rawText?.trim()) return NextResponse.json({ error: "No text" }, { status: 400 });

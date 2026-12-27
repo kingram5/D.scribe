@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { dailyRefusal } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -24,6 +26,10 @@ export async function POST() {
       { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } }
     );
   }
+
+  // Speech is not charged in Ink, but it stops with everything else when a daily ceiling is full (037).
+  const ceiling = await dailyRefusal(user.id);
+  if (ceiling) return inkDenied(ceiling);
 
   const apiKey = process.env.DEEPGRAM_API_KEY;
   if (!apiKey) {

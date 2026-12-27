@@ -66,6 +66,8 @@ export async function POST(req: NextRequest) {
   // Nothing in the author's own voice (e.g. material their AI assistant wrote
   // down): keep the existing profile, reserve no Ink, call no model.
   if (words.length === 0) {
+    // Still the end of a free account's one analysis.
+    await finishFreeAnalysis(user.id, "voice", "", true);
     return NextResponse.json({ voice_profile: projectOwner.voice_profile ?? null, skipped: "no_author_voice" });
   }
   const sampleSize = Math.min(1000, Math.floor(words.length / 3));

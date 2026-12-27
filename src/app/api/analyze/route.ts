@@ -251,6 +251,7 @@ export async function POST(req: NextRequest) {
   if (mindMapUsage) await recordInkUsage(user.id, project_id, "mind_map", "fast", mindMapUsage);
 
   await finishFreeAnalysis(user.id, "chunk", step, true);
+  await finishFreeAnalysis(user.id, "voice", "", true); // this call includes the voice step
 
   // Surface a branch failure (e.g. a Claude API error) as a request error — AFTER billing.
   if (voiceResult.status === "rejected") throw voiceResult.reason;

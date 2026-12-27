@@ -8,8 +8,14 @@ import type { InkWallReason } from "@/components/ui/InkUpgradeModal";
  * Wrap any fetch call with guardedFetch to auto-detect Ink depletion.
  */
 export function useInkGuard() {
-  const [showUpgrade, setShowUpgrade] = useState(false);
+  const [showUpgrade, setShown] = useState(false);
   const [upgradeReason, setUpgradeReason] = useState<InkWallReason>("ink");
+
+  // Opened by hand means plain out of Ink; guardedFetch sets its own reason.
+  const setShowUpgrade = useCallback((show: boolean) => {
+    if (show) setUpgradeReason("ink");
+    setShown(show);
+  }, []);
 
   const guardedFetch = useCallback(async (input: RequestInfo | URL, init?: RequestInit) => {
     const res = await fetch(input, init);
@@ -17,7 +23,7 @@ export function useInkGuard() {
       const body = await res.clone().json().catch(() => ({}));
       if (body.error === "out_of_ink") {
         setUpgradeReason(body.code === "free_limit" ? "free_limit" : "ink");
-        setShowUpgrade(true);
+        setShown(true);
         return res;
       }
     }

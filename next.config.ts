@@ -60,6 +60,13 @@ const nextConfig: NextConfig = {
       "upgrade-insecure-requests",
       cspReportUri ? `report-uri ${cspReportUri}` : "",
     ].filter(Boolean).join("; ");
+    // A violation report carries the full page address to Sentry, and on a gift page
+    // that address opens the gift (a browser extension is enough to trigger one).
+    // Same policy there, no reports.
+    const giftPageHeaders = [
+      { key: "Referrer-Policy", value: "strict-origin" },
+      { key: "Content-Security-Policy-Report-Only", value: csp.replace(/; report-uri .*$/, "") },
+    ];
     return [
       {
         source: "/:path*",
@@ -75,12 +82,12 @@ const nextConfig: NextConfig = {
       // These addresses open a gift (src/lib/gift-privacy.ts): the next page sees only our origin.
       ...["/gift/thanks", "/gift/print", "/redeem"].map((source) => ({
         source,
-        headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+        headers: giftPageHeaders,
       })),
       {
         source: "/login",
         has: [{ type: "query" as const, key: "next", value: "/redeem.*" }],
-        headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+        headers: giftPageHeaders,
       },
     ];
   },

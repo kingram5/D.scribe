@@ -6,6 +6,7 @@ import { getDownloadUrl } from "@/lib/r2";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkInk, recordFlatInkUsage, inkPerAudioMinute } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 
 // POST /api/transcribe — transcribe an uploaded audio file
 export async function POST(req: NextRequest) {
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
   // balance > 0, and Deepgram minutes were never billed at all.
   const inkCheck = await checkInk(user.id, "transcribe");
   if (!inkCheck.allowed) {
-    return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
+    return inkDenied(inkCheck);
   }
 
   const { audio_upload_id } = await req.json();

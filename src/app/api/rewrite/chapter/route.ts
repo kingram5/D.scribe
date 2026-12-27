@@ -7,6 +7,7 @@ import { streamClaude } from "@/lib/claude-stream";
 import { rewriteChapterSystem, rewriteChapterPrompt } from "@/lib/prompts/rewrite";
 import { loadStyleMemory, styleMemoryPromptBlock } from "@/lib/style-memory";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { logger } from "@/lib/logger";
 
 // POST /api/rewrite/chapter — streaming full chapter rewrite
@@ -31,10 +32,7 @@ export async function POST(req: NextRequest) {
   // Pre-flight Ink check
   const inkCheck = await checkInk(user.id, "rewrite");
   if (!inkCheck.allowed) {
-    return new Response(
-      JSON.stringify({ error: "out_of_ink", message: inkCheck.reason }),
-      { status: 402, headers: { "Content-Type": "application/json" } }
-    );
+    return inkDenied(inkCheck);
   }
 
   const { chapter_id, feedback, creative_freedom = 50 } = await req.json();

@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { canonicalizeEmail } from "@/lib/email";
 import type { ClaudeUsage } from "@/lib/claude-lite";
+import { dailyCeilingHit } from "@/lib/ink-caps";
 
 export type InkOperation =
   | "brainstorm"
@@ -109,6 +110,8 @@ export interface InkBalance {
 export interface InkCheck {
   allowed: boolean;
   reason?: string;
+  /** daily_limit = a dollar ceiling is full; buying Ink would not help. Unset on a plain shortage. */
+  code?: "daily_limit";
   balance: number;
   tier: string;
   reservationId?: string;
@@ -161,6 +164,21 @@ export async function ensureBalance(userId: string): Promise<InkBalance> {
   };
 }
 
+/** The refusal when a daily dollar ceiling is full (migration 037), or null when there is room. */
+async function dailyRefusal(userId: string, balance: number, tier: string): Promise<InkCheck | null> {
+  const scope = await dailyCeilingHit(userId);
+  if (!scope) return null;
+  return {
+    allowed: false,
+    code: "daily_limit",
+    reason: scope === "site"
+      ? "D.scribe is taking a short breather. Your work is saved. Please try again in a few hours."
+      : "You've reached today's limit on this account. Your work is saved, and it opens up again within 24 hours.",
+    balance,
+    tier,
+  };
+}
+
 /**
  * Check a user can afford an operation. With `operation`, requires
  * balance >= that operation's estimated floor (cost-aware pre-flight). Without
@@ -181,6 +199,9 @@ export async function checkInk(userId: string, operation?: InkOperation): Promis
       tier: balance.tier,
     };
   }
+
+  const refused = await dailyRefusal(userId, spendable, balance.tier);
+  if (refused) return refused;
 
   return {
     allowed: true,
@@ -206,6 +227,9 @@ export async function reserveInk(userId: string, operation: InkOperation): Promi
       tier: balance.tier,
     };
   }
+
+  const refused = await dailyRefusal(userId, spendable, balance.tier);
+  if (refused) return refused;
 
   const supabase = createServerClient();
   const { data, error } = await supabase.rpc("reserve_ink", {
@@ -300,7 +324,8 @@ export async function getInkBalance(userId: string) {
 }
 
 /**
- * Record token usage and deduct Ink after a Claude API call.
+ * Record token usage and deduct Ink after a Claude API call. A run that costs
+ * more than the wallet holds takes what is left and stops at zero (037).
  *
  * Most callers fire this without awaiting it so the reply is not held up. On
  * serverless that charge was dropped whenever the function froze right after

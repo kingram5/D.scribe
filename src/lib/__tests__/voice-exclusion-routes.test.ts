@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/auth", () => ({ requireAuth: async () => ({ user: { id: "user" }, error: null }) }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: async () => ({ allowed: true, retryAfterMs: 0 }) }));
 vi.mock("@/lib/ink", () => ({ reserveInk: mocks.reserveInk, releaseInkReservation: vi.fn(), settleInkReservation: vi.fn() }));
+vi.mock("@/lib/ink-caps", () => ({ claimFreeAnalysis: async () => "ok", finishFreeAnalysis: vi.fn(), logUnbilledInk: vi.fn() }));
 vi.mock("@/lib/claude-lite", () => ({ askClaudeWithUsage: mocks.model, cleanJsonLite: (t: string) => t }));
 vi.mock("@/lib/supabase", () => ({
   createServerClient: () => ({

@@ -16,6 +16,7 @@ import { requireAuth } from "@/lib/auth";
 import { sanitizeGenerated } from "@/lib/sanitize-output";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { MODELS } from "@/lib/claude-lite";
 import { loadVoiceDialsBlock } from "@/lib/voice-dials-store";
 import {
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
 
   const inkCheck = await checkInk(user.id, "generate");
   if (!inkCheck.allowed) {
-    return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
+    return inkDenied(inkCheck);
   }
 
   const body = await req.json();

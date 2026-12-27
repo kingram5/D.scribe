@@ -5,6 +5,8 @@ import { logger } from "@/lib/logger";
 import { ENRICH_SYSTEM, enrichPrompt } from "@/lib/prompts/enrich";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { FREE_QUOTES_USED, freeLimitReached, inkDenied } from "@/lib/ink-denied";
+import { claimFreeQuote, releaseFreeQuote } from "@/lib/ink-caps";
 import { isVerifiedEnrichment, verifiedEnrichments } from "@/lib/enrichment-policy";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -101,10 +103,7 @@ export async function POST(req: NextRequest) {
   // Pre-flight Ink check
   const inkCheck = await checkInk(user.id, "enrich");
   if (!inkCheck.allowed) {
-    return NextResponse.json(
-      { error: "out_of_ink", message: inkCheck.reason },
-      { status: 402 }
-    );
+    return inkDenied(inkCheck);
   }
 
   // Get key points for this chapter
@@ -172,6 +171,10 @@ export async function POST(req: NextRequest) {
     }
   };
 
+  // A free account gets two quote searches (migration 037). Taken here, after
+  // the free early exits, and handed back if the search fails.
+  if (!(await claimFreeQuote(user.id))) return freeLimitReached(FREE_QUOTES_USED);
+
   try {
     const first = await askClaudeWithUsage(ENRICH_SYSTEM, promptText, { temperature: 0.4 });
     recordInkUsage(user.id, chapter.projects.id, "enrich", "quality", first.usage).catch((err) => logger.error("recordInkUsage failed", { route: "/api/enrich", userId: user.id, error: err }));
@@ -188,6 +191,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!items) {
+      await releaseFreeQuote(user.id);
       return NextResponse.json({ error: "Couldn't read the quote results — please try again." }, { status: 500 });
     }
 
@@ -218,6 +222,7 @@ export async function POST(req: NextRequest) {
       .select();
 
     if (error) {
+      await releaseFreeQuote(user.id);
       logger.error("Supabase insert error in enrich", {
         route: "/api/enrich",
         userId: user.id,
@@ -229,6 +234,7 @@ export async function POST(req: NextRequest) {
     // Return the kept favorites plus the freshly generated candidates.
     return NextResponse.json([...kept, ...(inserted || [])]);
   } catch (err) {
+    await releaseFreeQuote(user.id);
     const message = err instanceof Error ? err.message : "Enrichment failed";
     logger.error(message, {
       route: "/api/enrich",

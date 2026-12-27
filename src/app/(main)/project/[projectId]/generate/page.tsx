@@ -34,7 +34,7 @@ export default function GeneratePage() {
   // honest), but partial prose is never surfaced: D.Scribe only ever shows finished
   // chapters, in whole (Kyle 2026-08-09). Nothing accumulates the text client-side.
   const [loading, setLoading] = useState(true);
-  const { showUpgrade, setShowUpgrade, guardedFetch } = useInkGuard();
+  const { showUpgrade, setShowUpgrade, upgradeReason, guardedFetch } = useInkGuard();
   const [creativeFreedom, setCreativeFreedom] = useState(50);
   const [activeChapter, setActiveChapter] = useState<string | null>(null);
   const [enrichments, setEnrichments] = useState<Record<string, Enrichment[]>>({});
@@ -1253,7 +1253,7 @@ export default function GeneratePage() {
         message="The manuscript is written. Now make every line more yours."
         onDone={() => setShowCelebration(false)}
       />
-      {showUpgrade && <InkUpgradeModal onClose={() => setShowUpgrade(false)} />}
+      {showUpgrade && <InkUpgradeModal reason={upgradeReason} onClose={() => setShowUpgrade(false)} />}
     </PageShell>
   );
 }

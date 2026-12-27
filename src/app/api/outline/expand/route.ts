@@ -6,6 +6,8 @@ import { OUTLINE_SYSTEM, sortPointsPrompt } from "@/lib/prompts/outline";
 import { canTakePoints, pointsWaiting, readApproval, readSortReply, unassignedPoints } from "@/lib/point-sorting";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
+import { logUnbilledInk } from "@/lib/ink-caps";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 // POST /api/outline/expand
@@ -128,13 +130,11 @@ export async function POST(req: NextRequest) {
   // Pre-flight Ink check (only dry-run calls Claude; confirm is a DB insert)
   const inkCheck = await checkInk(user.id, "outline");
   if (!inkCheck.allowed) {
-    return NextResponse.json(
-      { error: "out_of_ink", message: inkCheck.reason },
-      { status: 402 }
-    );
+    return inkDenied(inkCheck);
   }
 
   const titleOf = new Map(allKeyPoints.map((kp) => [kp.id, kp.title]));
+  let unbilled: { input_tokens: number; output_tokens: number } | null = null;
   try {
     const { text: raw, usage } = await askClaudeWithUsage(
       OUTLINE_SYSTEM,
@@ -152,9 +152,11 @@ export async function POST(req: NextRequest) {
       ),
       { temperature: 0.3 }
     );
+    unbilled = usage;
     const proposal = readSortReply(JSON.parse(cleanJson(raw)), unassigned.map((kp) => kp.id), existingChapters);
 
     // Bill only for a proposal the author can use (parse before bill, as in /api/outline).
+    unbilled = null;
     await recordInkUsage(user.id, project_id, "outline", "quality", usage);
 
     return NextResponse.json({
@@ -163,6 +165,7 @@ export async function POST(req: NextRequest) {
       starts_at: maxExistingNumber + 1,
     });
   } catch (err) {
+    if (unbilled) await logUnbilledInk(user.id, project_id, "outline", "quality", unbilled);
     logger.error("Sorting new points failed", { route: "/api/outline/expand", userId: user.id, error: err });
     return NextResponse.json({ error: "Sorting didn't finish. Nothing was changed. Try again." }, { status: 500 });
   }

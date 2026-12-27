@@ -11,6 +11,8 @@ import {
 import { KEY_POINTS_SYSTEM, keyPointsPrompt } from "@/lib/prompts/key-points";
 import { requireAuth } from "@/lib/auth";
 import { releaseInkReservation, reserveInk, settleInkReservation } from "@/lib/ink";
+import { FREE_ANALYSIS_USED, freeLimitReached, inkDenied } from "@/lib/ink-denied";
+import { claimFreeAnalysis, finishFreeAnalysis, logUnbilledInk } from "@/lib/ink-caps";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { labeledRange, extractionSpeakerBlock, keyPointSpeakerColumns, stripSpeakerTags, isLabeled } from "@/lib/speakers";
 
@@ -46,7 +48,7 @@ export async function POST(req: NextRequest) {
 
   const { data: transcript } = await supabase
     .from("transcripts")
-    .select("id, full_text, segments, speaker_map, speakers_confirmed_at")
+    .select("id, full_text, segments, speaker_map, speakers_confirmed_at, created_at")
     .eq("id", transcript_id)
     .eq("project_id", project_id)
     .single();
@@ -59,6 +61,9 @@ export async function POST(req: NextRequest) {
   const totalChunks = chunks.length;
 
   // If chunk_index is out of range, return empty
+  if (!Number.isInteger(chunk_index) || chunk_index < 0) {
+    return NextResponse.json({ error: "chunk_index must be a whole number" }, { status: 400 });
+  }
   if (chunk_index >= totalChunks) {
     return NextResponse.json({ key_points: [], total_chunks: totalChunks, done: true });
   }
@@ -82,9 +87,25 @@ export async function POST(req: NextRequest) {
 
   const inkCheck = await reserveInk(user.id, "analyze");
   if (!inkCheck.allowed || !inkCheck.reservationId) {
-    return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
+    return inkDenied(inkCheck);
   }
   const reservationId = inkCheck.reservationId;
+
+  // A free account gets one analysis (migration 037). Every part of it, and any
+  // retry, is that same analysis; a part already read is not paid for twice.
+  const step = `${transcript_id}:${chunk_index}`;
+  let claim: Awaited<ReturnType<typeof claimFreeAnalysis>>;
+  try {
+    claim = await claimFreeAnalysis(user.id, project_id, "chunk", step, transcript.created_at);
+  } catch (err) {
+    await releaseInkReservation(reservationId);
+    throw err;
+  }
+  if (claim !== "ok") {
+    await releaseInkReservation(reservationId);
+    if (claim === "limit") return freeLimitReached(FREE_ANALYSIS_USED);
+    return NextResponse.json({ key_points: [], total_chunks: totalChunks, chunk_index, done: chunk_index >= totalChunks - 1 });
+  }
 
   let raw: string;
   let usage: { input_tokens: number; output_tokens: number };
@@ -94,6 +115,7 @@ export async function POST(req: NextRequest) {
     usage = result.usage;
   } catch (apiErr) {
     await releaseInkReservation(reservationId);
+    await finishFreeAnalysis(user.id, "chunk", step, false);
     const msg = apiErr instanceof Error ? apiErr.message : String(apiErr);
     console.error("Claude API error for key points:", msg);
     return NextResponse.json({ error: "Key points extraction failed: " + msg }, { status: 500 });
@@ -124,6 +146,7 @@ export async function POST(req: NextRequest) {
     }
   } else {
     await releaseInkReservation(reservationId);
+    await logUnbilledInk(user.id, project_id, "analyze", "fast", usage);
   }
 
   // Save this chunk's key points to DB
@@ -146,6 +169,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Failed to save key points: " + insertError.message }, { status: 500 });
     }
   }
+
+  if (!parseFailed) await finishFreeAnalysis(user.id, "chunk", step, true);
 
   return NextResponse.json({
     key_points: keyPoints,

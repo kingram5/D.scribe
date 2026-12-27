@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth";
 import { createServerClient } from "@/lib/supabase";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
 import { parseHooks } from "@/lib/book-design";
 import { logger } from "@/lib/logger";
@@ -55,10 +56,7 @@ export async function POST(req: NextRequest) {
       );
     const ink = await checkInk(user.id, "book_hook");
     if (!ink.allowed)
-      return NextResponse.json(
-        { error: "out_of_ink", message: ink.reason },
-        { status: 402 },
-      );
+      return inkDenied(ink);
     const { data: chapters, error: outlineError } = await db
       .from("chapters")
       .select("title,summary")

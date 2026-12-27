@@ -5,6 +5,8 @@ import { askClaudeWithUsage, cleanJsonLite } from "@/lib/claude-lite";
 import { VOICE_PROFILE_SYSTEM, voiceProfilePrompt } from "@/lib/prompts/voice-profile";
 import { requireAuth } from "@/lib/auth";
 import { releaseInkReservation, reserveInk, settleInkReservation } from "@/lib/ink";
+import { FREE_ANALYSIS_USED, freeLimitReached, inkDenied } from "@/lib/ink-denied";
+import { claimFreeAnalysis, finishFreeAnalysis, logUnbilledInk } from "@/lib/ink-caps";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
@@ -75,9 +77,23 @@ export async function POST(req: NextRequest) {
 
   const inkCheck = await reserveInk(user.id, "voice_profile");
   if (!inkCheck.allowed || !inkCheck.reservationId) {
-    return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
+    return inkDenied(inkCheck);
   }
   const reservationId = inkCheck.reservationId;
+  // Part of the free account's one analysis (migration 037).
+  let claim: Awaited<ReturnType<typeof claimFreeAnalysis>>;
+  try {
+    claim = await claimFreeAnalysis(user.id, project_id, "voice");
+  } catch (err) {
+    await releaseInkReservation(reservationId);
+    throw err;
+  }
+  if (claim !== "ok") {
+    await releaseInkReservation(reservationId);
+    if (claim === "limit") return freeLimitReached(FREE_ANALYSIS_USED);
+    return NextResponse.json({ voice_profile: projectOwner.voice_profile ?? null });
+  }
+  let settled = false;
   let raw: string;
   let usage: { input_tokens: number; output_tokens: number };
   try {
@@ -88,6 +104,7 @@ export async function POST(req: NextRequest) {
     ));
   } catch (err) {
     await releaseInkReservation(reservationId);
+    await finishFreeAnalysis(user.id, "voice", "", false);
     throw err;
   }
 
@@ -97,9 +114,12 @@ export async function POST(req: NextRequest) {
     const profile = JSON.parse(cleanJsonLite(raw));
     await supabase.from("projects").update({ voice_profile: profile }).eq("id", project_id);
     await settleInkReservation(reservationId, project_id, "voice_profile", "fast", usage);
+    settled = true;
+    await finishFreeAnalysis(user.id, "voice", "", true);
     return NextResponse.json({ voice_profile: profile });
   } catch {
     await releaseInkReservation(reservationId);
+    if (!settled) await logUnbilledInk(user.id, project_id, "voice_profile", "fast", usage);
     return NextResponse.json({ voice_profile: null });
   }
 }

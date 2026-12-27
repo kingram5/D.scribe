@@ -7,6 +7,7 @@ import { sanitizeGenerated } from "@/lib/sanitize-output";
 import { selectionEditSystem, selectionEditPrompt } from "@/lib/prompts/rewrite";
 import { loadStyleMemory, styleMemoryPromptBlock } from "@/lib/style-memory";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 
 // POST /api/rewrite/selection — rewrite a selected text range
 export async function POST(req: NextRequest) {
@@ -27,10 +28,7 @@ export async function POST(req: NextRequest) {
   // Pre-flight Ink check
   const inkCheck = await checkInk(user.id, "rewrite");
   if (!inkCheck.allowed) {
-    return NextResponse.json(
-      { error: "out_of_ink", message: inkCheck.reason },
-      { status: 402 }
-    );
+    return inkDenied(inkCheck);
   }
 
   const {

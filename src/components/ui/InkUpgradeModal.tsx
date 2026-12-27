@@ -6,9 +6,12 @@ import type { TopupSku } from "@/lib/topups";
 import { PLANS, PLAN_99, PLAN_99_TIER, plan99 } from "@/lib/tiers";
 import { trackAdCheckoutStart } from "@/lib/ad-events";
 
+/** free_limit: a free account has used its one analysis or two quote searches. */
+export type InkWallReason = "ink" | "tts" | "tts_locked" | "free_limit";
+
 interface InkUpgradeModalProps {
   onClose: () => void;
-  reason?: "ink" | "tts" | "tts_locked";
+  reason?: InkWallReason;
 }
 
 // NEXT_PUBLIC_PLAN_99: the only plan on offer is the $99 one.
@@ -22,13 +25,15 @@ const TIERS: { name: string; price: number; ink: number; ttsChars: string; badge
   { name: "Premium", price: PLANS.premium.price, ink: PLANS.premium.ink, ttsChars: "60K", highlight: false },
 ];
 
-function getHeader(reason: "ink" | "tts" | "tts_locked") {
+function getHeader(reason: InkWallReason) {
   if (reason === "tts") return "Monthly voice limit reached";
   if (reason === "tts_locked") return "Voice is a paid feature";
+  if (reason === "free_limit") return "You’ve reached the end of the free account";
   return "You’ve run out of Ink";
 }
 
-function getSubtitle(reason: "ink" | "tts" | "tts_locked") {
+function getSubtitle(reason: InkWallReason) {
+  if (reason === "free_limit") return "The free account includes one analysis and two quote searches. A one-time Ink refill or the paid plan opens up the rest. Everything you’ve made is saved.";
   if (ONE) {
     if (reason === "tts") return `Add a one-time voice refill, or move to the ${PLAN_99.name} plan for ${PLAN_99.voiceMinutes} of voice every month.`;
     if (reason === "tts_locked") return `T.H.E.O reading his replies aloud comes with the ${PLAN_99.name} plan. Speaking your own answers always works.`;
@@ -43,7 +48,7 @@ export default function InkUpgradeModal({ onClose, reason = "ink" }: InkUpgradeM
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
   const [topupError, setTopupError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const showTopupWall = reason === "ink" || reason === "tts";
+  const showTopupWall = reason === "ink" || reason === "tts" || reason === "free_limit";
 
   // Dialog semantics: focus moves in on open, Escape closes
   useEffect(() => {

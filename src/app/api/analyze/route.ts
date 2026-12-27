@@ -14,6 +14,8 @@ import { MIND_MAP_SYSTEM, mindMapPrompt } from "@/lib/prompts/mind-map";
 import { requireAuth } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { FREE_ANALYSIS_USED, freeLimitReached, inkDenied } from "@/lib/ink-denied";
+import { claimFreeAnalysis, finishFreeAnalysis } from "@/lib/ink-caps";
 
 export const maxDuration = 60;
 
@@ -36,7 +38,7 @@ export async function POST(req: NextRequest) {
   // Pre-flight Ink check — /api/analyze was entirely unmetered before.
   const inkCheck = await checkInk(user.id, "analyze");
   if (!inkCheck.allowed) {
-    return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
+    return inkDenied(inkCheck);
   }
 
   const { project_id, transcript_id } = await req.json();
@@ -71,6 +73,12 @@ export async function POST(req: NextRequest) {
 
   if (txErr || !transcript) {
     return NextResponse.json({ error: "Transcript not found" }, { status: 404 });
+  }
+
+  // The whole recording in one call: the free account's one analysis (migration 037).
+  const step = `${transcript_id}:all`;
+  if ((await claimFreeAnalysis(user.id, project_id, "chunk", step, transcript.created_at)) !== "ok") {
+    return freeLimitReached(FREE_ANALYSIS_USED);
   }
 
   // Speaker labels are optional (Kyle 9/28): an unlabeled transcript is read as
@@ -241,6 +249,8 @@ export async function POST(req: NextRequest) {
   // Bill every branch that completed its Claude call (usage captured), even if its sibling failed.
   if (voiceUsage) await recordInkUsage(user.id, project_id, "voice_profile", "fast", voiceUsage);
   if (mindMapUsage) await recordInkUsage(user.id, project_id, "mind_map", "fast", mindMapUsage);
+
+  await finishFreeAnalysis(user.id, "chunk", step, true);
 
   // Surface a branch failure (e.g. a Claude API error) as a request error — AFTER billing.
   if (voiceResult.status === "rejected") throw voiceResult.reason;

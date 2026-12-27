@@ -20,6 +20,9 @@ vi.mock("@/lib/supabase", () => ({
   createServerClient: vi.fn(() => mockClient),
 }));
 
+// The daily ceiling has its own tests (ink-caps.test.ts, sql-037.test.ts).
+vi.mock("@/lib/ink-caps", () => ({ dailyCeilingHit: async () => null }));
+
 // Import AFTER mocks are in place.
 import { estimateInkCost, checkInk, reserveInk } from "@/lib/ink";
 

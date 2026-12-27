@@ -46,7 +46,7 @@ export default function OutlinePage() {
         if (!data.length) setEnrichError("No verified quotes are available for this chapter yet.");
       } else {
         const e = await res.json().catch(() => ({}));
-        setEnrichError(e.error || `Couldn't find quotes (error ${res.status}). Try again.`);
+        setEnrichError((res.status === 402 && e.message) || e.error || `Couldn't find quotes (error ${res.status}). Try again.`);
       }
     } catch {
       setEnrichError("Couldn't reach the server. Check your connection and try again.");

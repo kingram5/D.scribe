@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger";
 import { OUTLINE_SYSTEM, outlinePrompt } from "@/lib/prompts/outline";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { reconcileOutline, type DraftChapter } from "@/lib/outline-reconcile";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -24,10 +25,7 @@ export async function POST(req: NextRequest) {
   // Pre-flight Ink check
   const inkCheck = await checkInk(user.id, "outline");
   if (!inkCheck.allowed) {
-    return NextResponse.json(
-      { error: "out_of_ink", message: inkCheck.reason },
-      { status: 402 }
-    );
+    return inkDenied(inkCheck);
   }
 
   const { project_id, num_chapters } = await req.json();

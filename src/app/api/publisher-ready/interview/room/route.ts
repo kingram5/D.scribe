@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkInk } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { createServerClient } from "@/lib/supabase";
 import { serveNext, submitAnswer, skipQuestion, finishChapter, editorFinished, type InterviewState } from "@/lib/publisher-ready/interview";
 import { welcomeLine, nextLine } from "@/lib/publisher-ready/room-lines";
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
     const runId = String(body.run_id ?? "");
     if (!runId) return NextResponse.json({ error: "run_id required" }, { status: 400 });
     const ink = await checkInk(user.id, "pr_interview");
-    if (!ink.allowed) return NextResponse.json({ error: "out_of_ink", message: ink.reason }, { status: 402 });
+    if (!ink.allowed) return inkDenied(ink);
 
     const db = createServerClient();
     const { data: run } = await db.from("pr_runs").select("id").eq("id", runId).eq("user_id", user.id).maybeSingle();

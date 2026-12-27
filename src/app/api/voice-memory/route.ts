@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { checkInk } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { distillStyleMemory, loadStyleMemory } from "@/lib/style-memory";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -30,7 +31,7 @@ export async function POST() {
 
   const inkCheck = await checkInk(user.id, "style_distill");
   if (!inkCheck.allowed) {
-    return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
+    return inkDenied(inkCheck);
   }
 
   try {

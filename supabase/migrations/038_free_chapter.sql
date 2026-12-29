@@ -97,11 +97,13 @@ declare
   v_items integer;  -- how many different ones are covered
   v_row free_chapter_steps%rowtype;
 begin
-  -- From each call's token limits at 102 Ink a dollar, rounded up. An outline can be two calls.
+  -- From each call's token limits at 102 Ink a dollar, rounded up: what comes back is
+  -- capped by the route, what goes in by MOST_INPUT in src/lib/free-chapter.ts. An
+  -- outline can be two calls.
   if p_step = 'read' then v_most := 4; v_items := 4;
   elsif p_step = 'voice' then v_most := 3; v_items := 1;
   elsif p_step = 'outline' then v_most := 30; v_items := 1;
-  elsif p_step = 'chapter' then v_most := 18; v_items := 1;
+  elsif p_step = 'chapter' then v_most := 24; v_items := 1;
   else raise exception 'Unknown free chapter step'; end if;
 
   perform pg_advisory_xact_lock(38, hashtext(p_user_id::text));
@@ -201,7 +203,7 @@ returns table (out_on boolean, out_minutes_left numeric, out_chapter_left boolea
     d.due
       and not exists (select 1 from free_chapter_steps s where s.user_id = p_user_id and s.step = 'chapter' and s.done)
       and (select coalesce(sum(s.attempts), 0) from free_chapter_steps s where s.user_id = p_user_id and s.step = 'chapter') < 2
-      and (select coalesce(sum(s.held + s.spent), 0) from free_chapter_steps s where s.user_id = p_user_id) + 18
+      and (select coalesce(sum(s.held + s.spent), 0) from free_chapter_steps s where s.user_id = p_user_id) + 24
         <= free_chapter_setting('free_chapter_ink')
   from (select free_chapter_due(p_user_id, p_email_hashes) and free_chapter_site_open() as due) d;
 $$ language sql stable security definer set search_path = public, pg_temp;

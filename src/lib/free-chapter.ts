@@ -42,8 +42,22 @@ export async function freeChapterStatus(userId: string): Promise<FreeChapterStat
   return row ? { on: row.out_on === true, minutesLeft: Number(row.out_minutes_left) || 0, chapterLeft: row.out_chapter_left === true } : OFF;
 }
 
+/**
+ * The longest prompt each step may send on us, in tokens. With the route's own
+ * output limit this is what keeps a run inside the amount migration 038 holds
+ * for it (read 4, voice 3, outline 30 for two calls, chapter 24 Ink).
+ */
+const MOST_INPUT: Record<FreeStep, number> = { read: 18_000, voice: 18_000, outline: 8_000, chapter: 36_000 };
+
+/** Three bytes a token is on the high side for English and right for scripts without spaces. */
+export const fitsOnUs = (step: FreeStep, prompt: string) => Buffer.byteLength(prompt) / 3 <= MOST_INPUT[step];
+
 /** yes = run it on us, then call finishFreeStep · busy = already running elsewhere · no = use the wallet. */
-export async function claimFreeStep(userId: string, step: FreeStep, ref: string): Promise<"yes" | "busy" | "no"> {
+export async function claimFreeStep(userId: string, step: FreeStep, ref: string, prompt: string): Promise<"yes" | "busy" | "no"> {
+  if (!fitsOnUs(step, prompt)) {
+    logger.warn("Too long for the free first chapter, using the wallet", { userId, meta: { step, bytes: Buffer.byteLength(prompt) } });
+    return "no";
+  }
   const data = await ask("claim_free_chapter_step", userId, { p_step: step, p_ref: ref, p_email_hashes: await emailHashesFor(userId) });
   return data === "yes" || data === "busy" ? data : "no";
 }
@@ -94,8 +108,8 @@ export interface RunCover {
 }
 
 /** Covered if it can be, else reserveInk() as before. A response = the answer to send back. */
-export async function coverOrReserve(userId: string, step: FreeStep, ref: string, operation: InkOperation, model: "fast" | "quality"): Promise<RunCover | NextResponse> {
-  const claim = await claimFreeStep(userId, step, ref);
+export async function coverOrReserve(userId: string, step: FreeStep, ref: string, prompt: string, operation: InkOperation, model: "fast" | "quality"): Promise<RunCover | NextResponse> {
+  const claim = await claimFreeStep(userId, step, ref, prompt);
   if (claim === "busy") return alreadyRunning("This is already running in another tab. Give it a minute.");
   if (claim === "yes") {
     const cost = (projectId: string, usage: ClaudeUsage) => ({ projectId, operation, model, usage });

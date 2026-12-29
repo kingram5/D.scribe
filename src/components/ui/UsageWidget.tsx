@@ -38,9 +38,9 @@ export default function UsageWidget() {
 
   const { free } = useFreeChapter();
   const tier = ink?.tier ?? "free";
-  // A new account is here to make a chapter, not to buy: nothing is sold until
-  // one exists. Unknown (the read failed) shows the buttons, as before.
-  const selling = tier !== "free" || (free !== null && free.hasChapter !== false);
+  // A new account is here to make its free chapter, not to buy: nothing is sold
+  // until it exists. No free chapter on offer (or unknown) shows the buttons, as before.
+  const selling = tier !== "free" || (free !== null && !(free.chapterLeft && !free.hasChapter));
   const tierLabel = TIER_LABELS[tier] ?? tier;
   const tierColor = TIER_COLORS[tier] ?? "#7A7358";
 
@@ -117,7 +117,7 @@ export default function UsageWidget() {
         )}
         {free?.chapterLeft && (
           <p style={{ margin: "10px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "#2C2419" }}>
-            Your first chapter is free{free.minutesLeft > 0 ? `, with ${Math.floor(free.minutesLeft)} minutes of talking` : ""}. It doesn&rsquo;t use your Ink.
+            Your first chapter is free{free.minutesLeft > 0 ? `, with ${Math.floor(free.minutesLeft)} minutes of recordings` : ""}. It doesn&rsquo;t use your Ink.
           </p>
         )}
         {selling && ink && inkPct < 15 && (

@@ -151,7 +151,7 @@ export default function Dashboard() {
             <Link href="/project/new" className="bs-first-cta">Start your first book</Link>
             <p className="bs-first-note">
               {free?.chapterLeft
-                ? `Talk for up to ${Math.floor(free.minutesLeft) || 30} minutes. Your first chapter is free.`
+                ? free.minutesLeft >= 1 ? `Record or upload up to ${Math.floor(free.minutesLeft)} minutes. Your first chapter is free.` : "Your first chapter is free."
                 : "It starts with a recording, or just talking."}
             </p>
           </div>

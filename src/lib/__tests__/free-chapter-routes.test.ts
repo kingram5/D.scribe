@@ -70,7 +70,7 @@ describe("chapter", () => {
   it("writes the first one with an empty wallet and charges nothing", async () => {
     const res = await generate(req({ chapter_id: "c1" }));
     expect(await res.text()).toContain('"done":true');
-    expect(m.claim).toHaveBeenCalledWith("user", "chapter", "c1");
+    expect(m.claim).toHaveBeenCalledWith("user", "chapter", "c1", expect.any(String));
     expect(m.finish).toHaveBeenCalledTimes(1);
     expect(m.finish.mock.calls[0].slice(0, 4)).toEqual(["user", "chapter", "c1", "done"]);
     expect(m.finish.mock.calls[0][4].usage).toEqual({ input_tokens: 700, output_tokens: 900 });

@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
   ) + extractionSpeakerBlock(transcript);
 
   const step = `${transcript_id}:${chunk_index}`;
-  const cover = await coverOrReserve(user.id, "read", step, "analyze", "fast");
+  const cover = await coverOrReserve(user.id, "read", step, KEY_POINTS_SYSTEM + prompt, "analyze", "fast");
   if (cover instanceof Response) return cover;
 
   // A free account gets one analysis (migration 037). Every part of it, and any

@@ -117,7 +117,7 @@ describe("038: the first chapter is on us", () => {
     expect(await claim("chapter", "one")).toBe("yes");
     await db.query(`update free_chapter_steps set running_since = now() - interval '7 minutes'`);
     expect(await claim("chapter", "one")).toBe("yes");
-    expect(await housed()).toBe(36);
+    expect(await housed()).toBe(48);
   });
 
   it("can never hold or spend more than the account ceiling, however it is retried", async () => {

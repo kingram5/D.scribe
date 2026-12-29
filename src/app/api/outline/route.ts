@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
 
   // The first outline is part of the free first chapter (migration 038); any
   // other one runs on Ink.
-  const free = await claimFreeStep(user.id, "outline", project_id);
+  const free = await claimFreeStep(user.id, "outline", project_id, OUTLINE_SYSTEM + basePrompt);
   if (free === "busy") return alreadyRunning("Your outline is already being built. Give it a minute, then refresh.");
   const onUs = free === "yes";
   if (!onUs) {

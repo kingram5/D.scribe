@@ -77,7 +77,8 @@ export async function POST(req: NextRequest) {
     words.slice(-sampleSize).join(" "),
   ];
 
-  const cover = await coverOrReserve(user.id, "voice", "", "voice_profile", "fast");
+  const prompt = voiceProfilePrompt(samples, projectOwner.voice_profile);
+  const cover = await coverOrReserve(user.id, "voice", "", VOICE_PROFILE_SYSTEM + prompt, "voice_profile", "fast");
   if (cover instanceof Response) return cover;
   // Part of the free account's one analysis (migration 037).
   let claim: Awaited<ReturnType<typeof claimFreeAnalysis>>;
@@ -98,7 +99,7 @@ export async function POST(req: NextRequest) {
   try {
     ({ text: raw, usage } = await askClaudeWithUsage(
       VOICE_PROFILE_SYSTEM,
-      voiceProfilePrompt(samples, projectOwner.voice_profile),
+      prompt,
       { model: "fast", maxTokens: 2048 }
     ));
   } catch (err) {

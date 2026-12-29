@@ -222,7 +222,7 @@ export async function POST(req: NextRequest) {
 
   // The first chapter an account writes is on us (migration 038). Rewriting it,
   // and every other chapter, runs on Ink.
-  const free = chapter.chapter_number > 0 ? await claimFreeStep(user.id, "chapter", chapter_id) : "no";
+  const free = chapter.chapter_number > 0 ? await claimFreeStep(user.id, "chapter", chapter_id, system + prompt) : "no";
   if (free === "busy") return alreadyRunning("This chapter is already being written in another tab. It will be here when it's done.");
   const onUs = free === "yes";
   if (!onUs) {

@@ -28,6 +28,8 @@ export interface TipTapEditorHandle {
 
 interface TipTapEditorProps {
   content: string;
+  /** Which chapter the text belongs to. A new key starts a new undo history. */
+  documentKey?: string;
   onChange: (text: string) => void;
   onSelectionChange?: (selection: TipTapSelection | null) => void;
   editable?: boolean;
@@ -109,10 +111,25 @@ function htmlToText(editor: Editor): string {
   return parts.join("\n\n");
 }
 
+type EditorState = Editor["state"];
+
+/**
+ * The same state with an EMPTY undo history. Putting another chapter in with
+ * setContent is itself an undo step, so Ctrl+Z right after a chapter switch
+ * brought the previous chapter's text back, and one Save wrote it into the
+ * chapter now open. Taking the history plugin out and back in resets only that.
+ */
+export function withoutUndoHistory(state: EditorState): EditorState {
+  const { plugins } = state;
+  const others = plugins.filter((p) => !(p as unknown as { key: string }).key.startsWith("history$"));
+  return state.reconfigure({ plugins: others }).reconfigure({ plugins });
+}
+
 const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
   function TipTapEditor(
     {
       content,
+      documentKey,
       onChange,
       onSelectionChange,
       editable = true,
@@ -167,8 +184,16 @@ const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
 
     // Sync content from parent (e.g., chapter switch or rewrite stream)
     const prevContentRef = useRef(content);
+    const prevDocumentKeyRef = useRef(documentKey);
     useEffect(() => {
       if (!editor) return;
+      if (documentKey !== prevDocumentKeyRef.current) {
+        prevDocumentKeyRef.current = documentKey;
+        prevContentRef.current = content;
+        editor.commands.setContent(textToHtml(content), { emitUpdate: false });
+        editor.view.updateState(withoutUndoHistory(editor.state));
+        return;
+      }
       if (content === prevContentRef.current) return;
       prevContentRef.current = content;
 
@@ -181,7 +206,7 @@ const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
 
       // Avoid triggering onChange when we're setting content programmatically
       editor.commands.setContent(textToHtml(content), { emitUpdate: false });
-    }, [content, editor]);
+    }, [content, documentKey, editor]);
 
     // Sync editable state
     useEffect(() => {

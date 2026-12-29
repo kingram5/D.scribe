@@ -1259,6 +1259,7 @@ export default function EditorPage() {
                   <TipTapEditor
                     ref={editorRef}
                     content={content}
+                    documentKey={activeChapter?.id}
                     onChange={handleContentChange}
                     onSelectionChange={setSelection}
                     editable={!isRewriting}

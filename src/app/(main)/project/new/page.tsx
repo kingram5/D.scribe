@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import GlassCard from "@/components/ui/GlassCard";
 import PageShell from "@/components/ui/PageShell";
-import { FORMAT_CHOICES, type BookFormat } from "@/lib/book-format";
+import { ENTRY_WRITING_MESSAGE } from "@/lib/entry-writing-message";
+import { FORMAT_CHOICES, isEntryBook, type BookFormat } from "@/lib/book-format";
 import { AUDIENCES, SCRIPTURE_AUDIENCES, TRANSLATIONS } from "@/lib/audience-profiles";
 
 const inputStyle: React.CSSProperties = {
@@ -132,7 +133,7 @@ export default function NewProject() {
                 ))}
               </div>
               <p style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 8 }}>
-                {FORMAT_CHOICES.find((f) => f.value === format)?.hint} You can change it later on the Structure step.
+                {FORMAT_CHOICES.find((f) => f.value === format)?.hint} You can change it later on the Structure step.{isEntryBook({ book_format: format }) && ` ${ENTRY_WRITING_MESSAGE}`}
               </p>
             </div>
 

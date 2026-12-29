@@ -9,6 +9,7 @@ import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
 import TipTapEditor, { TipTapSelection, TipTapEditorHandle, textToHtml } from "@/components/editor/TipTapEditor";
+import { ENTRY_WRITING_MESSAGE } from "@/lib/entry-writing-message";
 import MagicEditBubble from "@/components/editor/MagicEditBubble";
 import RewritePromptBar from "@/components/editor/RewritePromptBar";
 import VoiceMatchBadge from "@/components/editor/VoiceMatchBadge";
@@ -229,8 +230,8 @@ export default function EditorPage() {
       <PageShell projectId={projectId} currentStep="editor">
         <EmptyState
           message={entryBook ? "Nothing to edit until an entry is written." : "Nothing to edit until a chapter is written."}
-          actionLabel={entryBook ? "Write entries" : "Generate Chapters"}
-          onAction={() => router.push(`/project/${projectId}/generate`)}
+          actionLabel={entryBook ? "Add my writing" : "Generate Chapters"}
+          onAction={() => router.push(`/project/${projectId}/${entryBook ? "writing" : "generate"}`)}
         />
       </PageShell>
     );
@@ -1310,9 +1311,9 @@ export default function EditorPage() {
                     onChange={handleContentChange}
                     onSelectionChange={setSelection}
                     editable={!isRewriting}
-                    placeholder="The page is yours. Write, or let Generate hand you a draft..."
+                    placeholder={entryBook ? "The page is yours." : "The page is yours. Write, or let Generate hand you a draft..."}
                   />
-                  <MagicEditBubble
+                  {!entryBook && <MagicEditBubble
                     editor={editorRef.current?.getEditor() ?? null}
                     selection={selection}
                     chapterId={activeChapter?.id || ""}
@@ -1327,7 +1328,7 @@ export default function EditorPage() {
                         void saveContent();
                       }
                     }}
-                  />
+                  />}
                   </>}
                 </div>
               </div>
@@ -1373,6 +1374,8 @@ export default function EditorPage() {
           }}>
             {activeChapter?.kept ? (
               <p style={{ flex: 1, margin: 0, fontSize: 13, lineHeight: 1.45, color: "var(--text-secondary)", fontFamily: "var(--font-manrope), sans-serif" }}>You wrote this one, so nothing here rewrites it. Edit it yourself anytime.</p>
+            ) : entryBook ? (
+              <p style={{ flex: 1, margin: 0, fontSize: 13, lineHeight: 1.45, color: "var(--text-secondary)", fontFamily: "var(--font-manrope), sans-serif" }}>{ENTRY_WRITING_MESSAGE}</p>
             ) : activeChapter && content.trim() ? (
               <RewritePromptBar
                 chapterId={activeChapter.id}

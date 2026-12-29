@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import WriteByHand from "@/components/entries/WriteByHand";
 import PageShell from "@/components/ui/PageShell";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
@@ -31,14 +32,16 @@ export default function EditorReviewPage() {
   const pr = usePrStepRunner(guardedFetch, openUpgrade);
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
+  const [entryBook, setEntryBook] = useState(false);
   const [chapters, setChapters] = useState<ChapterRow[]>([]);
   const [run, setRun] = useState<RunRow | null>(null);
   const [passes, setPasses] = useState<PassRow[]>([]);
   const [estimate, setEstimate] = useState(0);
   const [startError, setStartError] = useState<string | null>(null);
 
-  const apply = useCallback((data: { chapters?: ChapterRow[]; run?: RunRow | null; passes?: PassRow[]; estimate?: number; estimateSkipDraft?: number } | null) => {
+  const apply = useCallback((data: { entry_book?: boolean; chapters?: ChapterRow[]; run?: RunRow | null; passes?: PassRow[]; estimate?: number; estimateSkipDraft?: number } | null) => {
     if (!data) { setUnavailable(true); setLoading(false); return; }
+    setEntryBook(data.entry_book === true);
     setChapters(data.chapters || []);
     setRun(data.run ?? null);
     setPasses(data.passes || []);
@@ -88,6 +91,9 @@ export default function EditorReviewPage() {
 
   if (loading) {
     return <PageShell projectId={projectId} currentStep="review"><div style={{ padding: 60, display: "flex", justifyContent: "center" }}><Spinner /></div></PageShell>;
+  }
+  if (entryBook) {
+    return <PageShell projectId={projectId} currentStep="review"><WriteByHand projectId={projectId} /></PageShell>;
   }
   if (unavailable) {
     return (

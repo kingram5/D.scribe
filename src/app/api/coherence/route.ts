@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
 import { HUMANIZER_RULES } from "@/lib/prompts/generate";
+import { refuseEntryWritingFor } from "@/lib/entry-writing";
 import { requireAuth } from "@/lib/auth";
 import { isEntryBook } from "@/lib/book-format";
 import { isKept } from "@/lib/kept";
@@ -28,13 +29,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const { project_id } = await req.json();
+  const refused = await refuseEntryWritingFor(user.id, { projectId: project_id });
+  if (refused) return refused;
+
   // Pre-flight Ink check
   const inkCheck = await checkInk(user.id, "coherence");
   if (!inkCheck.allowed) {
     return inkDenied(inkCheck);
   }
 
-  const { project_id } = await req.json();
   if (!project_id) {
     return NextResponse.json({ error: "project_id required" }, { status: 400 });
   }

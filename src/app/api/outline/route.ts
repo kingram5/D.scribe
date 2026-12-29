@@ -4,6 +4,7 @@ import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
 import { logger } from "@/lib/logger";
 import { OUTLINE_SYSTEM, outlinePrompt } from "@/lib/prompts/outline";
+import { refuseEntryWriting } from "@/lib/entry-writing";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
 import { inkDenied } from "@/lib/ink-denied";
@@ -41,6 +42,8 @@ export async function POST(req: NextRequest) {
   }
 
   const project = projectRes.data;
+  const refused = refuseEntryWriting(project);
+  if (refused) return refused;
   const keyPoints = keyPointsRes.data || [];
 
   if (keyPoints.length === 0) {

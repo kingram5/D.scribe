@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { ENTRY_WRITING_MESSAGE } from "@/lib/entry-writing-message";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import { FORMAT_CHOICES, isEntryBook, type BookFormat } from "@/lib/book-format";
@@ -32,6 +33,8 @@ function ArrowRight() {
   );
 }
 
+const SAVE_FAILED = "Couldn't save your structure settings. Check your connection and try again.";
+
 export default function StructurePage() {
   const { projectId } = useParams<{ projectId: string }>();
   const router = useRouter();
@@ -44,6 +47,7 @@ export default function StructurePage() {
   /* Sent only when the author picks one here, so saving the other settings never touches it. */
   const [formatPicked, setFormatPicked] = useState(false);
   const [hasKept, setHasKept] = useState(false);
+  const savedFormat = useRef<BookFormat>("chapters");
   const entryBook = isEntryBook({ book_format: format });
   const [saving, setSaving] = useState(false);
   /* Drives the "Saved" indicator only. It used to gate the Next button, set
@@ -67,16 +71,16 @@ export default function StructurePage() {
         if (p.target_words_per_chapter) setWordsPerChapter(p.target_words_per_chapter);
         if (p.audience) setAudience(p.audience);
         if (p.scripture_translation) setTranslation(p.scripture_translation);
-        if (p.book_format) setFormat(p.book_format);
+        if (p.book_format) { setFormat(p.book_format); savedFormat.current = p.book_format; }
         setHasKept((p.chapters ?? []).some((c: { kept?: boolean }) => c.kept));
         setLoading(false);
       })
       .catch(() => setLoading(false));
   }, [projectId]);
 
-  /** Write the four settings. Returns false on failure so callers can decide
-   *  whether it's safe to navigate. */
-  const saveSettings = useCallback(async (): Promise<boolean> => {
+  /** Write the settings. Returns what went wrong, or null, so callers can
+   *  decide whether it's safe to navigate. */
+  const saveSettings = useCallback(async (): Promise<string | null> => {
     try {
       const res = await fetch(`/api/project/${projectId}`, {
         method: "PATCH",
@@ -89,12 +93,21 @@ export default function StructurePage() {
           scripture_translation: SCRIPTURE_AUDIENCES.includes(audience) ? (translation || null) : null,
         }),
       });
-      if (!res.ok) return false;
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        if (e.code !== "kept_entry") return SAVE_FAILED;
+        // Writing was brought in since this page loaded: go back to the format the book has.
+        setHasKept(true);
+        setFormat(savedFormat.current);
+        setFormatPicked(false);
+        return e.error;
+      }
+      if (formatPicked) savedFormat.current = format;
       dirtyRef.current = false;
       setHasSaved(true);
-      return true;
+      return null;
     } catch {
-      return false;
+      return SAVE_FAILED;
     }
     // SCRIPTURE_AUDIENCES is a module-level constant in practice; the settings
     // are the real dependencies.
@@ -121,10 +134,10 @@ export default function StructurePage() {
     setSaving(true);
     // Await the write before navigating so analysis can never read a stale
     // chapter count, even if the debounce hasn't fired yet.
-    const ok = await saveSettings();
-    if (!ok) {
+    const failed = await saveSettings();
+    if (failed) {
       setSaving(false);
-      alert("Couldn't save your structure settings. Check your connection and try again.");
+      alert(failed);
       return;
     }
 
@@ -257,7 +270,7 @@ export default function StructurePage() {
               ))}
             </div>
             <p style={{ fontSize: 13, lineHeight: 1.5, color: "var(--text-secondary)", fontFamily: "var(--font-manrope), sans-serif", margin: "12px 0 0" }}>
-              {FORMAT_CHOICES.find((f) => f.value === format)?.hint}
+              {FORMAT_CHOICES.find((f) => f.value === format)?.hint}{entryBook && ` ${ENTRY_WRITING_MESSAGE}`}
               {hasKept && " This book holds writing you brought in, so it can't become a chapters book."}
             </p>
           </div>

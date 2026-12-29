@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkInk } from "@/lib/ink";
 import { inkDenied } from "@/lib/ink-denied";
 import { serveNext, submitAnswer, skipQuestion, finishChapter, finishInterview, editorFinished } from "@/lib/publisher-ready/interview";
+import { refuseEntryWritingFor } from "@/lib/entry-writing";
 import { requireAuth } from "@/lib/auth";
 import { guard, errorResponse } from "../_shared";
 
@@ -20,6 +21,12 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const runId = body.run_id;
     if (!runId) return NextResponse.json({ error: "run_id required" }, { status: 400 });
+
+    // Skipping and finishing stay open, so a book that changed format part way isn't stuck.
+    if (body.action === "next" || body.action === "answer") {
+      const refused = await refuseEntryWritingFor(user.id, { runId });
+      if (refused) return refused;
+    }
 
     switch (body.action) {
       case "next": {

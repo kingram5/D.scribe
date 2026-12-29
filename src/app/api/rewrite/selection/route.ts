@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
+import { refuseEntryWritingFor } from "@/lib/entry-writing";
 import { requireAuth } from "@/lib/auth";
 import { refuseKept } from "@/lib/kept";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -26,12 +27,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Pre-flight Ink check
-  const inkCheck = await checkInk(user.id, "rewrite");
-  if (!inkCheck.allowed) {
-    return inkDenied(inkCheck);
-  }
-
   const {
     chapter_id,
     selected_text,
@@ -40,6 +35,14 @@ export async function POST(req: NextRequest) {
     feedback,
     creative_freedom = 50,
   } = await req.json();
+  const refused = await refuseEntryWritingFor(user.id, { chapterId: chapter_id });
+  if (refused) return refused;
+
+  // Pre-flight Ink check
+  const inkCheck = await checkInk(user.id, "rewrite");
+  if (!inkCheck.allowed) {
+    return inkDenied(inkCheck);
+  }
 
   if (!chapter_id || !selected_text?.trim() || !feedback?.trim()) {
     return NextResponse.json(

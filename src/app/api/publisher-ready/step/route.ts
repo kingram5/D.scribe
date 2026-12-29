@@ -3,6 +3,7 @@ import { createServerClient } from "@/lib/supabase";
 import { checkInk } from "@/lib/ink";
 import { inkDenied } from "@/lib/ink-denied";
 import { stepDraft, stepEdit, stepRevise, stepFinal } from "@/lib/publisher-ready/pipeline";
+import { refuseEntryWritingFor } from "@/lib/entry-writing";
 import { requireAuth } from "@/lib/auth";
 import { refuseKept } from "@/lib/kept";
 import { guard, errorResponse } from "../_shared";
@@ -31,8 +32,8 @@ export async function POST(req: NextRequest) {
   if (run.status === "done" || run.status === "cancelled") return NextResponse.json({ error: "This run is finished." }, { status: 409 });
 
   const { data: chapter } = await db.from("chapters").select("*").eq("id", chapter_id).maybeSingle();
-  const kept = refuseKept(chapter);
-  if (kept) return kept;
+  const refused = refuseKept(chapter) ?? (await refuseEntryWritingFor(user.id, { chapterId: chapter_id }));
+  if (refused) return refused;
 
   const ink = await checkInk(user.id, OP[step]);
   if (!ink.allowed) return inkDenied(ink);

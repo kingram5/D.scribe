@@ -12,6 +12,7 @@ import { generateSystem, generatePrompt, HUMANIZER_RULES } from "@/lib/prompts/g
 import { generationProfileBlock } from "@/lib/audience-profiles";
 import { loadStyleMemory, styleMemoryPromptBlock } from "@/lib/style-memory";
 import { extractExcerptsForChapter } from "@/lib/chunker";
+import { refuseEntryWriting } from "@/lib/entry-writing";
 import { requireAuth } from "@/lib/auth";
 import { refuseKept } from "@/lib/kept";
 import { sanitizeGenerated } from "@/lib/sanitize-output";
@@ -58,6 +59,8 @@ export async function POST(req: NextRequest) {
     const { data: project } = await supabase
       .from("projects").select("*").eq("id", body.project_id).eq("user_id", user.id).single();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    const refused = refuseEntryWriting(project);
+    if (refused) return refused;
 
     const inkCheck = await checkInk(user.id, "generate");
     if (!inkCheck.allowed) return inkDenied(inkCheck);
@@ -145,10 +148,10 @@ export async function POST(req: NextRequest) {
   if (chErr || !chapter) return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
 
   const { data: projectOwner } = await supabase
-    .from("projects").select("id").eq("id", chapter.project_id).eq("user_id", user.id).single();
+    .from("projects").select("*").eq("id", chapter.project_id).eq("user_id", user.id).single();
   if (!projectOwner) return NextResponse.json({ error: "Project not found" }, { status: 404 });
-  const kept = refuseKept(chapter);
-  if (kept) return kept;
+  const refused = refuseKept(chapter) ?? refuseEntryWriting(projectOwner);
+  if (refused) return refused;
 
   const [projectRes, transcriptRes, keyPointsRes, enrichRes, prevChaptersRes, prevChapterContentRes, researchRes] =
     await Promise.all([

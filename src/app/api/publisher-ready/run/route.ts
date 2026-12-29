@@ -4,7 +4,9 @@ import { ensureBalance } from "@/lib/ink";
 import { estimateRunInk } from "@/lib/publisher-ready/estimate";
 import { STEP_MODELS } from "@/lib/publisher-ready/pipeline";
 import { progress, type RRQuestion } from "@/lib/publisher-ready/round-robin";
+import { refuseEntryWriting } from "@/lib/entry-writing";
 import { requireAuth } from "@/lib/auth";
+import { isEntryBook } from "@/lib/book-format";
 import { isKept } from "@/lib/kept";
 import { guard, errorResponse } from "../_shared";
 
@@ -16,8 +18,10 @@ export async function GET(req: NextRequest) {
     const projectId = req.nextUrl.searchParams.get("project_id");
     if (!projectId) return NextResponse.json({ error: "project_id required" }, { status: 400 });
     const db = createServerClient();
-    const { data: project } = await db.from("projects").select("id").eq("id", projectId).eq("user_id", user.id).single();
+    const { data: project } = await db.from("projects").select("*").eq("id", projectId).eq("user_id", user.id).single();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    // Nothing to resume: a run started before the book became a devotional or collection stays put.
+    if (isEntryBook(project)) return NextResponse.json({ entry_book: true, run: null, chapters: [], estimate: 0, estimateSkipDraft: 0, estimateDraft: 0 });
 
     // Kept entries are never drafted, read or revised, so the run doesn't know them.
     const { data: all } = await db.from("chapters").select("*")
@@ -69,8 +73,10 @@ export async function POST(req: NextRequest) {
     }
 
     const projectId = body.project_id;
-    const { data: project } = await db.from("projects").select("id").eq("id", projectId).eq("user_id", user.id).single();
+    const { data: project } = await db.from("projects").select("*").eq("id", projectId).eq("user_id", user.id).single();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    const refused = refuseEntryWriting(project);
+    if (refused) return refused;
 
     const { data: live } = await db.from("pr_runs").select("*").eq("project_id", projectId)
       .not("status", "in", "(done,cancelled)").maybeSingle();

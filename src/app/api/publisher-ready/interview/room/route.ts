@@ -4,6 +4,7 @@ import { inkDenied } from "@/lib/ink-denied";
 import { createServerClient } from "@/lib/supabase";
 import { serveNext, submitAnswer, skipQuestion, finishChapter, editorFinished, type InterviewState } from "@/lib/publisher-ready/interview";
 import { welcomeLine, nextLine } from "@/lib/publisher-ready/room-lines";
+import { refuseEntryWritingFor } from "@/lib/entry-writing";
 import { requireAuth } from "@/lib/auth";
 import { guard, errorResponse } from "../../_shared";
 
@@ -25,6 +26,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const runId = String(body.run_id ?? "");
     if (!runId) return NextResponse.json({ error: "run_id required" }, { status: 400 });
+    const refused = await refuseEntryWritingFor(user.id, { runId });
+    if (refused) return refused;
     const ink = await checkInk(user.id, "pr_interview");
     if (!ink.allowed) return inkDenied(ink);
 

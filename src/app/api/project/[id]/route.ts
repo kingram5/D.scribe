@@ -2,7 +2,7 @@ import { validDesignPatch } from "@/lib/book-design";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
-import { cleanTheme, isOfferedFormat } from "@/lib/book-format";
+import { cleanTheme, isEntryBook, isOfferedFormat } from "@/lib/book-format";
 import { planOrder } from "@/lib/outline-suggestions";
 import { deleteAudioForProjects } from "@/lib/storage-cleanup";
 
@@ -134,7 +134,7 @@ export async function PATCH(
   // Verify project ownership before any mutation
   const { data: projectOwner } = await supabase
     .from("projects")
-    .select("id")
+    .select("*")
     .eq("id", id)
     .eq("user_id", user.id)
     .single();
@@ -220,6 +220,12 @@ export async function PATCH(
   // Allowlist: only permit safe fields for project updates
   if (body.book_format !== undefined && !isOfferedFormat(body.book_format)) {
     return NextResponse.json({ error: "Pick a kind of book from the list." }, { status: 400 });
+  }
+  // Chapters are rewritten and replaced freely; writing the author brought in never is.
+  if (body.book_format === "chapters" && isEntryBook(projectOwner)) {
+    const { data: held, error: heldError } = await supabase.from("chapters").select("id").eq("project_id", id).eq("kept", true).limit(1);
+    if (heldError) return NextResponse.json({ error: "Couldn't check your book. Nothing was changed. Try again." }, { status: 503 });
+    if (held?.length) return NextResponse.json({ error: "This book holds writing you brought in, so it can't become a chapters book.", code: "kept_entry" }, { status: 409 });
   }
   if (!validDesignPatch(body)) return NextResponse.json({ error: "Invalid book design" }, { status: 400 });
   const filteredBody = pickAllowed(body, PROJECT_FIELDS);

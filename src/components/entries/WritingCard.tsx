@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { isEntryBook } from "@/lib/book-format";
+import { ENTRY_WRITING_MESSAGE } from "@/lib/entry-writing-message";
 import { body, plural, sans, sheet } from "./styles";
 
 /** On the upload step of a devotional or collection: the way in for finished writing. */
@@ -24,6 +25,7 @@ export default function WritingCard({ projectId }: { projectId: string }) {
         <p style={{ ...body, maxWidth: "60ch" }}>
           {kept > 0 ? `${plural(kept, "piece")} of yours ${kept === 1 ? "is" : "are"} in the book, word for word. Add more anytime.` : "Paste it in or add text files. It goes into the book word for word, and we never rewrite it."}
         </p>
+        <p style={{ ...body, maxWidth: "60ch", marginTop: 4 }}>{ENTRY_WRITING_MESSAGE}</p>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
         {kept > 0 && <Link href={`/project/${projectId}/analysis`} style={{ alignSelf: "center", padding: "10px 6px", fontFamily: sans, fontSize: 14, fontWeight: 600, color: "var(--ds-error)" }}>See your entries</Link>}

@@ -11,6 +11,7 @@ import { loadProgress, postPatiently, saveProgress, setVoiceOwed, unreadRecordin
 import dynamic from "next/dynamic";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
+import WriteByHand from "@/components/entries/WriteByHand";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
@@ -408,6 +409,15 @@ export default function AnalysisPage() {
   const hasChapters = (data?.chapters?.length || 0) > 0;
   const showBoard = hasChapters || hadBoard || (data?.deleted_chapters || 0) > 0;
 
+  // Reading recordings only feeds entries T.H.E.O. would write, so there is nothing to run (or charge for) yet.
+  if (entryBook && !hasAnalysis) {
+    return (
+      <PageShell projectId={projectId} currentStep="analysis">
+        <WriteByHand projectId={projectId} />
+      </PageShell>
+    );
+  }
+
   // Pre-analysis: show audience selector + run analysis button
   if (!hasAnalysis) {
     return (
@@ -418,7 +428,7 @@ export default function AnalysisPage() {
               Analysis
             </h1>
             <p style={{ fontSize: 14, color: "var(--text-secondary)", marginBottom: 24, lineHeight: 1.6 }}>
-              Run analysis to extract key themes, build a voice profile, and generate your {entryBook ? "entries" : "chapter outline"}.
+              Run analysis to extract key themes, build a voice profile, and generate your chapter outline.
             </p>
 
             {analyzeError && (
@@ -540,7 +550,7 @@ export default function AnalysisPage() {
         </div>
 
         {/* Outline tab — interactive mind map editor */}
-        {tab === "outline" && hasChapters && unread.length > 0 && expandState === "idle" && (
+        {tab === "outline" && hasChapters && !entryBook && unread.length > 0 && expandState === "idle" && (
           <div data-testid="unread-recordings" style={{
             display: "flex",
             flexWrap: "wrap",
@@ -559,7 +569,7 @@ export default function AnalysisPage() {
               </p>
               <p style={{ fontSize: 12, color: "#92400e" }}>
                 {unreadNames.length > 1 && <span style={{ display: "block", overflowWrap: "anywhere" }}>{unreadNames.join(", ")}</span>}
-                Reading uses Ink. Your current {entryBook ? "entries" : "chapters"} stay as they are.
+                Reading uses Ink. Your current chapters stay as they are.
               </p>
               {analyzeError && <p role="alert" style={{ fontSize: 12, color: "#B3352C", marginTop: 4 }}>That didn&apos;t finish: {analyzeError}</p>}
             </div>
@@ -584,7 +594,7 @@ export default function AnalysisPage() {
           </div>
         )}
 
-        {tab === "outline" && hasChapters && unassignedKeyPoints.length > 0 && expandState === "idle" && (
+        {tab === "outline" && hasChapters && !entryBook && unassignedKeyPoints.length > 0 && expandState === "idle" && (
           <div data-testid="points-to-sort" style={{
             display: "flex",
             flexWrap: "wrap",
@@ -602,7 +612,7 @@ export default function AnalysisPage() {
                 {unassignedKeyPoints.length} key point{unassignedKeyPoints.length !== 1 ? "s aren't" : " isn't"} in your outline yet
               </p>
               <p style={{ fontSize: 12, color: "#b45309" }}>
-                We&apos;ll suggest {entryBook ? "an entry" : "a chapter"} for each one. Nothing changes until you approve. Uses Ink.
+                We&apos;ll suggest a chapter for each one. Nothing changes until you approve. Uses Ink.
               </p>
               {expandError && <p role="alert" style={{ fontSize: 12, color: "#B3352C", marginTop: 4 }}>{expandError}</p>}
             </div>
@@ -623,7 +633,7 @@ export default function AnalysisPage() {
                 flexShrink: 0,
               }}
             >
-              {outlineUnsaved ? "Saving your outline..." : (entryBook ? "Sort into entries →" : "Sort into chapters →")}
+              {outlineUnsaved ? "Saving your outline..." : "Sort into chapters →"}
             </button>
           </div>
         )}
@@ -683,7 +693,8 @@ export default function AnalysisPage() {
           </div>
         )}
 
-        {tab === "outline" && !showBoard && (
+        {tab === "outline" && !showBoard && entryBook && <WriteByHand projectId={projectId} />}
+        {tab === "outline" && !showBoard && !entryBook && (
           <EmptyState
             message="No outline yet. Run analysis and the chapters will surface."
             actionLabel="Re-analyze"

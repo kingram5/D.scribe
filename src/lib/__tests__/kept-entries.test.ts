@@ -24,6 +24,12 @@ import { POST as coherence } from "@/app/api/coherence/route";
 import { POST as outline } from "@/app/api/outline/route";
 import { GET as readRun, POST as startRun } from "@/app/api/publisher-ready/run/route";
 import { POST as runStep } from "@/app/api/publisher-ready/step/route";
+import { POST as interview } from "@/app/api/publisher-ready/interview/route";
+import { POST as interviewRoom } from "@/app/api/publisher-ready/interview/room/route";
+import { POST as expandOutline } from "@/app/api/outline/expand/route";
+import { PATCH as saveText } from "@/app/api/chapter-content/[chapterId]/route";
+import { POST as restoreText } from "@/app/api/chapter-content/[chapterId]/restore/route";
+import { ENTRY_WRITING_MESSAGE } from "@/lib/entry-writing-message";
 import { POST as createProject } from "@/app/api/project/route";
 import { PATCH as patchProject } from "@/app/api/project/[id]/route";
 import { GET as readTexts, PATCH as renameTheme, POST as addEntries } from "@/app/api/project/[id]/entries/route";
@@ -110,6 +116,91 @@ describe("a kept entry is refused before anything is written or spent", () => {
   });
 });
 
+describe("T.H.E.O. doesn't write a devotional or collection yet", () => {
+  const writers: [string, () => Promise<Response>][] = [
+    ["generate", () => generate(req({ chapter_id: "a" }))],
+    ["generate a foreword", () => generate(req({ type: "foreword", project_id: "p" }))],
+    ["enrich", () => enrich(req({ chapter_id: "a" }))],
+    ["rewrite chapter", () => rewriteChapter(req({ chapter_id: "a", feedback: "warmer" }))],
+    ["rewrite selection", () => rewriteSelection(req({ chapter_id: "a", selected_text: "x", feedback: "warmer" }))],
+    ["coherence", () => coherence(req({ project_id: "p" }))],
+    ["outline", () => outline(req({ project_id: "p" }))],
+    ["outline expand", () => expandOutline(req({ project_id: "p", dry_run: true }))],
+    ["publisher-ready run", () => startRun(req({ project_id: "p", draft_only: true }))],
+    ["publisher-ready interview", () => interview(req({ run_id: "run", action: "next" }))],
+    ["publisher-ready answer", () => interview(req({ run_id: "run", action: "answer", question_id: "q", transcript: "x" }))],
+    ["publisher-ready interview room", () => interviewRoom(req({ run_id: "run", action: "start" }))],
+    ...(["draft", "edit", "revise", "final"].map((step) => [`publisher-ready ${step}`, () => runStep(req({ run_id: "run", chapter_id: "a", step }))] as [string, () => Promise<Response>])),
+  ];
+  describe.each(["devotional", "collection"])("%s", (book_format) => {
+    it.each(writers)("%s", async (_name, call) => {
+      project.book_format = book_format;
+      chapters = BOOK().filter((c) => !c.kept);
+      const res = await call();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: ENTRY_WRITING_MESSAGE, code: "entries_not_written_yet" });
+      untouched();
+      expect(m.checkInk).not.toHaveBeenCalled();
+      expect(m.balance).not.toHaveBeenCalled();
+    });
+  });
+
+  it("a kept entry there still says it is kept", async () => {
+    project.book_format = "devotional";
+    for (const call of [() => rewriteChapter(req({ chapter_id: "prayer", feedback: "x" })), () => generate(req({ chapter_id: "prayer" })), () => enrich(req({ chapter_id: "prayer" }))]) {
+      expect((await (await call()).json()).code).toBe("kept_entry");
+    }
+    expect(m.checkInk).not.toHaveBeenCalled();
+  });
+
+  it("someone else's book gives nothing away", async () => {
+    project = null as unknown as typeof project;
+    expect((await rewriteSelection(req({ chapter_id: "a", selected_text: "x", feedback: "y" }))).status).toBe(401);
+  });
+
+  // Out of Ink stops each one right at the Ink check, so reaching it is proof nothing new stands in front.
+  it.each(["chapters", undefined])("a chapters book (format %s) goes on to the Ink check as before", async (book_format) => {
+    project.book_format = book_format;
+    m.checkInk.mockResolvedValue({ allowed: false, balance: 0, tier: "free" });
+    m.balance.mockResolvedValue({ ink_balance: 0, topup_ink: 0 });
+    m.db.db.rpc = m.rpc;
+    chapters = BOOK().filter((c) => !c.kept);
+    // Interview answers aren't gated on Ink, and a new run is priced instead.
+    for (const [name, call] of writers.filter(([n]) => n !== "publisher-ready answer" && n !== "publisher-ready interview room")) {
+      m.checkInk.mockClear();
+      const res = await call();
+      expect([name, res.status]).toEqual([name, 402]);
+      if (name !== "publisher-ready run") expect(m.checkInk, name).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("an old run in such a book can't be resumed, only closed", async () => {
+    project.book_format = "devotional";
+    expect(await (await readRun(new NextRequest("https://local.test/x?project_id=p"))).json()).toMatchObject({ entry_book: true, run: null, chapters: [] });
+    expect((await startRun(req({ run_id: "run", action: "cancel" }))).status).toBe(200);
+  });
+});
+
+describe("the author's own hand on a kept entry", () => {
+  const prayer = { params: Promise.resolve({ chapterId: "prayer" }) };
+  it("a save and a restore each add a version with the exact text, marked the way the database allows", async () => {
+    m.db = fakeDb({
+      chapters: () => chapters[1],
+      projects: () => project,
+      // The newest version is 2; the one asked for back is 1.
+      chapter_contents: (q) => (q.op === "insert" ? q.payload : filterValue(q, "version") ? { version: 1, content: "The first  text.", word_count: 3 } : [{ version: 2, content: "x", generation_params: { manual_edit: true } }]),
+    });
+    const typed = "Lord,  hear *me*.\n   Indented.\n\n# not a heading\n ";
+    expect((await saveText(req({ content: typed }), prayer)).status).toBe(200);
+    expect((await restoreText(req({ version: 1 }), prayer)).status).toBe(200);
+    const saves = m.db.writes.filter((w) => w.table === "chapter_contents");
+    expect(saves.map((w) => w.op)).toEqual(["insert", "insert"]); // an update would be refused by 039
+    expect(saves[0].payload).toMatchObject({ content: typed, generation_params: { manual_edit: true } });
+    expect(saves[1].payload).toMatchObject({ content: "The first  text.", version: 3, generation_params: { restored_from: 1 } });
+    expect(m.db.writes.some((w) => w.op === "update" && w.table === "chapter_contents")).toBe(false);
+  });
+});
+
 describe("bulk actions go around it", () => {
   it("smoothing changes its neighbours, never the kept entry", async () => {
     m.model.mockResolvedValue({ text: JSON.stringify([0, 1, 2].map((i) => ({ transition_index: i, revised_closing: "New close", revised_opening: "New open", note: "" }))), usage: { input_tokens: 1, output_tokens: 1 } });
@@ -117,11 +208,8 @@ describe("bulk actions go around it", () => {
     expect(written()).toEqual(["a", "b", "b", "c"]);
   });
 
-  it("smoothing doesn't run for one ordinary chapter among kept ones, or for a book of entries", async () => {
+  it("smoothing doesn't run for one ordinary chapter among kept ones", async () => {
     chapters = [chapter("a", 1), chapter("prayer", 2, { kept: true }), chapter("prayer2", 3, { kept: true })];
-    expect((await coherence(req({ project_id: "p" }))).status).toBe(400);
-    chapters = BOOK();
-    project.book_format = "devotional";
     expect((await coherence(req({ project_id: "p" }))).status).toBe(400);
     untouched();
   });
@@ -168,6 +256,17 @@ describe("the book's format and themes", () => {
       expect((await patchProject(req({ book_format }), at)).status).toBe(400);
     }
     expect(m.db.writes).toEqual([]);
+  });
+  it("a book holding the author's writing can't become a chapters book", async () => {
+    project.book_format = "devotional";
+    const res = await patchProject(req({ book_format: "chapters", num_chapters: 4 }), at);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("kept_entry");
+    expect(m.db.writes).toEqual([]);
+    expect((await patchProject(req({ book_format: "collection" }), at)).status).toBe(200);
+    chapters = BOOK().filter((c) => !c.kept);
+    expect((await patchProject(req({ book_format: "chapters" }), at)).status).toBe(200);
+    expect(m.db.writes.map((w) => w.payload)).toEqual([{ book_format: "collection" }, { book_format: "chapters" }]);
   });
   it("a theme is tidied, a kept mark can't be sent", async () => {
     await patchProject(req({ chapter_id: "prayer", theme: "  New \n hope ", kept: false }), at);

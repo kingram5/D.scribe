@@ -3,6 +3,7 @@ import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
 import { logger } from "@/lib/logger";
 import { ENRICH_SYSTEM, enrichPrompt } from "@/lib/prompts/enrich";
+import { refuseEntryWriting } from "@/lib/entry-writing";
 import { requireAuth } from "@/lib/auth";
 import { refuseKept } from "@/lib/kept";
 import { checkInk, recordInkUsage } from "@/lib/ink";
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Quotes are woven in by the writer, which never touches a kept entry.
-  const refused = refuseKept(chapter);
+  const refused = refuseKept(chapter) ?? refuseEntryWriting(chapter.projects);
   if (refused) return refused;
 
   // Pre-flight Ink check

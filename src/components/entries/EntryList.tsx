@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Chapter, KeyPoint } from "@/types";
 import { cleanTheme, groupByTheme, MAX_THEME } from "@/lib/book-format";
 import { POINT_FIELDS, type BoardOps, type DeletedChapter, type DeletedItems, type DeletedPoint } from "@/lib/outline-save";
@@ -135,7 +135,7 @@ export default function EntryList({ projectId, chapters, deletedCount, onReload,
     save(null, () => board({ add_points: [point(p)], ...(home ? { edit_chapters: [{ id: home.id, key_point_ids: [...home.key_point_ids, p.id] }] } : {}) }), { text: `Key point "${p.title}" is back.` });
   }
 
-  const groups = useMemo(() => groupByTheme(list), [list]);
+  const groups = groupByTheme(list);
   const themes = groups.flatMap((g) => g.theme ?? []);
   const unwritten = list.filter((c) => !isWritten(c)).length;
   const kept = list.filter((c) => c.kept).length;
@@ -156,7 +156,7 @@ export default function EntryList({ projectId, chapters, deletedCount, onReload,
         </div>
       </div>
       <datalist id="entry-list-themes">{themes.map((t) => <option key={t} value={t} />)}</datalist>
-      {list.length === 0 && <p style={{ ...sheet, ...body, padding: 24 }}>No entries yet. Add your own writing, or record and let the entries come out of Analysis.</p>}
+      {list.length === 0 && <p style={{ ...sheet, ...body, padding: 24 }}>No entries yet. Add your own writing to start.</p>}
 
       {groups.map((g, gi) => {
         const firstTheme = groups[0].theme === null ? 1 : 0;
@@ -208,7 +208,7 @@ export default function EntryList({ projectId, chapters, deletedCount, onReload,
                         </div>
                         {c.summary && !c.kept && <p style={{ ...body, fontSize: 14, marginBottom: 12, maxWidth: "65ch" }}>{c.summary}</p>}
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                          <Link href={`/project/${projectId}/${isWritten(c) ? "editor" : "generate"}?chapter=${c.id}`} style={{ ...small, boxSizing: "border-box", display: "inline-flex", alignItems: "center", textDecoration: "none" }}>{isWritten(c) ? "Open the text" : "Write it"}</Link>
+                          <Link href={`/project/${projectId}/editor?chapter=${c.id}`} style={{ ...small, boxSizing: "border-box", display: "inline-flex", alignItems: "center", textDecoration: "none" }}>{isWritten(c) ? "Open the text" : "Write it"}</Link>
                           {!foreword && <button type="button" disabled={!up} style={{ ...small, opacity: up ? 1 : 0.4 }} onClick={() => move(c, -1)}>Move up</button>}
                           {!foreword && <button type="button" disabled={!down} style={{ ...small, opacity: down ? 1 : 0.4 }} onClick={() => move(c, 1)}>Move down</button>}
                           <button type="button" style={{ ...small, color: "#B3352C" }} onClick={() => remove(c)}>Delete</button>

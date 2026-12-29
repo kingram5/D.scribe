@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import WriteByHand from "@/components/entries/WriteByHand";
 import PageShell from "@/components/ui/PageShell";
 import GlassCard from "@/components/ui/GlassCard";
 import Spinner from "@/components/ui/Spinner";
@@ -24,11 +25,13 @@ export default function InterviewPage() {
   const [inRoom, setInRoom] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [editorDone, setEditorDone] = useState(false);
+  const [entryBook, setEntryBook] = useState(false);
 
   useEffect(() => {
     fetch(`/api/publisher-ready/run?project_id=${projectId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
+        setEntryBook(d?.entry_book === true);
         setRun(d?.run ?? null);
         setProgress(d?.interview ?? null);
         // The interview only opens once the editor has read every chapter.
@@ -61,6 +64,8 @@ export default function InterviewPage() {
       <div style={{ padding: "0 clamp(16px, 4vw, 40px) 40px", display: "grid", placeItems: "center", minHeight: "60vh" }}>
         {loading ? (
           <Spinner />
+        ) : entryBook ? (
+          <WriteByHand projectId={projectId} />
         ) : !run || (!editorDone && !pastInterview) ? (
           <GlassCard style={{ padding: 32, maxWidth: 560 }}>
             <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.6 }}>

@@ -12,6 +12,7 @@ import BookDesignStudio from "@/components/book-design/BookDesignStudio";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
 import QuoteHeart from "@/components/ui/QuoteHeart";
+import WriteByHand from "@/components/entries/WriteByHand";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
@@ -489,6 +490,15 @@ export default function GeneratePage() {
     return (
       <PageShell projectId={projectId} currentStep="generate">
         <Spinner />
+      </PageShell>
+    );
+  }
+
+  // Everything below already speaks "entries"; it opens when T.H.E.O. can write them.
+  if (entryBook) {
+    return (
+      <PageShell projectId={projectId} currentStep="generate">
+        <WriteByHand projectId={projectId} chapters={chapters} />
       </PageShell>
     );
   }

@@ -136,6 +136,13 @@ describe("038: the first chapter is on us", () => {
     expect(max).toBeLessThanOrEqual(60);
   });
 
+  it("the screens stop saying free once the account's money is used up", async () => {
+    await migrate();
+    await claim("outline", "o"); await finish("outline", "o", "failed", 29_000);
+    expect((await status()).out_chapter_left).toBe(false);
+    expect(await claim("chapter", "one")).toBe("no");
+  });
+
   it("never opens for a plan, a returning deleted email, or an email it could not check", async () => {
     await migrate();
     expect(await claim("chapter", "one", PAID)).toBe("no");
@@ -175,6 +182,7 @@ describe("038: the first chapter is on us", () => {
     await db.exec(`update ink_meter_settings set value = 0.2 where key = 'free_chapter_usd_site'`);
     await claim("outline", "o"); await finish("outline", "o", "done", 20_000);
     expect(await claim("chapter", "one")).toBe("no");
+    expect(await status()).toMatchObject({ out_on: false, out_chapter_left: false }); // never "free" on screen, then charged
     await db.exec(`update ink_meter_settings set value = 15 where key = 'free_chapter_usd_site'`);
     expect(await claim("chapter", "one")).toBe("yes");
     await finish("chapter", "one", "unused");

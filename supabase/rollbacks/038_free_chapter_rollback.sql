@@ -39,6 +39,7 @@ drop function if exists finish_free_chapter_step(uuid, text, text, text, uuid, t
 drop function if exists claim_free_chapter_step(uuid, text, text, text[]);
 drop function if exists open_free_chapter(uuid, text[]);
 drop function if exists free_chapter_due(uuid, text[]);
+drop function if exists free_chapter_site_open();
 drop function if exists free_chapter_setting(text);
 drop table if exists free_chapter_steps;
 drop table if exists free_chapters;

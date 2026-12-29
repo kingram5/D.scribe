@@ -54,6 +54,13 @@ create or replace function free_chapter_setting(p_key text) returns numeric as $
   select coalesce((select value from ink_meter_settings where key = p_key), 0);
 $$ language sql stable security definer set search_path = public, pg_temp;
 
+-- Is there room left in the site's daily budget for free first chapters?
+create or replace function free_chapter_site_open() returns boolean as $$
+  select coalesce(sum(u.uncollected_ink), 0) / coalesce(nullif(free_chapter_setting('ink_per_vendor_dollar'), 0), 102)
+       < free_chapter_setting('free_chapter_usd_site')
+    from ink_usage u where u.on_house and u.created_at > now() - interval '24 hours';
+$$ language sql stable security definer set search_path = public, pg_temp;
+
 -- Has this account a free chapter coming? One that was opened stays open when
 -- they buy Ink or a plan halfway, so finishing it never eats what they paid for.
 -- Null hashes = the email could not be checked, so not now.
@@ -114,9 +121,7 @@ begin
         where s.user_id = p_user_id and s.step = p_step) >= v_items * 2 then return 'no'; end if;
   if (select coalesce(sum(s.held + s.spent), 0) from free_chapter_steps s where s.user_id = p_user_id) + v_most
        > free_chapter_setting('free_chapter_ink') then return 'no'; end if;
-  if (select coalesce(sum(u.uncollected_ink), 0) from ink_usage u where u.on_house and u.created_at > now() - interval '24 hours')
-       / coalesce(nullif(free_chapter_setting('ink_per_vendor_dollar'), 0), 102)
-       >= free_chapter_setting('free_chapter_usd_site') then return 'no'; end if;
+  if not free_chapter_site_open() then return 'no'; end if;
   if exists (select 1 from check_daily_spend(p_user_id) c where c.out_scope = 'site') then return 'no'; end if;
 
   insert into free_chapter_steps (user_id, step, ref, attempts, running_since, held)
@@ -186,7 +191,8 @@ begin
 end;
 $$ language plpgsql security definer set search_path = public, pg_temp;
 
--- For the screens: is it on, and what is left of it. Changes nothing.
+-- For the screens: is it on, and what is left of it. Changes nothing. A chapter
+-- a claim would refuse is never shown as free, so nobody is told "free" and charged.
 create or replace function free_chapter_status(p_user_id uuid, p_email_hashes text[] default null)
 returns table (out_on boolean, out_minutes_left numeric, out_chapter_left boolean) as $$
   select d.due,
@@ -195,7 +201,9 @@ returns table (out_on boolean, out_minutes_left numeric, out_chapter_left boolea
     d.due
       and not exists (select 1 from free_chapter_steps s where s.user_id = p_user_id and s.step = 'chapter' and s.done)
       and (select coalesce(sum(s.attempts), 0) from free_chapter_steps s where s.user_id = p_user_id and s.step = 'chapter') < 2
-  from (select free_chapter_due(p_user_id, p_email_hashes) as due) d;
+      and (select coalesce(sum(s.held + s.spent), 0) from free_chapter_steps s where s.user_id = p_user_id) + 18
+        <= free_chapter_setting('free_chapter_ink')
+  from (select free_chapter_due(p_user_id, p_email_hashes) and free_chapter_site_open() as due) d;
 $$ language sql stable security definer set search_path = public, pg_temp;
 
 -- Everyone on a plan today has had more than a free chapter.
@@ -240,6 +248,7 @@ declare f text;
 begin
   foreach f in array array[
     'free_chapter_setting(text)',
+    'free_chapter_site_open()',
     'free_chapter_due(uuid, text[])',
     'open_free_chapter(uuid, text[])',
     'claim_free_chapter_step(uuid, text, text, text[])',

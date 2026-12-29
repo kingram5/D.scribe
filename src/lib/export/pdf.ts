@@ -5,6 +5,7 @@ import {
   type BookDesign,
 } from "@/lib/book-design";
 import { Chapter, ChapterContent } from "@/types";
+import { keptParagraphs, printOrder } from "./entries";
 import { parseBlocks, runsToPlainText } from "./format-markers";
 
 interface ExportOptions {
@@ -21,14 +22,17 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
   const style = isPageStyle(options.design?.page_style)
     ? PAGE_STYLES[options.design.page_style]
     : null;
-  const opening = isChapterOpening(options.design?.chapter_opening)
+  const { entryBook, pages } = printOrder(options.design, options.chapters);
+  const picked = isChapterOpening(options.design?.chapter_opening)
     ? options.design.chapter_opening
     : null;
+  // Entries aren't numbered, and a big first letter would break up a poem.
+  const opening =
+    entryBook && picked !== "divider" ? "minimal" : picked;
   const font = style?.pdf ?? "helvetica";
   const {
     title,
     author,
-    chapters,
     fontSize = style?.size ?? 12,
     lineHeight = style?.lineHeight ?? 1.5,
   } = options;
@@ -47,8 +51,18 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
     doc.text(author, pageWidth / 2, 350, { align: "center" });
   }
 
-  // Chapters
-  for (const chapter of chapters) {
+  // Chapters, or entries under their themes
+  for (const { chapter, themePage } of pages) {
+    if (themePage) {
+      doc.addPage();
+      doc.setFont(font, "bold");
+      doc.setFontSize(26);
+      let at = 300;
+      for (const line of doc.splitTextToSize(themePage, textWidth)) {
+        doc.text(line, pageWidth / 2, at, { align: "center" });
+        at += 34;
+      }
+    }
     doc.addPage();
     let y: number = margin;
 
@@ -112,6 +126,13 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
         y += lineSpacing;
       }
     };
+    if (chapter.kept) {
+      for (const lines of keptParagraphs(chapter.content.content)) {
+        for (const line of lines) writeLines(line, margin, textWidth);
+        y += style?.gap ?? lineSpacing * 0.5;
+      }
+      continue;
+    }
     const blocks = parseBlocks(chapter.content.content);
     let firstParagraph = true;
     for (const block of blocks) {

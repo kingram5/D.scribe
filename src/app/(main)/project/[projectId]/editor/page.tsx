@@ -1183,7 +1183,7 @@ export default function EditorPage() {
             {/* Divider */}
             <div style={{ width: 20, height: 1, background: "var(--ds-card-border)", margin: "4px 0" }} />
             {/* AI Sparkle */}
-            {!activeChapter?.kept && <button style={{
+            {!entryBook && <button style={{
               width: 36,
               height: 36,
               borderRadius: 8,

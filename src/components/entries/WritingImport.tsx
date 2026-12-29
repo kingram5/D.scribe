@@ -164,7 +164,7 @@ export default function WritingImport({ projectId, themes, onDone }: { projectId
 
   const last = past[past.length - 1];
   return (
-    <div ref={top} className="ds-writing-check" style={{ scrollMarginTop: 108, maxWidth: 860, margin: "0 auto", padding: "10px 20px 0", width: "100%", boxSizing: "border-box" }}>
+    <div ref={top} className="ds-writing-check" style={{ /* more than what stands above it: the page goes back to its top, step header and all */ scrollMarginTop: 600, maxWidth: 860, margin: "0 auto", padding: "10px 20px 0", width: "100%", boxSizing: "border-box" }}>
       <h1 style={heading}>We found {plural(rows.length, "piece")}.</h1>
       <p style={{ ...body, margin: "10px 0 18px", maxWidth: "64ch" }}>
         {rows.length === 1 ? "If there's more than one in here, split it below. Or go back and put a line of three dashes between them." : "Check the titles, then join or split anything that came out wrong. Themes are optional: each one gets its own page in the book."}

@@ -262,6 +262,7 @@ export default function AnalysisPage() {
       if (projData.chapters.length === 0) {
         setAnalyzeStep("Generating chapter outline...");
         const olRes = await fetch("/api/outline", { method: "POST", headers, body: JSON.stringify({ project_id: projectId, num_chapters: numChapters }) });
+        if (olRes.status === 402) { await outOfInk(olRes); return; }
         if (!olRes.ok) { const e = await olRes.json().catch(() => ({ error: "Outline failed" })); throw new Error(e.error || "Outline generation failed"); }
       }
 

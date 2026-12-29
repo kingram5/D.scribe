@@ -10,9 +10,9 @@ import {
 } from "@/lib/prosody";
 import { KEY_POINTS_SYSTEM, keyPointsPrompt } from "@/lib/prompts/key-points";
 import { requireAuth } from "@/lib/auth";
-import { releaseInkReservation, reserveInk, settleInkReservation } from "@/lib/ink";
-import { FREE_ANALYSIS_USED, freeLimitReached, inkDenied } from "@/lib/ink-denied";
-import { claimFreeAnalysis, finishFreeAnalysis, logUnbilledInk } from "@/lib/ink-caps";
+import { FREE_ANALYSIS_USED, freeLimitReached } from "@/lib/ink-denied";
+import { claimFreeAnalysis, finishFreeAnalysis } from "@/lib/ink-caps";
+import { coverOrReserve } from "@/lib/free-chapter";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { labeledRange, extractionSpeakerBlock, keyPointSpeakerColumns, stripSpeakerTags, isLabeled } from "@/lib/speakers";
 
@@ -85,24 +85,21 @@ export async function POST(req: NextRequest) {
     deliveryPromptBlock(delivery)
   ) + extractionSpeakerBlock(transcript);
 
-  const inkCheck = await reserveInk(user.id, "analyze");
-  if (!inkCheck.allowed || !inkCheck.reservationId) {
-    return inkDenied(inkCheck);
-  }
-  const reservationId = inkCheck.reservationId;
+  const step = `${transcript_id}:${chunk_index}`;
+  const cover = await coverOrReserve(user.id, "read", step, "analyze", "fast");
+  if (cover instanceof Response) return cover;
 
   // A free account gets one analysis (migration 037). Every part of it, and any
   // retry, is that same analysis; a part already read is not paid for twice.
-  const step = `${transcript_id}:${chunk_index}`;
   let claim: Awaited<ReturnType<typeof claimFreeAnalysis>>;
   try {
     claim = await claimFreeAnalysis(user.id, project_id, "chunk", step, transcript.created_at);
   } catch (err) {
-    await releaseInkReservation(reservationId);
+    await cover.release();
     throw err;
   }
   if (claim !== "ok") {
-    await releaseInkReservation(reservationId);
+    await cover.release();
     if (claim === "limit") return freeLimitReached(FREE_ANALYSIS_USED);
     return NextResponse.json({ key_points: [], total_chunks: totalChunks, chunk_index, done: chunk_index >= totalChunks - 1 });
   }
@@ -114,7 +111,7 @@ export async function POST(req: NextRequest) {
     raw = result.text;
     usage = result.usage;
   } catch (apiErr) {
-    await releaseInkReservation(reservationId);
+    await cover.release();
     await finishFreeAnalysis(user.id, "chunk", step, false);
     const msg = apiErr instanceof Error ? apiErr.message : String(apiErr);
     console.error("Claude API error for key points:", msg);
@@ -139,14 +136,13 @@ export async function POST(req: NextRequest) {
 
   if (!parseFailed) {
     try {
-      await settleInkReservation(reservationId, project_id, "analyze", "fast", usage);
+      await cover.settle(project_id, usage);
     } catch (billErr) {
       console.error("key-points: Ink settlement failed:", billErr);
       return NextResponse.json({ error: "Unable to settle Ink usage. Please try again." }, { status: 503 });
     }
   } else {
-    await releaseInkReservation(reservationId);
-    await logUnbilledInk(user.id, project_id, "analyze", "fast", usage);
+    await cover.unreadable(project_id, usage);
   }
 
   // Save this chunk's key points to DB

@@ -171,7 +171,7 @@ function BeforeYouPay({ founding }: { founding: FoundingOffer | null }) {
     },
     { q: "Who owns the book?", a: "You keep everything you record and upload, and we claim no rights in your book." },
     { q: "Do you train AI on my sermons?", a: "No. We do not sell your content or use it to train AI models." },
-    { q: "What does free get me?", a: "10 Ink, no card. That is about 20 minutes of audio written out, so you can see how it works. Most people will need the plan to draft chapters." },
+    { q: "What does free get me?", a: "Your first chapter, no card. That covers up to 30 minutes of audio, written out and turned into one chapter. You also get 10 Ink to try the rest. Most people will need the plan to finish a book." },
     { q: "Is one month enough for a book?", a: "The plan covers one Publisher-Ready book of about 40,000 words a month. You can cancel after it." },
   ];
   return (

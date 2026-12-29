@@ -5,6 +5,7 @@ import { startTopupCheckout } from "@/lib/start-topup-checkout";
 import type { TopupSku } from "@/lib/topups";
 import { PLANS, PLAN_99, PLAN_99_TIER, plan99 } from "@/lib/tiers";
 import { trackAdCheckoutStart } from "@/lib/ad-events";
+import { usePlanPrice, type PlanPrice } from "@/hooks/usePlanPrice";
 
 /** free_limit: a free account has used its one analysis or two quote searches. */
 export type InkWallReason = "ink" | "tts" | "tts_locked" | "free_limit";
@@ -29,7 +30,14 @@ function getHeader(reason: InkWallReason) {
   if (reason === "tts") return "Monthly voice limit reached";
   if (reason === "tts_locked") return "Voice is a paid feature";
   if (reason === "free_limit") return "You’ve reached the end of the free account";
-  return "You’ve run out of Ink";
+  // Not "you've run out": the wall also shows with some Ink left, when a step needs more than that.
+  return "This step needs more Ink";
+}
+
+/** The $99 plan's price: blank for a moment while the live offer loads, never the wrong number. */
+function Price({ at }: { at: PlanPrice | null }) {
+  if (!at) return <span style={{ visibility: "hidden" }}>{`$${PLAN_99.price}`}</span>;
+  return <>{at.regular && <s style={{ fontSize: "0.65em", fontWeight: 500, color: "#78705F", marginRight: 6 }}><span className="sr-only">Regularly </span>{`$${at.regular}`}</s>}{`$${at.price}`}</>;
 }
 
 function getSubtitle(reason: InkWallReason) {
@@ -46,6 +54,7 @@ function getSubtitle(reason: InkWallReason) {
 
 export default function InkUpgradeModal({ onClose, reason = "ink" }: InkUpgradeModalProps) {
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
+  const planPrice = usePlanPrice();
   const [topupError, setTopupError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const showTopupWall = reason === "ink" || reason === "tts" || reason === "free_limit";
@@ -245,7 +254,7 @@ export default function InkUpgradeModal({ onClose, reason = "ink" }: InkUpgradeM
                 {ONE ? `Move to ${PLAN_99.name}` : reason === "tts" ? "Upgrade to Premium" : "Upgrade your plan"}
               </div>
               <div style={{ fontSize: 22, fontWeight: 800, color: "#191816", marginBottom: 6 }}>
-                {ONE ? `$${PLAN_99.price}` : reason === "tts" ? `$${PLANS.premium.price}` : `$${PLANS.pro.price}`}
+                {ONE ? <Price at={planPrice} /> : reason === "tts" ? `$${PLANS.premium.price}` : `$${PLANS.pro.price}`}
                 <span style={{ fontSize: 13, fontWeight: 500, color: "#78705F" }}>/mo</span>
               </div>
               <div style={{ fontSize: 12, color: "#7a7369" }}>
@@ -313,7 +322,7 @@ export default function InkUpgradeModal({ onClose, reason = "ink" }: InkUpgradeM
                 lineHeight: 1,
                 marginBottom: 4,
               }}>
-                ${tier.price}
+                {ONE ? <Price at={planPrice} /> : `$${tier.price}`}
                 <span style={{ fontSize: 13, fontWeight: 500, color: "#78705F" }}>/mo</span>
               </div>
               <div style={{

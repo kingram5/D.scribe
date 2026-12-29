@@ -1,7 +1,6 @@
-import { createHash } from "crypto";
 import { after } from "next/server";
 import { createServerClient } from "@/lib/supabase";
-import { canonicalizeEmail } from "@/lib/email";
+import { emailHashesFor } from "@/lib/email-hashes";
 import type { ClaudeUsage } from "@/lib/claude-lite";
 import { dailyCeilingHit } from "@/lib/ink-caps";
 
@@ -117,11 +116,6 @@ export interface InkCheck {
   reservationId?: string;
 }
 
-/** sha256 hex of an email string. */
-function hashEmail(email: string): string {
-  return createHash("sha256").update(email).digest("hex");
-}
-
 /**
  * Ensure an ink_balances row exists (creating one with the free trial behind
  * the anti-farming check) and apply the lazy period refill for paid tiers.
@@ -135,14 +129,8 @@ export async function ensureBalance(userId: string): Promise<InkBalance> {
   // Hash both the raw-lowercase and canonical forms: the ledger holds legacy
   // raw hashes, and canonicalisation is what stops kyle+1@ minting a trial
   // kyle@ already burned.
-  let emailHashes: string[] | null = null;
-  try {
-    const { data: authUser } = await supabase.auth.admin.getUserById(userId);
-    const email = authUser?.user?.email;
-    if (email) {
-      emailHashes = [...new Set([hashEmail(email.toLowerCase()), hashEmail(canonicalizeEmail(email))])];
-    }
-  } catch { /* hash lookup is best-effort; the RPC grants the trial without it */ }
+  // Best-effort: the RPC grants the trial without it.
+  const emailHashes = await emailHashesFor(userId);
 
   const { data, error } = await supabase.rpc("ensure_ink_balance", {
     p_user_id: userId,

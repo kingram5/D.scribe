@@ -5,7 +5,8 @@ import { requireAuth } from "@/lib/auth";
 import { getDownloadUrl } from "@/lib/r2";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { checkInk, recordFlatInkUsage, inkPerAudioMinute } from "@/lib/ink";
+import { checkInk, dailyRefusal, recordFlatInkUsage, inkPerAudioMinute } from "@/lib/ink";
+import { coverFreeAudio, freeChapterStatus } from "@/lib/free-chapter";
 import { inkDenied } from "@/lib/ink-denied";
 
 // POST /api/transcribe — transcribe an uploaded audio file
@@ -23,7 +24,11 @@ export async function POST(req: NextRequest) {
 
   // Cost-aware gate: without the operation argument this degraded to
   // balance > 0, and Deepgram minutes were never billed at all.
-  const inkCheck = await checkInk(user.id, "transcribe");
+  let inkCheck = await checkInk(user.id, "transcribe");
+  // Short on Ink, but the free first chapter still has minutes (migration 038).
+  if (!inkCheck.allowed && !inkCheck.code && (await freeChapterStatus(user.id)).minutesLeft > 0) {
+    inkCheck = (await dailyRefusal(user.id)) ?? { ...inkCheck, allowed: true };
+  }
   if (!inkCheck.allowed) {
     return inkDenied(inkCheck);
   }
@@ -118,7 +123,14 @@ export async function POST(req: NextRequest) {
     // Bill the Deepgram minutes. The work is done and returned either way —
     // a billing failure is a loud log line, not a customer-facing error.
     const minutes = Math.max(1, Math.ceil((result.duration_seconds ?? 0) / 60));
-    await recordFlatInkUsage(user.id, upload.project_id, "transcribe", "deepgram", minutes * inkPerAudioMinute()).catch(
+    // The free first chapter covers what it can; the wallet pays for the rest.
+    const bill = async () => {
+      const covered = await coverFreeAudio(user.id, audio_upload_id, upload.project_id, minutes, inkPerAudioMinute());
+      if (minutes > covered) {
+        await recordFlatInkUsage(user.id, upload.project_id, "transcribe", "deepgram", (minutes - covered) * inkPerAudioMinute());
+      }
+    };
+    await bill().catch(
       (billErr) =>
         logger.error("transcribe: Ink settle failed after successful transcription", {
           route: "/api/transcribe",

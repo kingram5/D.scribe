@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { TIER_LABELS, INK_LIMITS, TIER_COLORS } from "@/lib/tiers";
 import AddMoreButton from "@/components/ui/AddMoreButton";
+import { useFreeChapter } from "@/hooks/useFreeChapter";
 
 interface InkData {
   balance: number;
@@ -35,7 +36,11 @@ export default function UsageWidget() {
       .catch(() => null);
   }, []);
 
+  const { free } = useFreeChapter();
   const tier = ink?.tier ?? "free";
+  // A new account is here to make a chapter, not to buy: nothing is sold until
+  // one exists. Unknown (the read failed) shows the buttons, as before.
+  const selling = tier !== "free" || (free !== null && free.hasChapter !== false);
   const tierLabel = TIER_LABELS[tier] ?? tier;
   const tierColor = TIER_COLORS[tier] ?? "#7A7358";
 
@@ -105,10 +110,17 @@ export default function UsageWidget() {
             transition: "width 0.4s ease",
           }} />
         </div>
-        <div style={{ marginTop: 6 }}>
-          <AddMoreButton sku="ink_pack" />
-        </div>
-        {ink && inkPct < 15 && (
+        {selling && (
+          <div style={{ marginTop: 6 }}>
+            <AddMoreButton sku="ink_pack" />
+          </div>
+        )}
+        {free?.chapterLeft && (
+          <p style={{ margin: "10px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "#2C2419" }}>
+            Your first chapter is free{free.minutesLeft > 0 ? `, with ${Math.floor(free.minutesLeft)} minutes of talking` : ""}. It doesn&rsquo;t use your Ink.
+          </p>
+        )}
+        {selling && ink && inkPct < 15 && (
           <a
             href="/pricing"
             style={{ display: "inline-flex", alignItems: "center", minHeight: 32, fontSize: 12, fontWeight: 600, color: "#A05526", textDecoration: "none" }}
@@ -178,7 +190,7 @@ export default function UsageWidget() {
           Manage Plan
         </a>
       ) : null}
-      {tier === "free" ? (
+      {tier === "free" && selling ? (
         <a
           href="/pricing"
           className="ds-usage-btn"

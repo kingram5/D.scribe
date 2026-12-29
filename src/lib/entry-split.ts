@@ -64,6 +64,8 @@ const clip = (title: string) => (title.length > MAX_TITLE ? title.slice(0, MAX_T
 function make(content: string, heading: string | null, theme = "", gap = "\n\n"): Piece {
   const body = trimBlank(content);
   const name = heading === null ? "" : oneLine(MD.exec(heading)?.[2] ?? heading);
+  // Too long to be a title: the line stays in the text, where none of it is lost.
+  if (heading !== null && name.length > MAX_TITLE) return make(`${heading}${content}`, null, theme, gap);
   return { title: clip(name || openingWords(body)), theme, content: body, heading, gap };
 }
 

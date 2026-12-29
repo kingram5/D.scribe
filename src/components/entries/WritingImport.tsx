@@ -12,10 +12,14 @@ const withIds = (ps: Piece[]): Row[] => ps.map((p) => ({ ...p, id: crypto.random
 const MAX_REQUEST_BYTES = 4_000_000;
 
 /** Finished writing in: paste or add files, check how it was divided, save. */
+// Kept outside the component so it runs once per message, not on every keystroke.
+const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 export default function WritingImport({ projectId, themes, onDone }: { projectId: string; themes: string[]; onDone: () => void }) {
   const [text, setText] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [past, setPast] = useState<{ rows: Row[]; said: string }[]>([]);
+  const [typed, setTyped] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [theme, setTheme] = useState("");
@@ -32,7 +36,7 @@ export default function WritingImport({ projectId, themes, onDone }: { projectId
 
   function check(pieces: Piece[]) {
     if (!pieces.length) { setError("There's no text there yet."); return; }
-    setError(null); setPast([]); setPicked(new Set());
+    setError(null); setPast([]); setTyped(false); setPicked(new Set());
     const next = withIds(pieces);
     setOpen(next.length === 1 ? next[0].id : null);
     setRows(next);
@@ -74,9 +78,16 @@ export default function WritingImport({ projectId, themes, onDone }: { projectId
     if (!rows) return;
     setPast((p) => [...p.slice(-49), { rows, said }]);
     setRows(next);
+    setPicked((p) => new Set(next.filter((r) => p.has(r.id)).map((r) => r.id)));
     setError(null);
   }
-  const edit = (id: string, part: Partial<Row>) => setRows((rs) => rs && rs.map((r) => (r.id === id ? { ...r, ...part } : r)));
+  /** Typing isn't a step to undo, so undoing an earlier step keeps it. */
+  function edit(id: string, part: Partial<Row>) {
+    const apply = (rs: Row[]) => rs.map((r) => (r.id === id ? { ...r, ...part } : r));
+    setTyped(true);
+    setRows((rs) => rs && apply(rs));
+    setPast((p) => p.map((s) => ({ ...s, rows: apply(s.rows) })));
+  }
 
   function join(i: number) {
     if (!rows) return;
@@ -126,7 +137,7 @@ export default function WritingImport({ projectId, themes, onDone }: { projectId
     }
   }
 
-  const alert = error && <p role="alert" style={{ margin: 0, padding: "10px 14px", borderRadius: 8, background: "rgba(179,53,44,0.08)", border: "1px solid rgba(179,53,44,0.25)", color: "#B3352C", fontFamily: sans, fontSize: 14, lineHeight: 1.5 }}>{error}</p>;
+  const alert = error && <p role="alert" ref={bringIntoView} style={{ scrollMarginBottom: 24, margin: 0, padding: "10px 14px", borderRadius: 8, background: "rgba(179,53,44,0.08)", border: "1px solid rgba(179,53,44,0.25)", color: "#B3352C", fontFamily: sans, fontSize: 14, lineHeight: 1.5 }}>{error}</p>;
 
   if (!rows) {
     return (
@@ -139,7 +150,7 @@ export default function WritingImport({ projectId, themes, onDone }: { projectId
           <label htmlFor="writing" style={label}>Your writing</label>
           <textarea id="writing" value={text} onChange={(e) => { setText(e.target.value); setError(null); }} placeholder={"Morning prayer\n\nLord, before the house wakes...\n\n---\n\nFor the drive home\n\n..."}
             style={{ ...field, minHeight: "min(46vh, 420px)", resize: "vertical", fontFamily: serif, fontSize: 17, lineHeight: 1.6, padding: "16px 18px" }} />
-          <p style={{ ...body, fontSize: 13, marginTop: 8 }}>Headings, numbers, &ldquo;Day 1&rdquo; or a line of --- between pieces help us find where each one starts.</p>
+          <p style={{ ...body, fontSize: 13, marginTop: 8 }}>Headings, numbers, &ldquo;Day 1&rdquo; or a line of <span style={{ fontVariantLigatures: "none", whiteSpace: "nowrap" }}>---</span> between pieces help us find where each one starts.</p>
         </div>
         {alert}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
@@ -153,10 +164,10 @@ export default function WritingImport({ projectId, themes, onDone }: { projectId
 
   const last = past[past.length - 1];
   return (
-    <div ref={top} style={{ maxWidth: 860, margin: "0 auto", padding: "10px 20px 0", width: "100%", boxSizing: "border-box" }}>
+    <div ref={top} className="ds-writing-check" style={{ scrollMarginTop: 108, maxWidth: 860, margin: "0 auto", padding: "10px 20px 0", width: "100%", boxSizing: "border-box" }}>
       <h1 style={heading}>We found {plural(rows.length, "piece")}.</h1>
       <p style={{ ...body, margin: "10px 0 18px", maxWidth: "64ch" }}>
-        {rows.length === 1 ? "If there's more than one in here, split it below. Or go back and put a line of --- between them." : "Check the titles, then join or split anything that came out wrong. Themes are optional: each one gets its own page in the book."}
+        {rows.length === 1 ? "If there's more than one in here, split it below. Or go back and put a line of three dashes between them." : "Check the titles, then join or split anything that came out wrong. Themes are optional: each one gets its own page in the book."}
       </p>
       <datalist id="entry-themes">{known.map((t) => <option key={t} value={t} />)}</datalist>
 
@@ -166,7 +177,7 @@ export default function WritingImport({ projectId, themes, onDone }: { projectId
             <input type="checkbox" checked={picked.size === rows.length} onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} style={{ width: 20, height: 20, accentColor: "#C17A47" }} />
             {picked.size ? `${picked.size} picked` : "Pick all"}
           </label>
-          <input list="entry-themes" aria-label="Theme for the picked pieces" placeholder="Theme for the picked pieces" maxLength={MAX_THEME} value={theme} onChange={(e) => setTheme(e.target.value)}
+          <input list="entry-themes" aria-label="Theme for the picked pieces" placeholder="Theme" maxLength={MAX_THEME} value={theme} onChange={(e) => setTheme(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && picked.size) setThemes(); }} style={{ ...field, flex: "1 1 200px", width: "auto" }} />
           <button type="button" style={{ ...quiet, opacity: picked.size ? 1 : 0.5 }} disabled={!picked.size} onClick={setThemes}>Set theme</button>
         </div>
@@ -218,17 +229,17 @@ export default function WritingImport({ projectId, themes, onDone }: { projectId
         })}
       </ol>
 
-      <div style={{ position: "sticky", bottom: 0, zIndex: 5, margin: "18px -20px 0", padding: "12px 20px calc(14px + env(safe-area-inset-bottom))", background: "var(--env-bg)", borderTop: "1px solid var(--ds-input-border)", display: "flex", flexDirection: "column", gap: 10 }}>
+      <div className="ds-writing-bar" style={{ zIndex: 5, padding: "12px 20px calc(14px + env(safe-area-inset-bottom))", background: "var(--env-bg)", borderTop: "1px solid var(--ds-input-border)", display: "flex", flexDirection: "column", gap: 10 }}>
         {last && (
           <p role="status" style={{ ...body, fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{last.said}</span>
-            <button type="button" onClick={() => { setRows(last.rows); setPast((p) => p.slice(0, -1)); }} style={{ minHeight: 36, padding: "0 8px", border: "none", background: "none", cursor: "pointer", fontFamily: sans, fontSize: 14, fontWeight: 700, color: "var(--ds-error)" }}>Undo</button>
+            <button type="button" onClick={() => { setRows(last.rows); setPast((p) => p.slice(0, -1)); setPicked(new Set()); }} style={{ minHeight: 36, padding: "0 8px", border: "none", background: "none", cursor: "pointer", fontFamily: sans, fontSize: 14, fontWeight: 700, color: "var(--ds-error)" }}>Undo</button>
           </p>
         )}
         {alert}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
           <button type="button" className="nodum-btn" style={{ minHeight: 44 }} disabled={saving || !rows.length || empty > 0} onClick={() => void save()}>{saving ? "Adding…" : `Add ${plural(rows.length, "piece")} to the book`}</button>
-          <button type="button" style={quiet} disabled={saving} onClick={() => { if (!past.length || window.confirm("Go back? The changes you made here will be lost.")) { setRows(null); setError(null); } }}>Back</button>
+          <button type="button" style={quiet} disabled={saving} onClick={() => { if ((!past.length && !typed) || window.confirm("Go back? The changes you made here will be lost.")) { setRows(null); setError(null); } }}>Back</button>
           <span style={{ ...body, fontSize: 13.5 }}>{empty > 0 ? `${plural(empty, "piece")} ${empty === 1 ? "has" : "have"} no text yet` : plural(words, "word")}</span>
         </div>
       </div>

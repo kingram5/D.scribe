@@ -84,6 +84,13 @@ describe("splitting and joining by hand", () => {
     const [a, b] = splitPiece(one, splitPoints(one.content)[1]);
     expect([a.content, b.content, joinPieces(a, b).content]).toEqual(["a\nb", "c", "a\nb\nc"]);
   });
+  it("never cuts a heading that is too long to be a title", () => {
+    const long = `# ${"word ".repeat(80).trim()}`;
+    const [a, b] = splitWriting(`${long}\n\nbody\n\n# Two\n\nmore`);
+    expect(a.content).toBe(`${long}\n\nbody`);
+    expect(a.title.length).toBeLessThan(60);
+    expect(b).toMatchObject({ title: "Two", content: "more" });
+  });
   it("puts a title line back into the text when its piece is joined on", () => {
     const [a, b] = splitWriting("Day 1\nfirst\n\nDay 2\nsecond");
     expect(joinPieces(a, { ...b, title: "Renamed" }).content).toBe("first\n\nDay 2\n\nsecond");

@@ -1872,3 +1872,11 @@ input[type=range] {
   a.ds-magnetic > span { display: inline-flex; gap: inherit; align-items: center; }
   a.ds-magnetic:hover, a.ds-magnetic:hover > span { transition-duration: 130ms; }
 }
+
+/* Checking brought-in writing: the save bar stays in reach under a long list.
+   Phones scroll the whole page, so there it is pinned to the screen. */
+.ds-writing-bar { position: sticky; bottom: 0; margin: 18px -20px 0; }
+@media (max-width: 768px) {
+  .ds-writing-bar { position: fixed; left: 0; right: 0; margin: 0; }
+  .ds-writing-check { padding-bottom: 150px !important; }
+}

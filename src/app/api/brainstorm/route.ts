@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { logger } from "@/lib/logger";
 import { createServerClient } from "@/lib/supabase";
 import { brainstormProfileBlock } from "@/lib/audience-profiles";
@@ -35,10 +36,7 @@ export async function POST(req: NextRequest) {
   // Pre-flight Ink check
   const inkCheck = await checkInk(user.id, "brainstorm");
   if (!inkCheck.allowed) {
-    return new Response(
-      JSON.stringify({ error: "out_of_ink", message: inkCheck.reason }),
-      { status: 402, headers: { "Content-Type": "application/json" } }
-    );
+    return inkDenied(inkCheck);
   }
 
   const { messages, project_id, primer } = await req.json();

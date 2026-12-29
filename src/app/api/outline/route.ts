@@ -6,6 +6,8 @@ import { logger } from "@/lib/logger";
 import { OUTLINE_SYSTEM, outlinePrompt } from "@/lib/prompts/outline";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
+import { alreadyRunning, claimFreeStep, finishFreeStep } from "@/lib/free-chapter";
 import { reconcileOutline, type DraftChapter } from "@/lib/outline-reconcile";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -19,15 +21,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Too many requests. Please wait before trying again." }, {
       status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) },
     });
-  }
-
-  // Pre-flight Ink check
-  const inkCheck = await checkInk(user.id, "outline");
-  if (!inkCheck.allowed) {
-    return NextResponse.json(
-      { error: "out_of_ink", message: inkCheck.reason },
-      { status: 402 }
-    );
   }
 
   const { project_id, num_chapters } = await req.json();
@@ -81,6 +74,18 @@ export async function POST(req: NextRequest) {
       output_tokens: totalUsage.output_tokens + u.output_tokens,
     };
   };
+
+  // The first outline is part of the free first chapter (migration 038); any
+  // other one runs on Ink.
+  const free = await claimFreeStep(user.id, "outline", project_id, OUTLINE_SYSTEM + basePrompt);
+  if (free === "busy") return alreadyRunning("Your outline is already being built. Give it a minute, then refresh.");
+  const onUs = free === "yes";
+  if (!onUs) {
+    const inkCheck = await checkInk(user.id, "outline");
+    if (!inkCheck.allowed) return inkDenied(inkCheck);
+  }
+  const closeFree = (outcome: "done" | "failed" | "unused") =>
+    finishFreeStep(user.id, "outline", project_id, outcome, { projectId: project_id, operation: "outline", model: "quality", usage: totalUsage });
 
   try {
     const first = await askClaudeWithUsage(OUTLINE_SYSTEM, basePrompt, { temperature: 0.5 });
@@ -159,7 +164,8 @@ export async function POST(req: NextRequest) {
     // Bill after the outline is known-good (parse-before-bill). Covers both the
     // first attempt and the corrective retry. A settle failure is a loud log
     // line, never a customer-facing error on work already delivered.
-    await recordInkUsage(user.id, project_id, "outline", "quality", totalUsage).catch((billErr) =>
+    if (onUs) await closeFree("done");
+    else await recordInkUsage(user.id, project_id, "outline", "quality", totalUsage).catch((billErr) =>
       logger.error("outline: Ink settle failed after successful generation", {
         route: "/api/outline",
         userId: user.id,
@@ -172,7 +178,9 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     // The vendor calls happened even if parsing or insertion did not — bill for
     // what was actually consumed rather than eating it.
-    if (totalUsage.input_tokens > 0 || totalUsage.output_tokens > 0) {
+    const reached = totalUsage.input_tokens > 0 || totalUsage.output_tokens > 0;
+    if (onUs) await closeFree(reached ? "failed" : "unused");
+    else if (reached) {
       await recordInkUsage(user.id, project_id, "outline", "quality", totalUsage).catch(() => {});
     }
     const message = err instanceof Error ? err.message : "Failed to parse outline";

@@ -3,10 +3,11 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({
   sources: [] as Record<string, unknown>[], candidates: [] as Record<string, unknown>[], existing: [] as Record<string, unknown>[],
   inserts: [] as Record<string, unknown>[], updates: [] as Record<string, unknown>[], sourceError: false, owner: "user",
-  model: vi.fn(), bill: vi.fn(), filters: [] as [string, string, unknown][],
+  model: vi.fn(), bill: vi.fn(), claimQuote: vi.fn(), releaseQuote: vi.fn(), filters: [] as [string, string, unknown][],
 }));
 vi.mock("@/lib/auth", () => ({ requireAuth: async () => ({ user: { id: "user" } }) }));
 vi.mock("@/lib/ink", () => ({ checkInk: async () => ({ allowed: true }), recordInkUsage: mocks.bill }));
+vi.mock("@/lib/ink-caps", () => ({ claimFreeQuote: mocks.claimQuote, releaseFreeQuote: mocks.releaseQuote }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: async () => ({ allowed: true }) }));
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
 vi.mock("@/lib/claude-lite", () => ({ askClaudeWithUsage: mocks.model, cleanJson: (text: string) => text }));
@@ -45,6 +46,7 @@ const request = (method: string, body: unknown) => new NextRequest("https://loca
 beforeEach(() => {
   mocks.sources = [source(), source(unsafe)]; mocks.candidates = [safe, unsafe]; mocks.existing = []; mocks.inserts = []; mocks.updates = []; mocks.sourceError = false; mocks.owner = "user"; mocks.filters = [];
   mocks.model.mockReset().mockImplementation(async () => ({ text: JSON.stringify(mocks.candidates), usage: { input_tokens: 0, output_tokens: 0 } })); mocks.bill.mockReset().mockResolvedValue(undefined);
+  mocks.claimQuote.mockReset().mockResolvedValue(true); mocks.releaseQuote.mockReset().mockResolvedValue(undefined);
 });
 describe("enrichment server boundaries (mocked services)", () => {
   it("filters generated candidates before auto-selection or persistence", async () => {
@@ -53,6 +55,21 @@ describe("enrichment server boundaries (mocked services)", () => {
     expect(mocks.inserts[0]).toMatchObject({ source_author: safe.source_author, included: true });
     expect(JSON.stringify(await response.json())).not.toContain("Adolf Hitler");
     expect(mocks.model.mock.calls[0][1]).not.toContain("Mein Kampf;");
+  });
+  it("stops a free account's third search before any model call, with the upgrade pop-up", async () => {
+    mocks.claimQuote.mockResolvedValue(false);
+    const response = await POST(request("POST", { chapter_id: "chapter" }));
+    expect(response.status).toBe(402); expect(await response.json()).toMatchObject({ error: "out_of_ink", code: "free_limit" });
+    expect(mocks.model).not.toHaveBeenCalled(); expect(mocks.bill).not.toHaveBeenCalled();
+  });
+  it("uses up a search only when it finishes, and never for a chapter with nothing to search", async () => {
+    await POST(request("POST", { chapter_id: "chapter" }));
+    expect(mocks.claimQuote).toHaveBeenCalledTimes(1); expect(mocks.releaseQuote).not.toHaveBeenCalled();
+    mocks.model.mockRejectedValue(new Error("vendor down"));
+    expect((await POST(request("POST", { chapter_id: "chapter" }))).status).toBe(500);
+    expect(mocks.releaseQuote).toHaveBeenCalledTimes(1);
+    mocks.sources = []; await POST(request("POST", { chapter_id: "chapter" }));
+    expect(mocks.claimQuote).toHaveBeenCalledTimes(2);
   });
   it("filters already-included cached suggestions without modifying stored rows", async () => {
     mocks.existing = [safe, unsafe];

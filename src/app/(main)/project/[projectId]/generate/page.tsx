@@ -20,6 +20,7 @@ import CelebrationToast from "@/components/ui/CelebrationToast";
 import GenerationStage from "@/components/ui/GenerationStage";
 import InkUpgradeModal from "@/components/ui/InkUpgradeModal";
 import { useInkGuard } from "@/hooks/useInkGuard";
+import { useFreeChapter } from "@/hooks/useFreeChapter";
 import InkTooltip from "@/components/ui/InkTooltip";
 import ChapterReader, { isReadable } from "@/components/draft/ChapterReader";
 import ReviewChoice from "@/components/draft/ReviewChoice";
@@ -34,7 +35,8 @@ export default function GeneratePage() {
   // honest), but partial prose is never surfaced: D.Scribe only ever shows finished
   // chapters, in whole (Kyle 2026-08-09). Nothing accumulates the text client-side.
   const [loading, setLoading] = useState(true);
-  const { showUpgrade, setShowUpgrade, guardedFetch } = useInkGuard();
+  const { showUpgrade, setShowUpgrade, upgradeReason, guardedFetch } = useInkGuard();
+  const { free, refresh: refreshFree } = useFreeChapter();
   const [creativeFreedom, setCreativeFreedom] = useState(50);
   const [activeChapter, setActiveChapter] = useState<string | null>(null);
   const [enrichments, setEnrichments] = useState<Record<string, Enrichment[]>>({});
@@ -88,6 +90,8 @@ export default function GeneratePage() {
   // Are all chapters generated? (A hand-edited chapter still counts as drafted.)
   const allGenerated = chapters.length > 0 && chapters.every((ch) => isReadable(ch));
   const anyGenerated = chapters.some((ch) => isReadable(ch));
+  // The free first chapter (migration 038) is still waiting and nothing is written yet.
+  const freeFirst = !anyGenerated && free?.chapterLeft === true;
 
   /** Write the first draft with the Publisher-Ready writer, chapter by chapter. */
   async function startPrDraft() {
@@ -366,8 +370,9 @@ export default function GeneratePage() {
     try {
       await streamGenerate(chapterId);
       setChapters(prev => prev.map(c => c.id === chapterId ? { ...c, status: "generated" as const } : c));
-      // #15 — re-run the coherence pass so transitions stay smooth after a regenerate
-      await fetch("/api/coherence", {
+      // #15 — re-run the coherence pass so transitions stay smooth after a regenerate.
+      // One chapter has no transitions, and the pass uses Ink.
+      if (chapters.some((c) => c.id !== chapterId && c.chapter_number > 0 && isReadable(c))) await fetch("/api/coherence", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectId }),
@@ -378,6 +383,7 @@ export default function GeneratePage() {
       }
     } finally {
       setRegenRunning(false);
+      refreshFree();
       loadPointsWaiting();
     }
   }
@@ -768,7 +774,7 @@ export default function GeneratePage() {
               {/* Divider */}
               <div style={{ height: 1, background: "var(--ds-card-border)", marginBottom: 24 }} />
 
-              {!allGenerated && inkEstimate && (
+              {!allGenerated && !freeFirst && inkEstimate && (
                 <div style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -1137,6 +1143,21 @@ export default function GeneratePage() {
                   Next Chapter →
                 </button>
 
+                {freeFirst ? (
+                  /* One button while the free chapter is waiting: nothing here costs Ink or a plan yet. */
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                    <button
+                      onClick={() => regenerateChapter(active.id)}
+                      disabled={isGenerating}
+                      data-testid="write-free-chapter"
+                      className="ds-pr-cta"
+                      style={{ fontSize: 15, fontWeight: 700, padding: "13px 24px", borderRadius: 10, border: "none", background: "var(--ds-accent-500, #C17A47)", color: "#1F150C", cursor: isGenerating ? "wait" : "pointer" }}
+                    >
+                      {regenRunning ? "Writing…" : `Write chapter ${active.chapter_number}, free`}
+                    </button>
+                    <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Your first chapter doesn&rsquo;t use Ink.</span>
+                  </div>
+                ) : (
                 <div style={{ display: "flex", gap: 10 }}>
                   {/* Center: Generate this chapter */}
                   <InkTooltip
@@ -1193,6 +1214,7 @@ export default function GeneratePage() {
                     </button>
                   )}
                 </div>
+                )}
               </div>
 
               {/* Generate All completed summary */}
@@ -1253,7 +1275,7 @@ export default function GeneratePage() {
         message="The manuscript is written. Now make every line more yours."
         onDone={() => setShowCelebration(false)}
       />
-      {showUpgrade && <InkUpgradeModal onClose={() => setShowUpgrade(false)} />}
+      {showUpgrade && <InkUpgradeModal reason={upgradeReason} onClose={() => setShowUpgrade(false)} />}
     </PageShell>
   );
 }

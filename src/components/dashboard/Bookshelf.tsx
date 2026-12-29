@@ -74,6 +74,8 @@ interface BookshelfProps {
   onSearch?: (q: string) => void;
   /** Rendered on the wall to the right of the sign (the usage widget). */
   aside?: ReactNode;
+  /** Takes the quote's place while the library is empty: the way into a first book. */
+  firstBook?: ReactNode;
   /** Brand mark rendered inside the hanging sign. */
   brand?: ReactNode;
   /** Test/preview hook: pipeline step reached per book id (0-6). Falls back to localStorage. */
@@ -173,7 +175,7 @@ function chunk<T>(arr: T[], n: number): T[][] {
 export default function Bookshelf(props: BookshelfProps) {
   const {
     ownerName, books, counts, filter, onFilter, eraseMode, onToggleErase, onEraseClick,
-    erasingId, loading, quote, quoteHidden, search = "", onSearch, aside, brand, progressOverride, hoverPreviewId, openPreviewId, stylesOnly,
+    erasingId, loading, quote, quoteHidden, search = "", onSearch, aside, firstBook, brand, progressOverride, hoverPreviewId, openPreviewId, stylesOnly,
   } = props;
   // Open book (the reader): which one, and where the animation is.
   const [openBook, setOpenBook] = useState<ShelfBook | null>(() => openPreviewId ? books.find((b) => b.id === openPreviewId) ?? null : null);
@@ -279,9 +281,9 @@ export default function Bookshelf(props: BookshelfProps) {
                 {title.shown}
                 {!title.done && <span className="ds-stage-cursor bs-title-cursor" aria-hidden="true" />}
               </h1>
-              <p className="bs-quote" style={quoteHidden ? { visibility: "hidden" } : undefined}>
+              {isEmptyLibrary && firstBook ? firstBook : <p className="bs-quote" style={quoteHidden ? { visibility: "hidden" } : undefined}>
                 &ldquo;{quote.text}&rdquo; <span className="bs-quote-author">&mdash; {quote.author}</span>
-              </p>
+              </p>}
             </div>
           </div>
           {aside && (
@@ -763,6 +765,11 @@ const BOOKSHELF_CSS = `
 .bs-kicker-dim { color: rgba(249,247,242,0.4); }
 .bs-title { font-family: var(--font-lora), serif; font-weight: 400; font-size: 46px; letter-spacing: -0.02em; line-height: 1.08; margin: 0 0 8px; color: var(--bs-ink); }
 .bs-quote { font-family: var(--font-lora), serif; font-style: italic; font-size: 18px; line-height: 1.5; color: var(--bs-ink-soft); margin: 0; text-wrap: balance; }
+.bs-first { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 6px; }
+.bs-first-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 30px; border-radius: 999px; background: #C17A47; color: #1F150C; font-family: var(--font-manrope), sans-serif; font-size: 17px; font-weight: 700; text-decoration: none; box-shadow: 0 10px 30px rgba(0,0,0,0.35); transition: background 160ms ease; }
+.bs-first-cta:hover { background: #D08B58; }
+.bs-first-cta:focus-visible { outline: 2px solid #F9F7F2; outline-offset: 3px; }
+.bs-first-note { margin: 0; font-family: var(--font-manrope), sans-serif; font-size: 15px; line-height: 1.5; color: var(--bs-ink); text-wrap: balance; }
 .bs-quote-author { display: block; font-style: normal; font-family: var(--font-geist-mono), monospace; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(249,247,242,0.45); margin-top: 6px; }
 /* The usage meter lives in the top-right corner of the SCREEN, clear of the column
    and of the centered top bar. */

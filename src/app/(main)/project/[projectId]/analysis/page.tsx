@@ -117,6 +117,7 @@ export default function AnalysisPage() {
   const [numChapters, setNumChapters] = useState(5);
   const [targetWords, setTargetWords] = useState(3000);
   const [showUpgrade, setShowUpgrade] = useState(false);
+  const [upgradeReason, setUpgradeReason] = useState<"ink" | "free_limit">("ink");
   const [expandState, setExpandState] = useState<"idle" | "previewing" | "review">("idle");
   const [proposal, setProposal] = useState<SortProposal | null>(null);
   // The editor reads its outline once, so a new key is how it gets fresh data.
@@ -170,7 +171,9 @@ export default function AnalysisPage() {
       const queue = unreadRecordings(projData.transcripts, projData.key_points, loadProgress(projectId));
 
       const headers = { "Content-Type": "application/json" };
-      const outOfInk = () => {
+      const outOfInk = async (res: Response) => {
+        const body = await res.json().catch(() => null);
+        setUpgradeReason(body?.code === "free_limit" ? "free_limit" : "ink");
         // The upgrade pop-up lives behind the card screen, so close that first.
         setInteractionVisible(false);
         setShowUpgrade(true);
@@ -204,14 +207,14 @@ export default function AnalysisPage() {
               previous_titles: [...knownTitles, ...newTitles],
             }, () => setAnalyzeStep("Catching a breath, then more key points..."));
             if (res.ok) return res.json();
-            if (res.status === 402) return null;
+            if (res.status === 402) { await outOfInk(res); return null; }
             const e = await res.json().catch(() => ({ error: "Key points failed" }));
             throw new Error(e.error || "Key points failed");
           };
           let kpData = await readPart();
           // An unreadable reply is never charged, so it gets one more try.
           if (kpData?.parse_failed) kpData = await readPart();
-          if (!kpData) { outOfInk(); return; }
+          if (!kpData) return;
 
           if (kpData.parse_failed) unreadable = true;
           const titles: string[] = (kpData.key_points || []).map((kp: { title: string }) => kp.title);
@@ -238,7 +241,7 @@ export default function AnalysisPage() {
         setAnalyzeStep("Building voice profile...");
         const vpRes = await postPatiently("/api/analyze/voice-profile", { project_id: projectId });
         if (!vpRes.ok) {
-          if (vpRes.status === 402) { outOfInk(); return; }
+          if (vpRes.status === 402) { await outOfInk(vpRes); return; }
           const e = await vpRes.json().catch(() => ({ error: "Voice profile failed" })); throw new Error(e.error || "Voice profile failed");
         }
         setVoiceOwed(projectId, false);
@@ -259,6 +262,7 @@ export default function AnalysisPage() {
       if (projData.chapters.length === 0) {
         setAnalyzeStep("Generating chapter outline...");
         const olRes = await fetch("/api/outline", { method: "POST", headers, body: JSON.stringify({ project_id: projectId, num_chapters: numChapters }) });
+        if (olRes.status === 402) { await outOfInk(olRes); return; }
         if (!olRes.ok) { const e = await olRes.json().catch(() => ({ error: "Outline failed" })); throw new Error(e.error || "Outline generation failed"); }
       }
 
@@ -316,7 +320,7 @@ export default function AnalysisPage() {
       });
       const json = await res.json().catch(() => ({}));
       await refreshProject();
-      if (res.status === 402) { setShowUpgrade(true); setExpandState("idle"); return; }
+      if (res.status === 402) { setUpgradeReason("ink"); setShowUpgrade(true); setExpandState("idle"); return; }
       if (!res.ok) throw new Error(json.error || "Sorting didn't finish. Try again.");
       setProposal(json);
       setEditorKey((k) => k + 1);
@@ -443,7 +447,7 @@ export default function AnalysisPage() {
             </button>
           </GlassCard>
         </div>
-        {showUpgrade && <InkUpgradeModal onClose={() => setShowUpgrade(false)} />}
+        {showUpgrade && <InkUpgradeModal reason={upgradeReason} onClose={() => setShowUpgrade(false)} />}
       </PageShell>
     );
   }
@@ -743,7 +747,7 @@ export default function AnalysisPage() {
           </GlassCard>
         )}
       </div>
-      {showUpgrade && <InkUpgradeModal onClose={() => setShowUpgrade(false)} />}
+      {showUpgrade && <InkUpgradeModal reason={upgradeReason} onClose={() => setShowUpgrade(false)} />}
     </PageShell>
   );
 }

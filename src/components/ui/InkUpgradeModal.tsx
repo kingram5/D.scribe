@@ -5,10 +5,14 @@ import { startTopupCheckout } from "@/lib/start-topup-checkout";
 import type { TopupSku } from "@/lib/topups";
 import { PLANS, PLAN_99, PLAN_99_TIER, plan99 } from "@/lib/tiers";
 import { trackAdCheckoutStart } from "@/lib/ad-events";
+import { usePlanPrice, type PlanPrice } from "@/hooks/usePlanPrice";
+
+/** free_limit: a free account has used its one analysis or two quote searches. */
+export type InkWallReason = "ink" | "tts" | "tts_locked" | "free_limit";
 
 interface InkUpgradeModalProps {
   onClose: () => void;
-  reason?: "ink" | "tts" | "tts_locked";
+  reason?: InkWallReason;
 }
 
 // NEXT_PUBLIC_PLAN_99: the only plan on offer is the $99 one.
@@ -22,13 +26,22 @@ const TIERS: { name: string; price: number; ink: number; ttsChars: string; badge
   { name: "Premium", price: PLANS.premium.price, ink: PLANS.premium.ink, ttsChars: "60K", highlight: false },
 ];
 
-function getHeader(reason: "ink" | "tts" | "tts_locked") {
+function getHeader(reason: InkWallReason) {
   if (reason === "tts") return "Monthly voice limit reached";
   if (reason === "tts_locked") return "Voice is a paid feature";
-  return "You’ve run out of Ink";
+  if (reason === "free_limit") return "You’ve reached the end of the free account";
+  // Not "you've run out": the wall also shows with some Ink left, when a step needs more than that.
+  return "This step needs more Ink";
 }
 
-function getSubtitle(reason: "ink" | "tts" | "tts_locked") {
+/** The $99 plan's price: blank for a moment while the live offer loads, never the wrong number. */
+function Price({ at }: { at: PlanPrice | null }) {
+  if (!at) return <span style={{ visibility: "hidden" }}>{`$${PLAN_99.price}`}</span>;
+  return <>{at.regular && <s style={{ fontSize: "0.65em", fontWeight: 500, color: "#78705F", marginRight: 6 }}><span className="sr-only">Regularly </span>{`$${at.regular}`}</s>}{`$${at.price}`}</>;
+}
+
+function getSubtitle(reason: InkWallReason) {
+  if (reason === "free_limit") return "The free account includes one analysis and two quote searches. A one-time Ink refill or the paid plan opens up the rest. Everything you’ve made is saved.";
   if (ONE) {
     if (reason === "tts") return `Add a one-time voice refill, or move to the ${PLAN_99.name} plan for ${PLAN_99.voiceMinutes} of voice every month.`;
     if (reason === "tts_locked") return `T.H.E.O reading his replies aloud comes with the ${PLAN_99.name} plan. Speaking your own answers always works.`;
@@ -41,9 +54,10 @@ function getSubtitle(reason: "ink" | "tts" | "tts_locked") {
 
 export default function InkUpgradeModal({ onClose, reason = "ink" }: InkUpgradeModalProps) {
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
+  const planPrice = usePlanPrice();
   const [topupError, setTopupError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const showTopupWall = reason === "ink" || reason === "tts";
+  const showTopupWall = reason === "ink" || reason === "tts" || reason === "free_limit";
 
   // Dialog semantics: focus moves in on open, Escape closes
   useEffect(() => {
@@ -240,7 +254,7 @@ export default function InkUpgradeModal({ onClose, reason = "ink" }: InkUpgradeM
                 {ONE ? `Move to ${PLAN_99.name}` : reason === "tts" ? "Upgrade to Premium" : "Upgrade your plan"}
               </div>
               <div style={{ fontSize: 22, fontWeight: 800, color: "#191816", marginBottom: 6 }}>
-                {ONE ? `$${PLAN_99.price}` : reason === "tts" ? `$${PLANS.premium.price}` : `$${PLANS.pro.price}`}
+                {ONE ? <Price at={planPrice} /> : reason === "tts" ? `$${PLANS.premium.price}` : `$${PLANS.pro.price}`}
                 <span style={{ fontSize: 13, fontWeight: 500, color: "#78705F" }}>/mo</span>
               </div>
               <div style={{ fontSize: 12, color: "#7a7369" }}>
@@ -308,7 +322,7 @@ export default function InkUpgradeModal({ onClose, reason = "ink" }: InkUpgradeM
                 lineHeight: 1,
                 marginBottom: 4,
               }}>
-                ${tier.price}
+                {ONE ? <Price at={planPrice} /> : `$${tier.price}`}
                 <span style={{ fontSize: 13, fontWeight: 500, color: "#78705F" }}>/mo</span>
               </div>
               <div style={{

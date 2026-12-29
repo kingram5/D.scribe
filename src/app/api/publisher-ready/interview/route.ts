@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkInk } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { serveNext, submitAnswer, skipQuestion, finishChapter, finishInterview, editorFinished } from "@/lib/publisher-ready/interview";
 import { requireAuth } from "@/lib/auth";
 import { guard, errorResponse } from "../_shared";
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
     switch (body.action) {
       case "next": {
         const ink = await checkInk(user.id, "pr_interview");
-        if (!ink.allowed) return NextResponse.json({ error: "out_of_ink", message: ink.reason }, { status: 402 });
+        if (!ink.allowed) return inkDenied(ink);
         return NextResponse.json(await serveNext(user.id, runId));
       }
       case "answer": {

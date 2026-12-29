@@ -16,6 +16,8 @@ import { requireAuth } from "@/lib/auth";
 import { sanitizeGenerated } from "@/lib/sanitize-output";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
+import { alreadyRunning, claimFreeStep, finishFreeStep } from "@/lib/free-chapter";
 import { MODELS } from "@/lib/claude-lite";
 import { loadVoiceDialsBlock } from "@/lib/voice-dials-store";
 import {
@@ -46,11 +48,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const inkCheck = await checkInk(user.id, "generate");
-  if (!inkCheck.allowed) {
-    return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
-  }
-
   const body = await req.json();
   const { creative_freedom = 50 } = body;
   const supabase = createServerClient();
@@ -60,6 +57,9 @@ export async function POST(req: NextRequest) {
     const { data: project } = await supabase
       .from("projects").select("*").eq("id", body.project_id).eq("user_id", user.id).single();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+
+    const inkCheck = await checkInk(user.id, "generate");
+    if (!inkCheck.allowed) return inkDenied(inkCheck);
 
     // #15 — never overwrite an existing foreword unless the user explicitly regenerates.
     if (!body.regenerate) {
@@ -196,8 +196,6 @@ export async function POST(req: NextRequest) {
   const coveredPoints = tracker?.covered_points || [];
   const narrativeThread = tracker?.arc_position || undefined;
 
-  await supabase.from("chapters").update({ status: "generating" }).eq("id", chapter_id);
-
   const temperature = creativeFreedomToTemp(creative_freedom);
   const freedomInstruction = creativeFreedomToInstruction(creative_freedom);
   const styleMemory = await loadStyleMemory(user.id);
@@ -222,6 +220,18 @@ export async function POST(req: NextRequest) {
     freedomInstruction,
   }) + speakerWritingBlock(otherSpeakerNames(transcripts)) + (interviewer ? interviewRuleBlock({ questionLines: true }) : "");
 
+  // The first chapter an account writes is on us (migration 038). Rewriting it,
+  // and every other chapter, runs on Ink.
+  const free = chapter.chapter_number > 0 ? await claimFreeStep(user.id, "chapter", chapter_id, system + prompt) : "no";
+  if (free === "busy") return alreadyRunning("This chapter is already being written in another tab. It will be here when it's done.");
+  const onUs = free === "yes";
+  if (!onUs) {
+    const inkCheck = await checkInk(user.id, "generate");
+    if (!inkCheck.allowed) return inkDenied(inkCheck);
+  }
+
+  await supabase.from("chapters").update({ status: "generating" }).eq("id", chapter_id);
+
   // Stream from Anthropic API. Abortable: when the client walks away we stop
   // paying for tokens nobody will read (see the ReadableStream cancel below).
   const upstreamAbort = new AbortController();
@@ -241,9 +251,14 @@ export async function POST(req: NextRequest) {
       system,
       messages: [{ role: "user", content: prompt }],
     }),
+  }).catch(async (err) => {
+    if (onUs) await finishFreeStep(user.id, "chapter", chapter_id, "unused");
+    await supabase.from("chapters").update({ status: "outlined" }).eq("id", chapter_id);
+    throw err;
   });
 
   if (!anthropicRes.ok) {
+    if (onUs) await finishFreeStep(user.id, "chapter", chapter_id, "unused");
     await supabase.from("chapters").update({ status: "outlined" }).eq("id", chapter_id);
     const err = await anthropicRes.text();
     return NextResponse.json({ error: `Claude API ${anthropicRes.status}: ${err.slice(0, 200)}` }, { status: 500 });
@@ -256,9 +271,17 @@ export async function POST(req: NextRequest) {
   let inputTokens = 0;
   let outputTokens = 0;
   let usageSettled = false;
-  const settleUsage = () => {
+  let streamedChars = 0;
+  const settleUsage = async (saved = false) => {
     if (usageSettled) return;
     usageSettled = true;
+    if (onUs) {
+      // The output count only arrives with the last event; a stream cut short is counted from its text.
+      const usage = { input_tokens: inputTokens, output_tokens: outputTokens || Math.ceil(streamedChars / 3.5) };
+      await finishFreeStep(user.id, "chapter", chapter_id, saved ? "done" : usage.input_tokens + usage.output_tokens > 0 ? "failed" : "unused",
+        { projectId: chapter.project_id, operation: "generate", model: "quality", usage });
+      return;
+    }
     if (inputTokens > 0 || outputTokens > 0) {
       recordInkUsage(user.id, chapter.project_id, "generate", "quality", {
         input_tokens: inputTokens,
@@ -290,6 +313,7 @@ export async function POST(req: NextRequest) {
               const event = JSON.parse(data);
               if (event.type === "content_block_delta" && event.delta?.type === "text_delta") {
                 fullContent += event.delta.text;
+                streamedChars += event.delta.text.length;
                 // Send heartbeat chunk to keep Vercel connection alive
                 controller.enqueue(encoder.encode(`data: ${JSON.stringify({ chunk: event.delta.text })}\n\n`));
               }
@@ -367,7 +391,7 @@ export async function POST(req: NextRequest) {
         }).eq("id", chapter.project_id);
 
         // Record ink usage
-        settleUsage();
+        await settleUsage(true);
 
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true, chapter_id, word_count: wordCount })}\n\n`));
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
@@ -377,7 +401,7 @@ export async function POST(req: NextRequest) {
         // Bill whatever streamed before the failure — a dead client controller
         // used to skip usage recording entirely, so an abandoned generation was
         // fully paid to the vendor and never billed.
-        settleUsage();
+        await settleUsage();
         try { await supabase.from("chapters").update({ status: "outlined" }).eq("id", chapter_id); } catch {}
         const message = err instanceof Error ? err.message : "Generation failed";
         logger.error(message, { route: "/api/generate", userId: user.id, error: err, meta: { chapter_id } });
@@ -397,7 +421,7 @@ export async function POST(req: NextRequest) {
     async cancel() {
       upstreamAbort.abort();
       try { await reader.cancel(); } catch {}
-      settleUsage();
+      await settleUsage();
       try { await supabase.from("chapters").update({ status: "outlined" }).eq("id", chapter_id); } catch {}
       logger.warn("generate stream cancelled by client", { route: "/api/generate", userId: user.id, meta: { chapter_id } });
     },

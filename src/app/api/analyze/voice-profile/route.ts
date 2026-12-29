@@ -4,7 +4,9 @@ import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJsonLite } from "@/lib/claude-lite";
 import { VOICE_PROFILE_SYSTEM, voiceProfilePrompt } from "@/lib/prompts/voice-profile";
 import { requireAuth } from "@/lib/auth";
-import { releaseInkReservation, reserveInk, settleInkReservation } from "@/lib/ink";
+import { FREE_ANALYSIS_USED, freeLimitReached } from "@/lib/ink-denied";
+import { claimFreeAnalysis, finishFreeAnalysis } from "@/lib/ink-caps";
+import { coverOrReserve } from "@/lib/free-chapter";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
@@ -64,6 +66,8 @@ export async function POST(req: NextRequest) {
   // Nothing in the author's own voice (e.g. material their AI assistant wrote
   // down): keep the existing profile, reserve no Ink, call no model.
   if (words.length === 0) {
+    // Still the end of a free account's one analysis.
+    await finishFreeAnalysis(user.id, "voice", "", true);
     return NextResponse.json({ voice_profile: projectOwner.voice_profile ?? null, skipped: "no_author_voice" });
   }
   const sampleSize = Math.min(1000, Math.floor(words.length / 3));
@@ -73,21 +77,34 @@ export async function POST(req: NextRequest) {
     words.slice(-sampleSize).join(" "),
   ];
 
-  const inkCheck = await reserveInk(user.id, "voice_profile");
-  if (!inkCheck.allowed || !inkCheck.reservationId) {
-    return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
+  const prompt = voiceProfilePrompt(samples, projectOwner.voice_profile);
+  const cover = await coverOrReserve(user.id, "voice", "", VOICE_PROFILE_SYSTEM + prompt, "voice_profile", "fast");
+  if (cover instanceof Response) return cover;
+  // Part of the free account's one analysis (migration 037).
+  let claim: Awaited<ReturnType<typeof claimFreeAnalysis>>;
+  try {
+    claim = await claimFreeAnalysis(user.id, project_id, "voice");
+  } catch (err) {
+    await cover.release();
+    throw err;
   }
-  const reservationId = inkCheck.reservationId;
+  if (claim !== "ok") {
+    await cover.release();
+    if (claim === "limit") return freeLimitReached(FREE_ANALYSIS_USED);
+    return NextResponse.json({ voice_profile: projectOwner.voice_profile ?? null });
+  }
+  let settled = false;
   let raw: string;
   let usage: { input_tokens: number; output_tokens: number };
   try {
     ({ text: raw, usage } = await askClaudeWithUsage(
       VOICE_PROFILE_SYSTEM,
-      voiceProfilePrompt(samples, projectOwner.voice_profile),
+      prompt,
       { model: "fast", maxTokens: 2048 }
     ));
   } catch (err) {
-    await releaseInkReservation(reservationId);
+    await cover.release();
+    await finishFreeAnalysis(user.id, "voice", "", false);
     throw err;
   }
 
@@ -96,10 +113,13 @@ export async function POST(req: NextRequest) {
   try {
     const profile = JSON.parse(cleanJsonLite(raw));
     await supabase.from("projects").update({ voice_profile: profile }).eq("id", project_id);
-    await settleInkReservation(reservationId, project_id, "voice_profile", "fast", usage);
+    await cover.settle(project_id, usage);
+    settled = true;
+    await finishFreeAnalysis(user.id, "voice", "", true);
     return NextResponse.json({ voice_profile: profile });
   } catch {
-    await releaseInkReservation(reservationId);
+    if (settled) await cover.release();
+    else await cover.unreadable(project_id, usage);
     return NextResponse.json({ voice_profile: null });
   }
 }

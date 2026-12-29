@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { checkInk } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { stepDraft, stepEdit, stepRevise, stepFinal } from "@/lib/publisher-ready/pipeline";
 import { requireAuth } from "@/lib/auth";
 import { guard, errorResponse } from "../_shared";
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
   if (run.status === "done" || run.status === "cancelled") return NextResponse.json({ error: "This run is finished." }, { status: 409 });
 
   const ink = await checkInk(user.id, OP[step]);
-  if (!ink.allowed) return NextResponse.json({ error: "out_of_ink", message: ink.reason }, { status: 402 });
+  if (!ink.allowed) return inkDenied(ink);
   await db.from("pr_runs").update({ status: RUN_STATUS[step], updated_at: new Date().toISOString() }).eq("id", run_id);
 
   const encoder = new TextEncoder();

@@ -1,8 +1,8 @@
-import { createHash } from "crypto";
 import { after } from "next/server";
 import { createServerClient } from "@/lib/supabase";
-import { canonicalizeEmail } from "@/lib/email";
+import { emailHashesFor } from "@/lib/email-hashes";
 import type { ClaudeUsage } from "@/lib/claude-lite";
+import { dailyCeilingHit } from "@/lib/ink-caps";
 
 export type InkOperation =
   | "brainstorm"
@@ -109,14 +109,11 @@ export interface InkBalance {
 export interface InkCheck {
   allowed: boolean;
   reason?: string;
+  /** daily_limit = a dollar ceiling is full; buying Ink would not help. Unset on a plain shortage. */
+  code?: "daily_limit";
   balance: number;
   tier: string;
   reservationId?: string;
-}
-
-/** sha256 hex of an email string. */
-function hashEmail(email: string): string {
-  return createHash("sha256").update(email).digest("hex");
 }
 
 /**
@@ -132,14 +129,8 @@ export async function ensureBalance(userId: string): Promise<InkBalance> {
   // Hash both the raw-lowercase and canonical forms: the ledger holds legacy
   // raw hashes, and canonicalisation is what stops kyle+1@ minting a trial
   // kyle@ already burned.
-  let emailHashes: string[] | null = null;
-  try {
-    const { data: authUser } = await supabase.auth.admin.getUserById(userId);
-    const email = authUser?.user?.email;
-    if (email) {
-      emailHashes = [...new Set([hashEmail(email.toLowerCase()), hashEmail(canonicalizeEmail(email))])];
-    }
-  } catch { /* hash lookup is best-effort; the RPC grants the trial without it */ }
+  // Best-effort: the RPC grants the trial without it.
+  const emailHashes = await emailHashesFor(userId);
 
   const { data, error } = await supabase.rpc("ensure_ink_balance", {
     p_user_id: userId,
@@ -158,6 +149,21 @@ export async function ensureBalance(userId: string): Promise<InkBalance> {
     lifetime_used: Number(row.lifetime_used),
     tier: row.tier,
     topup_ink: Number(row.topup_ink ?? 0),
+  };
+}
+
+/** The refusal when a daily dollar ceiling is full (migration 037), or null when there is room. */
+export async function dailyRefusal(userId: string, balance = 0, tier = ""): Promise<InkCheck | null> {
+  const scope = await dailyCeilingHit(userId);
+  if (!scope) return null;
+  return {
+    allowed: false,
+    code: "daily_limit",
+    reason: scope === "site"
+      ? "D.scribe is taking a short breather. Your work is saved. Please try again in a few hours."
+      : "You've reached today's limit on this account. Your work is saved, and it opens up again within 24 hours.",
+    balance,
+    tier,
   };
 }
 
@@ -181,6 +187,9 @@ export async function checkInk(userId: string, operation?: InkOperation): Promis
       tier: balance.tier,
     };
   }
+
+  const refused = await dailyRefusal(userId, spendable, balance.tier);
+  if (refused) return refused;
 
   return {
     allowed: true,
@@ -206,6 +215,9 @@ export async function reserveInk(userId: string, operation: InkOperation): Promi
       tier: balance.tier,
     };
   }
+
+  const refused = await dailyRefusal(userId, spendable, balance.tier);
+  if (refused) return refused;
 
   const supabase = createServerClient();
   const { data, error } = await supabase.rpc("reserve_ink", {
@@ -300,7 +312,8 @@ export async function getInkBalance(userId: string) {
 }
 
 /**
- * Record token usage and deduct Ink after a Claude API call.
+ * Record token usage and deduct Ink after a Claude API call. A run that costs
+ * more than the wallet holds takes what is left and stops at zero (037).
  *
  * Most callers fire this without awaiting it so the reply is not held up. On
  * serverless that charge was dropped whenever the function froze right after

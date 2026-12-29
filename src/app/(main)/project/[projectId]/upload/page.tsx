@@ -9,6 +9,7 @@ import TranscribeButton from "@/components/upload/TranscribeButton";
 import IntakeGrid from "@/components/upload/IntakeGrid";
 import ResearchCorpusList from "@/components/upload/ResearchCorpusList";
 import { useUploadEngine } from "./useUploadEngine";
+import { useFreeChapter } from "@/hooks/useFreeChapter";
 import { setUnsavedEdits } from "@/lib/generation-guard";
 import {
   formatRelativeTouched,
@@ -20,6 +21,7 @@ export default function UploadPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const router = useRouter();
   const engine = useUploadEngine(projectId);
+  const { free } = useFreeChapter();
   const [showBrainstorm, setShowBrainstorm] = useState(false);
   // The lobby is the doorway; "Start Brainstorming" opens the studio over it.
   const [chatting, setChatting] = useState(false);
@@ -141,6 +143,11 @@ export default function UploadPage() {
               Combine anything. A rough voice note and a three-hour interview can belong to the same book.
             </p>
           </header>
+          {free?.chapterLeft && free.minutesLeft > 0 && (
+            <p data-testid="free-chapter-note" style={{ margin: "0 2px 16px", fontSize: 14, lineHeight: 1.5, color: "var(--ds-ink)", fontFamily: "var(--font-manrope), sans-serif" }}>
+              <strong>Your first chapter is free.</strong> That covers {Math.floor(free.minutesLeft)} minutes of recordings and the chapter we write from them. Longer recordings and interviews with T.H.E.O. use your Ink.
+            </p>
+          )}
 
           <IntakeGrid
             isRecording={engine.isRecording}

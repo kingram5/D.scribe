@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Project } from "@/types";
 import PageShell from "@/components/ui/PageShell";
 import UsageWidget from "@/components/ui/UsageWidget";
@@ -8,6 +9,7 @@ import EraseDialog from "@/components/dashboard/EraseDialog";
 import Bookshelf, { type ShelfBook, type ShelfFilter } from "@/components/dashboard/Bookshelf";
 import Wordmark from "@/components/dashboard/Wordmark";
 import { useAuth } from "@/hooks/useAuth";
+import { useFreeChapter } from "@/hooks/useFreeChapter";
 
 // ── Rotating quotes ────────────────────────────────────────────────────────
 const WORKSPACE_QUOTES: { text: string; author: string }[] = [
@@ -45,6 +47,7 @@ const WORKSPACE_QUOTES: { text: string; author: string }[] = [
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { free } = useFreeChapter();
   // The rotating quote is picked after mount. Picking it during render drew a
   // different random quote on the server and in the browser, so every dashboard
   // load threw React hydration error #418 and re-rendered the whole tree. Until
@@ -143,6 +146,16 @@ export default function Dashboard() {
         onSearch={setSearch}
         brand={<Wordmark variant="underline" width={390} />}
         aside={<UsageWidget />}
+        firstBook={
+          <div className="bs-first">
+            <Link href="/project/new" className="bs-first-cta">Start your first book</Link>
+            <p className="bs-first-note">
+              {free?.chapterLeft
+                ? free.minutesLeft >= 1 ? `Record or upload up to ${Math.floor(free.minutesLeft)} minutes. Your first chapter is free.` : "Your first chapter is free."
+                : "It starts with a recording, or just talking."}
+            </p>
+          </div>
+        }
       />
 
       {confirmEraseProject && (

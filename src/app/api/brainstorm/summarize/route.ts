@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
+import { inkDenied } from "@/lib/ink-denied";
 import { logger } from "@/lib/logger";
 import { askClaudeWithUsage, cleanJsonLite } from "@/lib/claude-lite";
 import { sanitizeBrainstormMessages, userTurnCount } from "@/lib/brainstorm-session";
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
 
   const inkCheck = await checkInk(user.id, "brainstorm_summarize");
   if (!inkCheck.allowed) {
-    return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
+    return inkDenied(inkCheck);
   }
 
   const { messages: rawMessages, project_id } = await req.json();

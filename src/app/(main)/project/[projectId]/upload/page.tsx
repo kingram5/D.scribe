@@ -145,7 +145,7 @@ export default function UploadPage() {
           </header>
           {free?.chapterLeft && free.minutesLeft > 0 && (
             <p data-testid="free-chapter-note" style={{ margin: "0 2px 16px", fontSize: 14, lineHeight: 1.5, color: "var(--ds-ink)", fontFamily: "var(--font-manrope), sans-serif" }}>
-              <strong>Your first chapter is free.</strong> That covers {Math.floor(free.minutesLeft)} minutes of recordings and the chapter we write from them. A longer talk works too: the extra minutes use your Ink.
+              <strong>Your first chapter is free.</strong> That covers {Math.floor(free.minutesLeft)} minutes of recordings and the chapter we write from them. Longer recordings and interviews with T.H.E.O. use your Ink.
             </p>
           )}
 

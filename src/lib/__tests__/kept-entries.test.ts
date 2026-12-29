@@ -26,7 +26,7 @@ import { GET as readRun, POST as startRun } from "@/app/api/publisher-ready/run/
 import { POST as runStep } from "@/app/api/publisher-ready/step/route";
 import { POST as createProject } from "@/app/api/project/route";
 import { PATCH as patchProject } from "@/app/api/project/[id]/route";
-import { POST as addEntries } from "@/app/api/project/[id]/entries/route";
+import { GET as readTexts, PATCH as renameTheme, POST as addEntries } from "@/app/api/project/[id]/entries/route";
 import { stepDraft, stepEdit, stepFinal, stepRevise } from "@/lib/publisher-ready/pipeline";
 import { editorFinished } from "@/lib/publisher-ready/interview";
 import { readApproval, readSortReply } from "@/lib/point-sorting";
@@ -174,6 +174,23 @@ describe("the book's format and themes", () => {
     await patchProject(req({ chapter_id: "prayer", theme: " " }), at);
     expect(m.db.writes.map((w) => w.payload)).toEqual([{ theme: "New hope" }, { theme: null }]);
     expect((await patchProject(req({ chapter_id: "prayer", theme: "x".repeat(300) }), at)).status).toBe(400);
+  });
+  it("renaming a theme touches that theme in that book, and nothing else about its entries", async () => {
+    expect((await renameTheme(req({ from: " Morning ", to: "First  light" }), at)).status).toBe(200);
+    expect(m.db.writes).toHaveLength(1);
+    expect(m.db.writes[0]).toMatchObject({ table: "chapters", op: "update", payload: { theme: "First light" }, filters: [["eq", "project_id", "p"], ["eq", "theme", "Morning"]] });
+    for (const body of [{ to: "x" }, { from: " ", to: "x" }, { from: "a", to: "x".repeat(201) }, { from: "a" }]) {
+      expect((await renameTheme(req(body), at)).status).toBe(400);
+    }
+    project = null as unknown as typeof project;
+    expect((await renameTheme(req({ from: "a", to: "b" }), at)).status).toBe(404);
+    expect(m.db.writes).toHaveLength(1);
+  });
+  it("every text comes in one request, and only to the book's owner", async () => {
+    const res = await readTexts(req({}), at);
+    expect((await res.json()).contents.map((c: { chapter_id: string }) => c.chapter_id)).toEqual(["a", "prayer", "b", "c"]);
+    project = null as unknown as typeof project;
+    expect((await readTexts(req({}), at)).status).toBe(404);
   });
   it("finished writing goes only into a book of entries, untouched", async () => {
     const entries = [{ id: "00000000-0000-4000-8000-000000000001", title: "T", theme: "", content: " Lord,\nhear *me*. " }];

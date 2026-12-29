@@ -57,7 +57,7 @@ function chaptersThatCount<C extends { kept?: boolean }>(p: { audio_uploads?: un
  */
 export function getActiveStep(p: PipelineProgress): number {
   const chapters = chaptersThatCount(p);
-  if (chapters.length > 0 && p.chapters.some((c) => c.kept) && !chapters.every(drafted)) return 4; // finished pieces beside unwritten ones
+  if (p.chapters.some((c) => c.kept) && chapters.length > 0 && !chapters.every(drafted)) return 4; // finished pieces beside unwritten ones
   if (chapters.some((c) => c.status === "edited")) return 6;                   // editing → Editor
   if (chapters.some((c) => c.status === "generated")) return 5;                // prose exists → Editor is next
   if (chapters.length > 0) return 4;                                           // outlined → Generate
@@ -122,7 +122,7 @@ export function publisherReadyUi(): boolean {
 /** Index into PIPELINE_V2 for the step the user is on. Furthest evidence wins. */
 export function getActiveStepV2(p: PipelineProgressV2): number {
   const chapters = chaptersThatCount(p);
-  if (chapters.length > 0 && p.chapters.some((c) => c.kept) && !chapters.every(drafted)) return 4;
+  if (p.chapters.some((c) => c.kept) && chapters.length > 0 && !chapters.every(drafted)) return 4;
   if (chapters.some((c) => c.status === "edited")) return 7;                            // editing → Final Draft
   if (p.pr_status && ["revising", "checking", "done"].includes(p.pr_status)) return 7;  // revision runs on the Final Draft
   if (p.pr_status === "interviewing") return 6;

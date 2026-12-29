@@ -35,6 +35,7 @@ export default function EditorPage() {
   const [entryBook, setEntryBook] = useState(false);
   const many = entryBook ? "entries" : "chapters";
   const [loading, setLoading] = useState(true);
+  const [entriesFailed, setEntriesFailed] = useState(false);
   const [selection, setSelection] = useState<TipTapSelection | null>(null);
   const [isRewriting, setIsRewriting] = useState(false);
   const [rewriteError, setRewriteError] = useState<string | null>(null);
@@ -57,9 +58,19 @@ export default function EditorPage() {
       setEntryBook(isEntryBook(project));
       const chs: Chapter[] = readingOrder(project, project.chapters || []);
 
+      // A book of many entries is read in one request. If that fails nothing is
+      // shown: an entry that didn't load must never look like an empty one.
+      let texts: Map<string, ChapterContent> | null = null;
+      if (isEntryBook(project)) {
+        const all = await fetch(`/api/project/${projectId}/entries`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (!all) { setEntriesFailed(true); return; }
+        texts = new Map((all.contents as ChapterContent[]).map((c) => [c.chapter_id, c]));
+      }
+
       // Fetch latest content for each chapter in parallel
       const withContent = await Promise.all(
         chs.map(async (ch) => {
+          if (texts) return { ...ch, latest_content: texts.get(ch.id) };
           const contentRes = await fetch(`/api/chapter-content/${ch.id}`);
           const contentData = await contentRes.json();
           // API returns the ChapterContent object directly (with content, word_count, version fields)
@@ -205,12 +216,20 @@ export default function EditorPage() {
     );
   }
 
+  if (entriesFailed) {
+    return (
+      <PageShell projectId={projectId} currentStep="editor">
+        <EmptyState message="Your entries didn't load. Nothing is lost. Wait a minute and try again." actionLabel="Try again" onAction={() => window.location.reload()} />
+      </PageShell>
+    );
+  }
+
   if (chapters.length === 0) {
     return (
       <PageShell projectId={projectId} currentStep="editor">
         <EmptyState
-          message="Nothing to edit until a chapter is written."
-          actionLabel="Generate Chapters"
+          message={entryBook ? "Nothing to edit until an entry is written." : "Nothing to edit until a chapter is written."}
+          actionLabel={entryBook ? "Write entries" : "Generate Chapters"}
           onAction={() => router.push(`/project/${projectId}/generate`)}
         />
       </PageShell>

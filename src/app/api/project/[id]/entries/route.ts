@@ -3,7 +3,20 @@ import { createServerClient } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
 import { cleanTheme, isEntryBook } from "@/lib/book-format";
 import { readEntries } from "@/lib/entry-split";
+import { loadProjectForExport } from "@/lib/export/load-chapters";
 import { logger } from "@/lib/logger";
+
+// GET /api/project/[id]/entries: the newest text of every entry in one request.
+// One request per entry would run a long book into the per-person request limit,
+// and a refused entry looks like an empty one.
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { user, error: authError } = await requireAuth();
+  if (authError) return authError;
+  const { id } = await params;
+  const loaded = await loadProjectForExport(id, user.id);
+  if (!loaded) return NextResponse.json({ error: "We couldn't find this book." }, { status: 404 });
+  return NextResponse.json({ contents: loaded.ready.map((c) => ({ ...c.content, chapter_id: c.id })) });
+}
 
 // POST /api/project/[id]/entries: finished writing, saved word for word as kept
 // entries at the end of the book. All or nothing. No model, no Ink.

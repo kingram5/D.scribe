@@ -21,6 +21,10 @@ interface Props {
   dispatch: (action: EditorAction) => void;
   /** Proposed, not saved: drawn dotted. */
   suggested?: Suggested | null;
+  onDeleteChapter: (id: string) => void;
+  onDeletePoint: (id: string) => void;
+  onMergeChapters: (sourceId: string, targetId: string) => void;
+  onMergePoints: (sourceId: string, targetId: string) => void;
 }
 
 const DOTTED = "2.5px dotted #A05526";
@@ -60,7 +64,7 @@ function TitleInput({ value, onCommit, label, big }: { value: string; onCommit: 
   );
 }
 
-export function OutlineListView({ chapters, keyPoints, dispatch, suggested }: Props) {
+export function OutlineListView({ chapters, keyPoints, dispatch, suggested, onDeleteChapter, onDeletePoint, onMergeChapters, onMergePoints }: Props) {
   const sorted = [...chapters].sort((a, b) => a.chapter_number - b.chapter_number);
   const kpById = new Map(keyPoints.map((kp) => [kp.id, kp]));
 
@@ -80,13 +84,14 @@ export function OutlineListView({ chapters, keyPoints, dispatch, suggested }: Pr
         return (
           <section
             key={ch.id}
-            aria-label={`Chapter ${ch.chapter_number}`}
+            data-outline-chapter={ch.id}
+            aria-label={ch.chapter_number === 0 ? "Foreword" : `Chapter ${ch.chapter_number}`}
             data-suggested={suggested?.chapters.has(ch.id) || undefined}
             style={{ background: "#fdf8ec", border: suggested?.chapters.has(ch.id) ? DOTTED : "1px solid rgba(44,36,25,0.12)", borderRadius: 12, padding: 14 }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 11, fontWeight: 700, color: ACCENT, flexShrink: 0 }}>
-                CH {ch.chapter_number}
+                {ch.chapter_number === 0 ? "FOREWORD" : `CH ${ch.chapter_number}`}
               </span>
               {suggested?.chapters.has(ch.id) && newTag}
               <TitleInput
@@ -104,11 +109,7 @@ export function OutlineListView({ chapters, keyPoints, dispatch, suggested }: Pr
                 <button
                   type="button"
                   style={iconBtn}
-                  onClick={() => {
-                    if (window.confirm(`Merge "${ch.title}" into "${prev.title}"? Their key points combine into one chapter.`)) {
-                      dispatch({ type: "COMBINE_CHAPTERS", targetId: prev.id, sourceId: ch.id });
-                    }
-                  }}
+                  onClick={() => onMergeChapters(ch.id, prev.id)}
                 >
                   Merge up
                 </button>
@@ -116,11 +117,9 @@ export function OutlineListView({ chapters, keyPoints, dispatch, suggested }: Pr
               <button
                 type="button"
                 style={{ ...iconBtn, color: "#B03A2E" }}
-                onClick={() => {
-                  if (window.confirm(`Delete chapter "${ch.title}"?`)) dispatch({ type: "DELETE_CHAPTER", chapterId: ch.id });
-                }}
+                onClick={() => onDeleteChapter(ch.id)}
               >
-                Delete
+                Delete chapter
               </button>
             </div>
 
@@ -164,19 +163,14 @@ export function OutlineListView({ chapters, keyPoints, dispatch, suggested }: Pr
                     {k > 0 && !suggested && (
                       <button
                         type="button" style={iconBtn}
-                        onClick={() => {
-                          const above = kps[k - 1];
-                          if (window.confirm(`Merge "${kp.title}" into "${above.title}"?`)) {
-                            dispatch({ type: "COMBINE_KEY_POINTS", targetId: above.id, sourceId: kp.id });
-                          }
-                        }}
+                        onClick={() => onMergePoints(kp.id, kps[k - 1].id)}
                       >
                         Merge up
                       </button>
                     )}
                     <button
                       type="button" style={{ ...iconBtn, color: "#B03A2E" }} aria-label={`Delete key point "${kp.title}"`}
-                      onClick={() => dispatch({ type: "DELETE_KEY_POINT", keyPointId: kp.id })}
+                      onClick={() => onDeletePoint(kp.id)}
                     >
                       Delete
                     </button>
@@ -196,7 +190,7 @@ export function OutlineListView({ chapters, keyPoints, dispatch, suggested }: Pr
         );
       })}
       {sorted.length === 0 && (
-        <p style={{ color: MUTED, fontSize: 14, textAlign: "center" }}>No chapters yet. Add one with the + button below.</p>
+        <p style={{ color: MUTED, fontSize: 14, textAlign: "center" }}>No chapters here. Add one with the + button below, or open Deleted to bring one back.</p>
       )}
     </div>
   );

@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
       estimateSkipDraft,
       estimateDraft,
       passes: passes.data || [],
-      interview: progress((questions.data || []) as RRQuestion[]),
+      interview: progress(((questions.data || []) as RRQuestion[]).filter((q) => chapters?.some((c) => c.id === q.chapter_id))),
     });
   } catch (err) {
     return errorResponse(err, "/api/publisher-ready/run", user.id);

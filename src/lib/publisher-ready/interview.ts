@@ -56,7 +56,8 @@ export async function serveNext(userId: string, runId: string): Promise<Intervie
   const titleOf = new Map(chapterList.map((c) => [c.id, c]));
 
   for (let guard = 0; guard < 50; guard++) {
-    const rows = await loadQuestions(db, runId);
+    // A chapter deleted from the outline mid-run takes its questions with it.
+    const rows = (await loadQuestions(db, runId)).filter((r) => titleOf.has(r.chapter_id));
     const open = rows.find((r) => r.status === "asked");
     const pick = open
       ? { question: open as RRQuestion, round: open.asked_round ?? 1, positionInBlock: 0, chapter_id: open.chapter_id }

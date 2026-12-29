@@ -121,34 +121,6 @@ function ChapterNoteComponent({
         📖
       </div>
 
-      {/* Delete button */}
-      {hovered && (
-        <button
-          onClick={(e) => { e.stopPropagation(); onDelete(); }}
-          onMouseDown={(e) => e.stopPropagation()}
-          style={{
-            position: "absolute",
-            top: -10,
-            right: -10,
-            width: 22,
-            height: 22,
-            borderRadius: "50%",
-            background: "#dc2626",
-            border: "2px solid white",
-            color: "white",
-            fontSize: 12,
-            fontWeight: 700,
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            lineHeight: 1,
-            zIndex: 100,
-          }}
-        >
-          ×
-        </button>
-      )}
 
       {/* Chapter number */}
       <div style={{
@@ -160,7 +132,7 @@ function ChapterNoteComponent({
         marginBottom: 4,
         marginTop: 8,
       }}>
-        Chapter {chapter.chapter_number}
+        {chapter.chapter_number === 0 ? "Foreword" : `Chapter ${chapter.chapter_number}`}
       </div>
 
       {/* Editable title */}
@@ -203,6 +175,7 @@ function ChapterNoteComponent({
         }}>
           {keyPointCount} key point{keyPointCount !== 1 ? "s" : ""} ▾
         </span>
+        <span style={{ display: "flex", gap: 6 }}>
         {(hovered || isMobile) && (
           <button
             className="ds-add-keypoint"
@@ -223,6 +196,17 @@ function ChapterNoteComponent({
             + key point
           </button>
         )}
+        {/* Always there and named: it used to be a bare × that only a mouse could find. */}
+        <button
+          className="ds-delete-chapter"
+          aria-label={`Delete ${chapter.chapter_number === 0 ? "the foreword" : `Chapter ${chapter.chapter_number}`}`}
+          onClick={(e) => { e.stopPropagation(); onDelete(); }}
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{ minHeight: 24, padding: "2px 10px", fontSize: 11, fontWeight: 700, border: "1px solid rgba(176,58,46,0.35)", borderRadius: 4, background: "rgba(255,255,255,0.5)", color: "#A3352A", cursor: "pointer", fontFamily: "'Kalam', cursive" }}
+        >
+          Delete
+        </button>
+        </span>
       </div>
     </div>
   );

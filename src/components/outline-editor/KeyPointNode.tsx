@@ -133,34 +133,6 @@ function KeyPointNoteComponent({
       }} />
       </>}
 
-      {/* Delete button */}
-      {hovered && (
-        <button
-          onClick={(e) => { e.stopPropagation(); onDelete(); }}
-          onMouseDown={(e) => e.stopPropagation()}
-          style={{
-            position: "absolute",
-            top: -6,
-            left: -6,
-            width: 18,
-            height: 18,
-            borderRadius: "50%",
-            background: "#dc2626",
-            border: "1.5px solid white",
-            color: "white",
-            fontSize: 10,
-            fontWeight: 700,
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            lineHeight: 1,
-            zIndex: 10,
-          }}
-        >
-          x
-        </button>
-      )}
 
       {/* Bullet + editable text */}
       <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
@@ -205,6 +177,16 @@ function KeyPointNoteComponent({
         {isMobile && !editing && (
           <span aria-hidden="true" style={{ fontSize: 12, color: "rgba(0,0,0,0.3)", flexShrink: 0, marginTop: 2 }}>✎</span>
         )}
+        <button
+          className="ds-delete-keypoint"
+          aria-label={`Delete key point "${keyPoint.title}"`}
+          title="Delete key point"
+          onClick={(e) => { e.stopPropagation(); onDelete(); }}
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{ alignSelf: "flex-end", flexShrink: 0, width: 24, height: 24, margin: "0 -4px -4px 0", padding: 0, borderRadius: 4, border: "none", background: hovered ? "rgba(255,255,255,0.7)" : "transparent", color: "#A3352A", opacity: hovered ? 1 : 0.55, fontSize: 16, lineHeight: 1, cursor: "pointer" }}
+        >
+          ×
+        </button>
       </div>
     </div>
   );

@@ -18,7 +18,11 @@ export type EditorAction =
   | { type: "COMBINE_CHAPTERS"; targetId: string; sourceId: string }
   | { type: "EDIT_CHAPTER"; chapterId: string; field: "title" | "summary"; value: string }
   | { type: "EDIT_KEY_POINT"; keyPointId: string; field: "title" | "summary"; value: string }
-  | { type: "DELETE_CHAPTER"; chapterId: string }
+  /** keepPoints: a suggested chapter's points were never in the outline, so they go back to unsorted. */
+  | { type: "DELETE_CHAPTER"; chapterId: string; keepPoints?: boolean }
+  | { type: "RESTORE_CHAPTER"; chapter: Chapter; points: KeyPoint[] }
+  | { type: "RESTORE_KEY_POINT"; point: KeyPoint; chapterId: string }
+  | { type: "SHOW"; chapters: Chapter[]; keyPoints: KeyPoint[] }
   | { type: "DELETE_KEY_POINT"; keyPointId: string }
   | { type: "ADD_CHAPTER"; afterChapterId?: string }
   | { type: "ADD_KEY_POINT"; chapterId: string }
@@ -32,6 +36,10 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
   switch (action.type) {
     case "INIT":
       return { chapters: action.chapters, keyPoints: action.keyPoints, dirty: false };
+
+    // Undo and redo change the outline like anything else, so they save too.
+    case "SHOW":
+      return { chapters: action.chapters, keyPoints: action.keyPoints, dirty: true };
 
     case "MOVE_KEY_POINT": {
       const chapters = state.chapters.map((ch) => {
@@ -121,7 +129,30 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 
     case "DELETE_CHAPTER": {
       const chapters = renumber(inOrder(state.chapters).filter((ch) => ch.id !== action.chapterId));
-      return { ...state, chapters, dirty: true };
+      const elsewhere = new Set(chapters.flatMap((ch) => ch.key_point_ids));
+      const gone = new Set(action.keepPoints ? [] : state.chapters.find((ch) => ch.id === action.chapterId)?.key_point_ids.filter((id) => !elsewhere.has(id)));
+      const keyPoints = gone.size ? state.keyPoints.filter((kp) => !gone.has(kp.id)) : state.keyPoints;
+      return { ...state, chapters, keyPoints, dirty: true };
+    }
+
+    // Back to the number it had, with whichever of its points aren't in use elsewhere.
+    case "RESTORE_CHAPTER": {
+      if (state.chapters.some((ch) => ch.id === action.chapter.id)) return state;
+      const used = new Set(state.chapters.flatMap((ch) => ch.key_point_ids));
+      const here = new Set(state.keyPoints.map((kp) => kp.id));
+      const points = action.points.filter((kp) => !here.has(kp.id));
+      const known = new Set([...here, ...points.map((kp) => kp.id)]);
+      const chapter = { ...action.chapter, key_point_ids: action.chapter.key_point_ids.filter((id) => known.has(id) && !used.has(id)) };
+      const chapters = inOrder(state.chapters);
+      const at = chapters.findIndex((ch) => ch.chapter_number >= chapter.chapter_number);
+      chapters.splice(at === -1 ? chapters.length : at, 0, chapter);
+      return { chapters: renumber(chapters), keyPoints: [...state.keyPoints, ...points], dirty: true };
+    }
+
+    case "RESTORE_KEY_POINT": {
+      if (state.keyPoints.some((kp) => kp.id === action.point.id)) return state;
+      const chapters = state.chapters.map((ch) => (ch.id === action.chapterId ? { ...ch, key_point_ids: [...ch.key_point_ids, action.point.id] } : ch));
+      return { chapters, keyPoints: [...state.keyPoints, action.point], dirty: true };
     }
 
     case "DELETE_KEY_POINT": {
@@ -164,7 +195,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const newKp: KeyPoint = {
         id: crypto.randomUUID(),
         project_id: state.chapters[0]?.project_id || "",
-        transcript_id: "",
+        transcript_id: null,
         title: "New Key Point",
         summary: "",
         supporting_quotes: [],
@@ -242,7 +273,7 @@ export function useOutlineState() {
     const previous = pastRef.current[pastRef.current.length - 1];
     pastRef.current = pastRef.current.slice(0, -1);
     futureRef.current = [...futureRef.current, { ...state }];
-    rawDispatch({ type: "INIT", chapters: previous.chapters, keyPoints: previous.keyPoints });
+    rawDispatch({ type: "SHOW", chapters: previous.chapters, keyPoints: previous.keyPoints });
     syncHistoryFlags();
   }, [state, syncHistoryFlags]);
 
@@ -251,7 +282,7 @@ export function useOutlineState() {
     const next = futureRef.current[futureRef.current.length - 1];
     futureRef.current = futureRef.current.slice(0, -1);
     pastRef.current = [...pastRef.current, { ...state }];
-    rawDispatch({ type: "INIT", chapters: next.chapters, keyPoints: next.keyPoints });
+    rawDispatch({ type: "SHOW", chapters: next.chapters, keyPoints: next.keyPoints });
     syncHistoryFlags();
   }, [state, syncHistoryFlags]);
 

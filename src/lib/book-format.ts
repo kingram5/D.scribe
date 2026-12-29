@@ -26,6 +26,11 @@ export function cleanTheme(v: unknown): string | null | undefined {
   return t.length > MAX_THEME ? undefined : t || null;
 }
 
+/** Entries as they are read and printed; any other book as it came. */
+export function readingOrder<T extends Pick<Chapter, "chapter_number" | "theme">>(project: { book_format?: string | null } | null | undefined, chapters: T[]): T[] {
+  return isEntryBook(project) ? groupByTheme(chapters).flatMap((g) => g.entries) : chapters;
+}
+
 export interface ThemeGroup<T> { theme: string | null; entries: T[] }
 
 /**

@@ -7,6 +7,7 @@ import BrainstormChat from "@/components/upload/BrainstormChat";
 import PageShell from "@/components/ui/PageShell";
 import TranscribeButton from "@/components/upload/TranscribeButton";
 import IntakeGrid from "@/components/upload/IntakeGrid";
+import WritingCard from "@/components/entries/WritingCard";
 import ResearchCorpusList from "@/components/upload/ResearchCorpusList";
 import { useUploadEngine } from "./useUploadEngine";
 import { useFreeChapter } from "@/hooks/useFreeChapter";
@@ -149,6 +150,7 @@ export default function UploadPage() {
             </p>
           )}
 
+          <WritingCard projectId={projectId} />
           <IntakeGrid
             isRecording={engine.isRecording}
             isPaused={engine.isPaused}

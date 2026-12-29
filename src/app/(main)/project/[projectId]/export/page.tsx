@@ -151,7 +151,7 @@ export default function ExportPage() {
 
   // Hero: the manuscript as an object — real title, author, and stats
   const [projTitle, setProjTitle] = useState("");
-  const [stats, setStats] = useState<{ words: number; chapters: number } | null>(null);
+  const [stats, setStats] = useState<{ words: number; chapters: number; entries?: boolean } | null>(null);
 
   const [driveState, setDriveState] = useState<"idle" | "working" | "done" | "error">("idle");
   const [driveUrl, setDriveUrl] = useState("");
@@ -249,7 +249,7 @@ export default function ExportPage() {
           )
         ).then((contents) => {
           const words = contents.reduce((sum, c) => sum + (c?.word_count || 0), 0);
-          if (words > 0) setStats({ words, chapters: chs.length });
+          if (words > 0) setStats({ words, chapters: chs.length, entries: data.book_format === "devotional" || data.book_format === "collection" });
         });
       })
       .catch(() => {});
@@ -426,7 +426,7 @@ export default function ExportPage() {
             </h1>
             {stats ? (
               <p style={{ fontSize: 19, color: "var(--text-primary)", fontFamily: "var(--font-lora), serif", margin: "10px 0 0", lineHeight: 1.5 }}>
-                {stats.words.toLocaleString()} words · {stats.chapters} chapter{stats.chapters !== 1 ? "s" : ""} · ≈{Math.max(1, Math.round(stats.words / 250)).toLocaleString()} pages
+                {stats.words.toLocaleString()} words · {stats.chapters} {stats.entries ? (stats.chapters === 1 ? "entry" : "entries") : `chapter${stats.chapters !== 1 ? "s" : ""}`} · ≈{Math.max(1, Math.round(stats.words / 250)).toLocaleString()} pages
               </p>
             ) : (
               <p

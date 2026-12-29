@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { KeyPoint, Chapter, Enrichment } from "@/types";
+import { isEntryBook } from "@/lib/book-format";
+import EntryList from "@/components/entries/EntryList";
 import dynamic from "next/dynamic";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
@@ -19,6 +21,8 @@ const OutlineEditor = dynamic(
 interface OutlineData {
   key_points: KeyPoint[];
   chapters: Chapter[];
+  book_format?: string | null;
+  deleted_chapters?: number;
 }
 
 export default function OutlinePage() {
@@ -83,6 +87,8 @@ export default function OutlinePage() {
         setData({
           key_points: project.key_points || [],
           chapters: project.chapters || [],
+          book_format: project.book_format,
+          deleted_chapters: project.deleted_chapters,
         });
         setLoading(false);
       })
@@ -99,6 +105,22 @@ export default function OutlinePage() {
 
   const hasAnalysis = (data?.key_points?.length || 0) > 0;
   const hasChapters = (data?.chapters?.length || 0) > 0;
+
+  if (data && isEntryBook(data) && (hasChapters || data.deleted_chapters)) {
+    return (
+      <PageShell projectId={projectId} currentStep="outline">
+        <div style={{ padding: "0 clamp(16px, 4vw, 40px) 40px" }}>
+          <EntryList projectId={projectId} chapters={data.chapters} deletedCount={data.deleted_chapters ?? 0} onContinue={() => router.push(`/project/${projectId}/generate`)}
+            onReload={async () => {
+              const res = await fetch(`/api/project/${projectId}`);
+              if (!res.ok) throw new Error("Couldn't load your entries.");
+              const p = await res.json();
+              setData({ key_points: p.key_points || [], chapters: p.chapters || [], book_format: p.book_format, deleted_chapters: p.deleted_chapters });
+            }} />
+        </div>
+      </PageShell>
+    );
+  }
 
   // No analysis yet — redirect to analysis
   if (!hasAnalysis) {

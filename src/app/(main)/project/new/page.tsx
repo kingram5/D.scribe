@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import GlassCard from "@/components/ui/GlassCard";
 import PageShell from "@/components/ui/PageShell";
+import { FORMAT_CHOICES, type BookFormat } from "@/lib/book-format";
 import { AUDIENCES, SCRIPTURE_AUDIENCES, TRANSLATIONS } from "@/lib/audience-profiles";
 
 const inputStyle: React.CSSProperties = {
@@ -22,6 +23,7 @@ export default function NewProject() {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [audience, setAudience] = useState<string | null>(null);
+  const [format, setFormat] = useState<BookFormat>("chapters");
   const [translation, setTranslation] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +46,7 @@ export default function NewProject() {
           title: title || "Untitled Project",
           description: "",
           audience,
+          book_format: format,
           scripture_translation: needsTranslation ? translation || null : null,
         }),
       });
@@ -96,6 +99,41 @@ export default function NewProject() {
                 style={inputStyle}
                 autoFocus
               />
+            </div>
+
+            <div role="radiogroup" aria-labelledby="book-format">
+              <div id="book-format" style={{ fontSize: 11, fontFamily: "var(--font-manrope), sans-serif", fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--text-tertiary)", marginBottom: 10 }}>
+                What kind of book is it?
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {FORMAT_CHOICES.map((f) => (
+                  <button
+                    key={f.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={format === f.value}
+                    onClick={() => setFormat(f.value)}
+                    style={{
+                      padding: "8px 14px",
+                      minHeight: 36,
+                      borderRadius: 9999,
+                      fontSize: 13,
+                      fontFamily: "var(--font-manrope), sans-serif",
+                      fontWeight: format === f.value ? 600 : 400,
+                      background: format === f.value ? "#C17A47" : "transparent",
+                      color: format === f.value ? "#fff" : "var(--text-secondary)",
+                      border: format === f.value ? "1px solid #C17A47" : "1px solid var(--ds-input-border)",
+                      cursor: "pointer",
+                      transition: "all 0.15s",
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <p style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 8 }}>
+                {FORMAT_CHOICES.find((f) => f.value === format)?.hint} You can change it later on the Structure step.
+              </p>
             </div>
 
             <div>
@@ -191,7 +229,7 @@ export default function NewProject() {
               className="nodum-btn"
               style={{ width: "100%", justifyContent: "center", opacity: submitting || !audience ? 0.5 : 1 }}
             >
-              {submitting ? "Creating..." : audience ? "Create & Upload Audio →" : "Pick your reader to continue"}
+              {submitting ? "Creating..." : audience ? (format === "chapters" ? "Create & Upload Audio →" : "Create & Continue →") : "Pick your reader to continue"}
             </button>
           </form>
         </GlassCard>

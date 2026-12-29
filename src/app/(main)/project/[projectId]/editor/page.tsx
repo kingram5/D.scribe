@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Chapter, ChapterContent } from "@/types";
+import { isEntryBook, readingOrder } from "@/lib/book-format";
 import Link from "next/link";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
@@ -30,6 +31,9 @@ export default function EditorPage() {
   const activeIdxRef = useRef(0);
   activeIdxRef.current = activeIdx;
   const [textStylesOpen, setTextStylesOpen] = useState(false);
+  // A devotional or collection: short entries, each complete on its own.
+  const [entryBook, setEntryBook] = useState(false);
+  const many = entryBook ? "entries" : "chapters";
   const [loading, setLoading] = useState(true);
   const [selection, setSelection] = useState<TipTapSelection | null>(null);
   const [isRewriting, setIsRewriting] = useState(false);
@@ -50,7 +54,8 @@ export default function EditorPage() {
     try {
       const res = await fetch(`/api/project/${projectId}`);
       const project = await res.json();
-      const chs: Chapter[] = project.chapters || [];
+      setEntryBook(isEntryBook(project));
+      const chs: Chapter[] = readingOrder(project, project.chapters || []);
 
       // Fetch latest content for each chapter in parallel
       const withContent = await Promise.all(
@@ -69,7 +74,12 @@ export default function EditorPage() {
       );
 
       setChapters(withContent);
-      if (withContent.length > 0) loadChapter(withContent[0].id, withContent[0].latest_content?.content ?? "");
+      const asked = new URLSearchParams(window.location.search).get("chapter");
+      const at = isEntryBook(project) ? Math.max(0, withContent.findIndex((ch) => ch.id === asked)) : 0;
+      if (withContent.length > 0) {
+        setActiveIdx(at);
+        loadChapter(withContent[at].id, withContent[at].latest_content?.content ?? "");
+      }
     } catch {
       // leave loading state, show empty chapters list
     } finally {
@@ -233,6 +243,7 @@ export default function EditorPage() {
         <VersionHistoryPanel
           key={activeChapter.id}
           chapter={activeChapter}
+          entries={entryBook}
           onClose={() => setHistoryOpen(false)}
           unsaved={hasKeepableEdits(saved, content)}
           blockedReason={historyBlockedReason}
@@ -252,10 +263,10 @@ export default function EditorPage() {
             {pr.error
               ? `The revision stopped: ${pr.error}`
               : revision.stage === "revise"
-                ? `Putting your answers into the book · ${pr.progress.done} of ${pr.progress.total} chapters`
-                : `Final check · ${pr.progress.done} of ${pr.progress.total} chapters`}
+                ? `Putting your answers into the book · ${pr.progress.done} of ${pr.progress.total} ${many}`
+                : `Final check · ${pr.progress.done} of ${pr.progress.total} ${many}`}
           </span>
-          {!pr.error && <span style={{ color: "var(--text-secondary)" }}>Chapters update here as each one lands. Keep this tab open.</span>}
+          {!pr.error && <span style={{ color: "var(--text-secondary)" }}>{entryBook ? "Entries" : "Chapters"} update here as each one lands. Keep this tab open.</span>}
           {pr.error && (
             <button onClick={() => window.location.reload()} style={{ fontSize: 13, fontWeight: 600, padding: "6px 12px", borderRadius: 8, border: "none", background: "var(--ds-accent-500, #C17A47)", color: "#fff", cursor: "pointer" }}>
               Try again
@@ -487,7 +498,7 @@ export default function EditorPage() {
               lineHeight: 1.3,
               marginBottom: 8,
             }}>
-              {activeChapter?.title ? `Chapter ${activeChapter.chapter_number}` : "Untitled"}
+              {activeChapter?.title ? (entryBook ? activeChapter.title : `Chapter ${activeChapter.chapter_number}`) : "Untitled"}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {saved ? (
@@ -608,7 +619,7 @@ export default function EditorPage() {
                       fontFamily: "var(--font-geist-mono), monospace",
                       transition: "all 0.15s ease",
                     }}>
-                      {chNum}
+                      {entryBook ? i + 1 : chNum}
                     </div>
                     {/* Chapter info */}
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -667,7 +678,7 @@ export default function EditorPage() {
                 fontFamily: "var(--font-manrope), sans-serif",
                 marginTop: 4,
               }}>
-                words across {chaptersWithContent}/{chapters.length} chapters
+                words across {chaptersWithContent}/{chapters.length} {many}
               </div>
               {/* Progress bar */}
               <div style={{
@@ -764,7 +775,7 @@ export default function EditorPage() {
                 color: "var(--text-tertiary)",
                 fontFamily: "var(--font-manrope), sans-serif",
               }}>
-                Chapters
+                {entryBook ? "Entries" : "Chapters"}
               </span>
               {/* Phone entry to Version history: the floating toolbar is hidden here. */}
               <button
@@ -823,7 +834,7 @@ export default function EditorPage() {
                       color: isActive ? "#C17A47" : "var(--text-secondary)",
                       fontFamily: "var(--font-geist-mono), monospace",
                     }}>
-                      {chNum}
+                      {entryBook ? i + 1 : chNum}
                     </span>
                     <span style={{
                       fontSize: 13,
@@ -906,11 +917,14 @@ export default function EditorPage() {
                   v{activeChapter.latest_content.version}
                 </span>
                 <div style={{ width: 1, height: 14, background: "var(--ds-card-border)" }} />
-                <VoiceMatchBadge
+                {/* Nothing to match on a kept entry: it is the author's own voice. */}
+                {activeChapter.kept ? (
+                  <span style={{ fontSize: 11, color: "var(--ds-success)", fontFamily: "var(--font-manrope), sans-serif", fontWeight: 600 }}>Kept as you wrote it</span>
+                ) : <VoiceMatchBadge
                   chapterId={activeChapter.id}
                   contentVersion={activeChapter.latest_content.version}
                   cachedScores={activeChapter.latest_content.generation_params?.scores ?? null}
-                />
+                />}
               </>
             )}
           </div>
@@ -934,7 +948,8 @@ export default function EditorPage() {
             border: "1px solid var(--ds-card-border)",
             boxShadow: "0 4px 20px rgba(0,0,0,0.25)",
           }}>
-            {/* Text style */}
+            {/* Text style, bold, italic and quote put markers in the text, and a kept entry prints exactly what is typed. */}
+            {!activeChapter?.kept && <>
             <button style={{
               width: 36,
               height: 36,
@@ -958,7 +973,7 @@ export default function EditorPage() {
             >
               A
             </button>
-            {textStylesOpen && (
+            {textStylesOpen && !activeChapter?.kept && (
               <div style={{
                 position: "absolute",
                 left: "calc(100% + 10px)",
@@ -1134,6 +1149,7 @@ export default function EditorPage() {
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.13-9.36L23 10" /></svg>
             </button>
+            </>}
             {/* Version history */}
             <button style={{ width: 36, height: 36, borderRadius: 8, border: "none", background: historyOpen ? "var(--ds-card-border)" : "transparent", color: historyOpen ? "var(--text-primary)" : "var(--text-secondary)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.15s ease" }}
               title="Version history"
@@ -1147,7 +1163,7 @@ export default function EditorPage() {
             {/* Divider */}
             <div style={{ width: 20, height: 1, background: "var(--ds-card-border)", margin: "4px 0" }} />
             {/* AI Sparkle */}
-            <button style={{
+            {!activeChapter?.kept && <button style={{
               width: 36,
               height: 36,
               borderRadius: 8,
@@ -1168,7 +1184,7 @@ export default function EditorPage() {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 2L13.09 8.26L18 6L14.74 10.91L21 12L14.74 13.09L18 18L13.09 15.74L12 22L10.91 15.74L6 18L9.26 13.09L3 12L9.26 10.91L6 6L10.91 8.26L12 2Z" />
               </svg>
-            </button>
+            </button>}
           </div>
 
           {/* Paper Area — fills available height, no outer scroll */}
@@ -1231,7 +1247,7 @@ export default function EditorPage() {
                     fontFamily: "var(--font-manrope), sans-serif",
                     marginBottom: 12,
                   }}>
-                    Chapter {toRoman(activeChapter?.chapter_number || 1)}
+                    {entryBook ? activeChapter?.theme || "Entry" : `Chapter ${toRoman(activeChapter?.chapter_number || 1)}`}
                   </div>
                   <h1 style={{
                     fontSize: 48,
@@ -1242,7 +1258,7 @@ export default function EditorPage() {
                     margin: 0,
                     letterSpacing: "-0.02em",
                   }}>
-                    {activeChapter?.title || "Untitled Chapter"}
+                    {activeChapter?.title || (entryBook ? "Untitled" : "Untitled Chapter")}
                   </h1>
                   <div style={{
                     marginTop: 20,
@@ -1256,6 +1272,18 @@ export default function EditorPage() {
 
                 {/* Text body — only this scrolls */}
                 <div className="ds-paper-body" style={{ flex: 1, overflowY: "auto", padding: "0 80px 60px", paddingLeft: 104, position: "relative" }}>
+                  {activeChapter?.kept ? (
+                    /* A plain box, not the rich editor: that one tidies spacing and markers as it loads. */
+                    <textarea
+                      key={activeChapter.id}
+                      aria-label={activeChapter.title}
+                      data-testid="kept-text"
+                      value={content}
+                      onChange={(e) => handleContentChange(e.target.value)}
+                      ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } }}
+                      style={{ display: "block", width: "100%", minHeight: "40vh", boxSizing: "border-box", padding: 0, border: "none", outline: "none", resize: "none", overflow: "hidden", background: "transparent", fontFamily: "var(--font-lora), serif", fontSize: 17, lineHeight: 1.8, color: "var(--text-primary)" }}
+                    />
+                  ) : <>
                   <TipTapEditor
                     ref={editorRef}
                     content={content}
@@ -1281,6 +1309,7 @@ export default function EditorPage() {
                       }
                     }}
                   />
+                  </>}
                 </div>
               </div>
             </div>
@@ -1323,7 +1352,9 @@ export default function EditorPage() {
             borderTop: "1px solid var(--ds-card-border)",
             background: "var(--env-bg)",
           }}>
-            {activeChapter && content.trim() ? (
+            {activeChapter?.kept ? (
+              <p style={{ flex: 1, margin: 0, fontSize: 13, lineHeight: 1.45, color: "var(--text-secondary)", fontFamily: "var(--font-manrope), sans-serif" }}>You wrote this one, so nothing here rewrites it. Edit it yourself anytime.</p>
+            ) : activeChapter && content.trim() ? (
               <RewritePromptBar
                 chapterId={activeChapter.id}
                 disabled={isRewriting}

@@ -6,6 +6,7 @@ import Switch from "@/components/ui/Switch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { setGenerationBusy } from "@/lib/generation-guard";
+import { isEntryBook, readingOrder } from "@/lib/book-format";
 import { Chapter, Enrichment } from "@/types";
 import BookDesignStudio from "@/components/book-design/BookDesignStudio";
 import GlassCard from "@/components/ui/GlassCard";
@@ -49,6 +50,11 @@ export default function GeneratePage() {
   const [genAllError, setGenAllError] = useState<string | null>(null);
   const [genAllResult, setGenAllResult] = useState<{ chapters_generated: number } | null>(null);
   const [genAllProgress, setGenAllProgress] = useState<{ step: string; current: number; total: number; message?: string } | null>(null);
+  // A devotional or collection: short entries, each complete on its own.
+  const [entryBook, setEntryBook] = useState(false);
+  const one = entryBook ? "entry" : "chapter", many = entryBook ? "entries" : "chapters";
+  const One = entryBook ? "Entry" : "Chapter", Many = entryBook ? "Entries" : "Chapters";
+  const inOrder = (chs: Chapter[]) => (entryBook ? readingOrder({ book_format: "collection" }, chs) : chs);
   const [regenRunning, setRegenRunning] = useState(false);
   // Flow v2 (Kyle 9/28): the Publisher-Ready draft runs HERE, and finished
   // chapters are readable in a side pane while the rest are written.
@@ -91,7 +97,11 @@ export default function GeneratePage() {
   const allGenerated = chapters.length > 0 && chapters.every((ch) => isReadable(ch));
   const anyGenerated = chapters.some((ch) => isReadable(ch));
   // The free first chapter (migration 038) is still waiting and nothing is written yet.
-  const freeFirst = !anyGenerated && free?.chapterLeft === true;
+  // The author's own entries (kept) were never drafted here, so they don't use it up.
+  const freeFirst = !chapters.some((ch) => isReadable(ch) && !ch.kept) && free?.chapterLeft === true;
+
+  // The editor review reads drafts written here. A book of only the author's own entries has none.
+  const canReview = publisherReady && chapters.some((ch) => !ch.kept);
 
   /** Write the first draft with the Publisher-Ready writer, chapter by chapter. */
   async function startPrDraft() {
@@ -109,7 +119,7 @@ export default function GeneratePage() {
       setJustReady(chapterId);
     });
     const fresh = await fetch(`/api/project/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const chs: Chapter[] = fresh?.chapters ?? chapters;
+    const chs: Chapter[] = fresh?.chapters ? inOrder(fresh.chapters) : chapters;
     if (fresh) setChapters(chs);
     if (ok && chs.filter((c) => c.chapter_number > 0).every((c) => isReadable(c))) {
       // The review fork is the celebration here (a toast on top of it overlapped).
@@ -136,9 +146,13 @@ export default function GeneratePage() {
     fetch(`/api/project/${projectId}`)
       .then((r) => r.json())
       .then((data) => {
-        const chs = data.chapters || [];
+        const entries = isEntryBook(data);
+        setEntryBook(entries);
+        const chs: Chapter[] = readingOrder(data, data.chapters || []);
         setChapters(chs);
-        if (chs.length > 0) setActiveChapter(chs[0].id);
+        const asked = entries ? new URLSearchParams(window.location.search).get("chapter") : null;
+        const first = chs.find((c) => c.id === asked) ?? (entries ? chs.find((c) => !isReadable(c)) : undefined) ?? chs[0];
+        if (first) setActiveChapter(first.id);
         // #14 — restore the persisted Creative Freedom for this project (cross-device)
         if (typeof data.creative_freedom === "number") setCreativeFreedom(data.creative_freedom);
         setLoading(false);
@@ -147,7 +161,7 @@ export default function GeneratePage() {
           fetch(`/api/ink/estimate?project_id=${projectId}`)
             .then((r) => (r.ok ? r.json() : null))
             .then((est) => {
-              if (est && est.chapter_count > 0) setInkEstimate({ ...est, per_chapter: est.per_chapter });
+              if (est && est.chapter_count > 0) setInkEstimate({ ...est, per_chapter: entries ? undefined : est.per_chapter });
             })
             .catch(() => {});
         }
@@ -301,7 +315,7 @@ export default function GeneratePage() {
 
       for (let i = 0; i < toGenerate.length; i++) {
         const ch = toGenerate[i];
-        setGenAllProgress({ step: "generating", current: i + 1, total, message: `Writing chapter ${i + 1} of ${total}: ${ch.title}` });
+        setGenAllProgress({ step: "generating", current: i + 1, total, message: `Writing ${one} ${i + 1} of ${total}: ${ch.title}` });
 
         try {
           await streamGenerate(ch.id);
@@ -311,18 +325,18 @@ export default function GeneratePage() {
           if ((chErr as Error).message === "out_of_ink") throw chErr;
           // Any other failure: record it and keep going so one bad chapter
           // doesn't block the rest. Status stays un-generated → retryable.
-          failed.push(`Ch ${ch.chapter_number}`);
+          failed.push(entryBook ? ch.title : `Ch ${ch.chapter_number}`);
         }
       }
 
       // If anything failed, skip the finishing passes and surface a retry prompt.
       // Re-running "Generate All" only re-attempts chapters that aren't generated.
       if (failed.length > 0) {
-        setGenAllError(`${failed.length} of ${total} chapters didn't finish (${failed.join(", ")}). Hit "Generate All" again to retry just those.`);
+        setGenAllError(`${failed.length} of ${total} ${many} didn't finish (${failed.join(", ")}). Hit "Generate All" again to retry just those.`);
       } else {
-        // Coherence pass — direct call, synchronous
-        setGenAllProgress({ step: "coherence", current: total, total, message: "Smoothing transitions between chapters..." });
-        await fetch("/api/coherence", {
+        // Coherence pass — direct call, synchronous. Entries stand alone, so they have no transitions.
+        if (!entryBook) setGenAllProgress({ step: "coherence", current: total, total, message: "Smoothing transitions between chapters..." });
+        if (!entryBook) await fetch("/api/coherence", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ project_id: projectId }),
@@ -344,7 +358,7 @@ export default function GeneratePage() {
       }
 
       const fresh = await fetch(`/api/project/${projectId}`);
-      if (fresh.ok) { const d = await fresh.json(); setChapters(d.chapters || []); }
+      if (fresh.ok) { const d = await fresh.json(); setChapters(inOrder(d.chapters || [])); }
     } catch (err) {
       if ((err as Error).message !== "out_of_ink") {
         setGenAllError(err instanceof Error ? err.message : "Generation failed");
@@ -372,7 +386,7 @@ export default function GeneratePage() {
       setChapters(prev => prev.map(c => c.id === chapterId ? { ...c, status: "generated" as const } : c));
       // #15 — re-run the coherence pass so transitions stay smooth after a regenerate.
       // One chapter has no transitions, and the pass uses Ink.
-      if (chapters.some((c) => c.id !== chapterId && c.chapter_number > 0 && isReadable(c))) await fetch("/api/coherence", {
+      if (!entryBook && chapters.some((c) => c.id !== chapterId && c.chapter_number > 0 && isReadable(c))) await fetch("/api/coherence", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectId }),
@@ -422,7 +436,7 @@ export default function GeneratePage() {
       }
       // Refresh so the new foreword (chapter_number 0) shows up in the list.
       const fresh = await fetch(`/api/project/${projectId}`);
-      if (fresh.ok) { const d = await fresh.json(); setChapters(d.chapters || []); }
+      if (fresh.ok) { const d = await fresh.json(); setChapters(inOrder(d.chapters || [])); }
     } catch (err) {
       setGenAllError(err instanceof Error ? err.message : "Foreword generation failed");
     } finally {
@@ -437,7 +451,7 @@ export default function GeneratePage() {
   const genRemaining = Math.max(0, genTotal - genCurrent);
   const genEstMin = Math.ceil((genRemaining * 35 + (genStep === "coherence" ? 0 : 60)) / 60);
   const genIsCoherence = genStep === "coherence";
-  const genProgressMessage = genAllProgress?.message ?? (genCurrent > 0 ? `Chapter ${genCurrent} printing...` : "Starting generation...");
+  const genProgressMessage = genAllProgress?.message ?? (genCurrent > 0 ? `${One} ${genCurrent} printing...` : "Starting generation...");
 
   const freedomLabel =
     creativeFreedom <= 30
@@ -544,21 +558,22 @@ export default function GeneratePage() {
         coherence={genIsCoherence}
         progressLabel={
           prDrafting
-            ? `${pr.progress.done} of ${pr.progress.total} chapters drafted`
+            ? `${pr.progress.done} of ${pr.progress.total} ${many} drafted`
             : genIsCoherence
               ? "Smoothing transitions across the manuscript"
               : genTotal > 0
-                ? `Chapter ${Math.min(genCurrent + 1, genTotal)} of ${genTotal}`
+                ? `${One} ${Math.min(genCurrent + 1, genTotal)} of ${genTotal}`
                 : undefined
         }
         progress={prDrafting ? (pr.progress.total ? pr.progress.done / pr.progress.total : 0) : genTotal > 0 ? genCurrent / genTotal : undefined}
       />
       {studioOpen && isGenerating && <div role="status" style={{ flexShrink: 0, display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "space-between", padding: "10px 20px", background: "var(--ds-paper, #F4F1E8)", color: "var(--text-primary)", fontSize: 12, borderBottom: "1px solid var(--ds-card-border)" }}>
-        <span>{prDrafting ? `${pr.progress.done} of ${pr.progress.total} chapters drafted` : genIsCoherence ? "Smoothing transitions across the manuscript" : genTotal > 0 ? `Writing chapter ${Math.min(genCurrent + 1, genTotal)} of ${genTotal}` : "Writing your chapter…"}</span>
+        <span>{prDrafting ? `${pr.progress.done} of ${pr.progress.total} ${many} drafted` : genIsCoherence ? "Smoothing transitions across the manuscript" : genTotal > 0 ? `Writing ${one} ${Math.min(genCurrent + 1, genTotal)} of ${genTotal}` : `Writing your ${one}…`}</span>
         <span>Keep this page open</span>
       </div>}
       <ChapterReader
         chapters={chapters.filter((c) => c.chapter_number > 0)}
+        entries={entryBook}
         openId={readerId}
         onOpen={setReaderId}
         onClose={() => setReaderId(null)}
@@ -571,14 +586,14 @@ export default function GeneratePage() {
             padding: "10px 14px", borderRadius: 12, background: "var(--ds-paper, #FDFCF8)", border: "1px solid rgba(193,122,71,0.35)",
             boxShadow: "0 10px 30px rgba(0,0,0,0.2)", fontSize: 13, color: "var(--text-primary)",
           }}>
-            Chapter {ch.chapter_number} is ready
+            {entryBook ? ch.title : `Chapter ${ch.chapter_number}`} is ready
             <button type="button" onClick={() => { setReaderId(ch.id); setJustReady(null); }} style={{
               border: "none", background: "transparent", color: "#A05526", fontWeight: 700, cursor: "pointer", fontSize: 13, padding: 0,
             }}>Read it</button>
           </div>
         ) : null;
       })()}
-      {publisherReady && !studioOpen && showReviewChoice && allGenerated && !isGenerating && (
+      {canReview && !studioOpen && showReviewChoice && allGenerated && !isGenerating && (
         <ReviewChoice
           floating
           onReview={() => router.push(`/project/${projectId}/publisher-ready`)}
@@ -595,7 +610,7 @@ export default function GeneratePage() {
         flex: 1,
       }}>
         {studioOpen && <BookDesignStudio key={projectId} projectId={projectId} running={isGenerating} ready={allGenerated}
-          progressLabel={prDrafting ? `${pr.progress.done} of ${pr.progress.total} chapters drafted` : genIsCoherence ? "Smoothing transitions across the manuscript" : genTotal > 0 ? `Chapter ${Math.min(genCurrent + 1, genTotal)} of ${genTotal}` : "Writing your chapter…"}
+          progressLabel={prDrafting ? `${pr.progress.done} of ${pr.progress.total} ${many} drafted` : genIsCoherence ? "Smoothing transitions across the manuscript" : genTotal > 0 ? `${One} ${Math.min(genCurrent + 1, genTotal)} of ${genTotal}` : `Writing your ${one}…`}
           progress={prDrafting ? (pr.progress.total ? pr.progress.done / pr.progress.total : 0) : genTotal > 0 ? genCurrent / genTotal : undefined}
           onContinue={() => router.push(`/project/${projectId}/editor`)} />}
 
@@ -604,7 +619,7 @@ export default function GeneratePage() {
           <div className="scribble" style={{ top: 12, right: 15, transform: "rotate(8deg)" }}>
             {allGenerated ? "All done!" : "Writing..."}
           </div>
-          <h2 className="lined-paper-title">Chapters</h2>
+          <h2 className="lined-paper-title">{Many}</h2>
           <div className="handwritten-note">
             <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
               {chapters.map((ch) => {
@@ -630,7 +645,7 @@ export default function GeneratePage() {
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <span style={{ fontSize: "1.2rem" }}>{isActive ? "→" : "•"}</span>
-                      <span style={{ fontSize: "1.1rem" }}>Ch {ch.chapter_number}: {ch.title}</span>
+                      <span style={{ fontSize: "1.1rem" }}>{entryBook ? ch.title : `Ch ${ch.chapter_number}: ${ch.title}`}</span>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                       {isReadable(ch) && ch.chapter_number > 0 ? (
@@ -638,7 +653,7 @@ export default function GeneratePage() {
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); setReaderId(ch.id); }}
-                          aria-label={`Read chapter ${ch.chapter_number}`}
+                          aria-label={entryBook ? `Read ${ch.title}` : `Read chapter ${ch.chapter_number}`}
                           className="ds-read-chip"
                           style={{
                             fontSize: "0.75rem", fontWeight: 700, padding: "2px 8px", borderRadius: 999, cursor: "pointer",
@@ -794,7 +809,7 @@ export default function GeneratePage() {
                     color: "#C17A47",
                     fontFamily: "var(--font-manrope), sans-serif",
                   }}>
-                    ~{inkEstimate.total_low}–{inkEstimate.total_high} Ink to generate {inkEstimate.chapter_count} chapter{inkEstimate.chapter_count !== 1 ? "s" : ""}
+                    ~{inkEstimate.total_low}–{inkEstimate.total_high} Ink to generate {inkEstimate.chapter_count} {inkEstimate.chapter_count !== 1 ? many : one}
                   </span>
                 </div>
               )}
@@ -813,27 +828,27 @@ export default function GeneratePage() {
               }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 22 }}>
                   <span className="ds-stamp" style={{ color: "var(--text-tertiary)" }}>
-                    Chapter {active.chapter_number}
+                    {entryBook ? active.theme || "Entry" : `Chapter ${active.chapter_number}`}
                   </span>
                   <span className="ds-stamp" style={{ color: "#C17A47" }}>
-                    {active.status === "generated" || active.status === "edited" ? "Drafted" : "Outlined"}
+                    {active.kept ? "Yours" : active.status === "generated" || active.status === "edited" ? "Drafted" : "Outlined"}
                   </span>
                 </div>
                 <h2 style={{ fontSize: 26, fontWeight: 500, color: "var(--text-primary)", marginBottom: 14, fontFamily: "var(--font-lora), serif" }}>
                   {active.title}
                 </h2>
                 <p style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6, margin: 0 }}>
-                  {active.summary}
+                  {active.kept ? "You wrote this one. It stays exactly as you wrote it, and nothing here rewrites it." : active.summary}
                   {active.status !== "generated" && active.status !== "edited" && (
                     <span style={{ display: "block", marginTop: 10, fontStyle: "italic", color: "var(--text-tertiary)" }}>
-                      This chapter is outlined and ready to become prose.
+                      This {one} is outlined and ready to become prose.
                     </span>
                   )}
                 </p>
               </div>
 
-              {/* Enrichment quotes — interactive */}
-              <div data-tut="generate-quotes" style={{ marginBottom: 24 }}>
+              {/* Enrichment quotes — interactive. None for a kept entry: they only feed the writer. */}
+              <div data-tut="generate-quotes" style={{ marginBottom: 24, display: active.kept ? "none" : undefined }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
                   <PanelTitle>Enrichment Quotes</PanelTitle>
                   {chapterEnrichments.length > 0 && (
@@ -878,7 +893,7 @@ export default function GeneratePage() {
                 {chapterEnrichments.length > 0 ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     <p style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 8 }}>
-                      Suggested <strong>~{recommendedQuotes}</strong> for a chapter this length — pick your favorites.{" "}
+                      Suggested <strong>~{recommendedQuotes}</strong> for {entryBook ? "an entry" : "a chapter"} this length — pick your favorites.{" "}
                       <span style={{ color: selectedQuoteCount > recommendedQuotes ? "#E0A35D" : "var(--text-tertiary)" }}>
                         {selectedQuoteCount} selected{selectedQuoteCount > recommendedQuotes ? " (a few more than suggested)" : ""}.
                       </span>
@@ -900,7 +915,7 @@ export default function GeneratePage() {
                         border: "1px solid rgba(193,122,71,0.3)",
                       }}>
                         <span style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-                          {selectedQuoteCount} quotes selected. Give this chapter room to hold them:{" "}
+                          {selectedQuoteCount} quotes selected. Give this {one} room to hold them:{" "}
                           <strong style={{ color: "#A05526" }}>
                             {activeGenCh?.target_word_count?.toLocaleString()} → {wordCountSuggestion.toLocaleString()} words
                           </strong>?
@@ -1004,7 +1019,7 @@ export default function GeneratePage() {
                           Finding enrichment quotes...
                         </span>
                         <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
-                          Searching for quotes that support this chapter
+                          Searching for quotes that support this {one}
                         </span>
                       </>
                     ) : (
@@ -1017,7 +1032,7 @@ export default function GeneratePage() {
                           Find Enrichment Quotes
                         </span>
                         <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
-                          Discover supporting quotes to strengthen this chapter
+                          Discover supporting quotes to strengthen this {one}
                         </span>
                       </>
                     )}
@@ -1079,7 +1094,7 @@ export default function GeneratePage() {
                       </div>
                       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
                         <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
-                          {genIsCoherence ? "Final pass" : `${genCurrent} of ${genTotal} chapters`}
+                          {genIsCoherence ? "Final pass" : `${genCurrent} of ${genTotal} ${many}`}
                         </span>
                         {genEstMin > 0 && !genIsCoherence && (
                           <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
@@ -1120,9 +1135,9 @@ export default function GeneratePage() {
                 </div>
               )}
 
-              {pointsWaiting[active.id] > 0 && !isGenerating && (
+              {pointsWaiting[active.id] > 0 && !active.kept && !isGenerating && (
                 <p role="status" data-testid="points-waiting" style={{ padding: "12px 16px", marginBottom: 16, fontSize: 14, lineHeight: 1.5, color: "#92400e", background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.2)", borderRadius: 12 }}>
-                  {pointsWaiting[active.id]} new key point{pointsWaiting[active.id] === 1 ? " isn't" : "s aren't"} in this chapter&apos;s text yet. Regenerate to write {pointsWaiting[active.id] === 1 ? "it" : "them"} in. Your current version stays in history.
+                  {pointsWaiting[active.id]} new key point{pointsWaiting[active.id] === 1 ? " isn't" : "s aren't"} in this {one}&apos;s text yet. Regenerate to write {pointsWaiting[active.id] === 1 ? "it" : "them"} in. Your current version stays in history.
                 </p>
               )}
 
@@ -1140,10 +1155,10 @@ export default function GeneratePage() {
                     opacity: !nextChapter ? 0.3 : 1,
                   }}
                 >
-                  Next Chapter →
+                  Next {One} →
                 </button>
 
-                {freeFirst ? (
+                {freeFirst && !active.kept ? (
                   /* One button while the free chapter is waiting: nothing here costs Ink or a plan yet. */
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
                     <button
@@ -1153,14 +1168,14 @@ export default function GeneratePage() {
                       className="ds-pr-cta"
                       style={{ fontSize: 15, fontWeight: 700, padding: "13px 24px", borderRadius: 10, border: "none", background: "var(--ds-accent-500, #C17A47)", color: "#1F150C", cursor: isGenerating ? "wait" : "pointer" }}
                     >
-                      {regenRunning ? "Writing…" : `Write chapter ${active.chapter_number}, free`}
+                      {regenRunning ? "Writing…" : (entryBook ? "Write this entry, free" : `Write chapter ${active.chapter_number}, free`)}
                     </button>
-                    <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Your first chapter doesn&rsquo;t use Ink.</span>
+                    <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Your first {one} doesn&rsquo;t use Ink.</span>
                   </div>
                 ) : (
                 <div style={{ display: "flex", gap: 10 }}>
                   {/* Center: Generate this chapter */}
-                  <InkTooltip
+                  {!active.kept && <InkTooltip
                     label={inkEstimate && inkEstimate.per_chapter
                       ? `~${inkEstimate.per_chapter[chapters.findIndex(c => c.id === active.id)] ?? Math.round((inkEstimate.total_low + inkEstimate.total_high) / 2 / inkEstimate.chapter_count * 10) / 10} Ink`
                       : "~5–7 Ink"}
@@ -1176,14 +1191,14 @@ export default function GeneratePage() {
                         ? "Writing..."
                         : isReadable(active)
                           ? "Regenerate"
-                          : "Generate Chapter"}
+                          : `Generate ${One}`}
                     </button>
-                  </InkTooltip>
+                  </InkTooltip>}
 
-                  {/* Right: Generate All */}
-                  <InkTooltip
+                  {/* Right: Generate All. In a book of entries only the unwritten ones are left to do. */}
+                  {(!entryBook || ungeneratedCount > 0) && <InkTooltip
                     label={inkEstimate
-                      ? `~${inkEstimate.total_low}–${inkEstimate.total_high} Ink for all ${inkEstimate.chapter_count} chapters`
+                      ? `~${inkEstimate.total_low}–${inkEstimate.total_high} Ink for all ${inkEstimate.chapter_count} ${many}`
                       : "Ink cost calculated before generating"}
                     position="top"
                   >
@@ -1196,10 +1211,10 @@ export default function GeneratePage() {
                       {genAllRunning
                         ? "Generating..."
                         : publisherReady
-                          ? `Quick draft: all ${chapters.length} chapters`
-                          : `Generate All ${chapters.length} Chapters`}
+                          ? (entryBook ? `Quick draft: ${ungeneratedCount} left to write` : `Quick draft: all ${chapters.length} chapters`)
+                          : entryBook ? `Generate the ${ungeneratedCount} left` : `Generate All ${chapters.length} Chapters`}
                     </button>
-                  </InkTooltip>
+                  </InkTooltip>}
                   {/* With Publisher-Ready on its writer is the default draft (Kyle 9/27), and it
                       now runs right here so chapters are readable as they land (flow v2, 9/28). */}
                   {publisherReady && !allGenerated && (
@@ -1228,18 +1243,18 @@ export default function GeneratePage() {
                   fontSize: 13,
                   color: "#059669",
                 }}>
-                  All {genAllResult.chapters_generated} chapters generated with coherence pass applied. Your manuscript is taking shape — nicely done.
+                  {entryBook ? `${genAllResult.chapters_generated} ${genAllResult.chapters_generated === 1 ? one : many} written.` : `All ${genAllResult.chapters_generated} chapters generated with coherence pass applied.`} Your manuscript is taking shape — nicely done.
                 </div>
               )}
 
               {pr.error && !prDrafting && (
                 <div role="alert" style={{ marginTop: 12, color: "#B4532A", fontSize: 13 }}>
-                  {pr.error} Hit &ldquo;Finish my first draft&rdquo; to retry the chapters that didn&apos;t land.
+                  {pr.error} Hit &ldquo;Finish my first draft&rdquo; to retry the {many} that didn&apos;t land.
                 </div>
               )}
 
               {/* Flow v2: the fork after the first draft, kept on the page after the pop-up. */}
-              {publisherReady && allGenerated && !isGenerating && (
+              {canReview && allGenerated && !isGenerating && (
                 <div style={{ marginTop: 16 }}>
                   <ReviewChoice
                     onReview={() => router.push(`/project/${projectId}/publisher-ready`)}
@@ -1249,7 +1264,7 @@ export default function GeneratePage() {
               )}
 
               {/* Review & Edit link — shown when any chapter is generated */}
-              {anyGenerated && !(publisherReady && allGenerated) && (
+              {anyGenerated && !(canReview && allGenerated) && (
                 <div style={{ marginTop: 16 }}>
                   <button
                     onClick={() => { if (!isGenerating) router.push(`/project/${projectId}/editor`); }}

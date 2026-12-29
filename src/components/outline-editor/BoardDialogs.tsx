@@ -49,7 +49,7 @@ export function AskDialog({ ask, danger, onConfirm, onCancel }: { ask: Ask; dang
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-export function DeletedPanel({ items, error, live, onRestoreChapter, onRestorePoint, onRetry, onClose }: {
+export function DeletedPanel({ items, error, live, onRestoreChapter, onRestorePoint, onRetry, onClose, entries = false }: {
   items: DeletedItems | null;
   error: boolean;
   live: Chapter[];
@@ -57,6 +57,8 @@ export function DeletedPanel({ items, error, live, onRestoreChapter, onRestorePo
   onRestorePoint: (item: DeletedPoint) => void;
   onRetry: () => void;
   onClose: () => void;
+  /** A devotional or collection: its pieces are entries, and aren't numbered. */
+  entries?: boolean;
 }) {
   const row: React.CSSProperties = { display: "flex", alignItems: "center", gap: 14, padding: "14px 0", borderTop: "1px solid rgba(44,36,25,0.1)" };
   const small: React.CSSProperties = { margin: "3px 0 0", fontSize: 13, lineHeight: 1.45, color: MUTED };
@@ -76,8 +78,8 @@ export function DeletedPanel({ items, error, live, onRestoreChapter, onRestorePo
         <p role="alert" style={{ ...small, marginTop: 16, color: RED }}>Couldn&apos;t load this list. <button type="button" style={{ ...btn, marginLeft: 8 }} onClick={onRetry}>Try again</button></p>
       )}
       {!error && !items && <p role="status" style={{ ...small, marginTop: 16 }}>Loading...</p>}
-      {empty && <p style={{ ...small, marginTop: 16, fontSize: 14 }}>Nothing deleted. Chapters and key points you delete show up here.</p>}
-      {items && items.chapters.length > 0 && <h3 style={head}>Chapters</h3>}
+      {empty && <p style={{ ...small, marginTop: 16, fontSize: 14 }}>Nothing deleted. {entries ? "Entries" : "Chapters"} and key points you delete show up here.</p>}
+      {items && items.chapters.length > 0 && <h3 style={head}>{entries ? "Entries" : "Chapters"}</h3>}
       {items?.chapters.map((item) => {
         const { chapter, points, words, versions } = item;
         const blocked = chapter.chapter_number === 0 && hasForeword;
@@ -91,7 +93,7 @@ export function DeletedPanel({ items, error, live, onRestoreChapter, onRestorePo
           <div key={chapter.id} data-deleted-chapter={chapter.id} style={row}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <p style={{ margin: 0, fontSize: 15, fontWeight: 600, overflowWrap: "anywhere" }}>{chapter.title || "Untitled"}</p>
-              <p style={small}>{chapter.chapter_number === 0 ? "The foreword" : `Was Chapter ${chapter.chapter_number}`}. {facts.charAt(0).toUpperCase() + facts.slice(1)}. Deleted {day(item.deleted_at)}.</p>
+              <p style={small}>{chapter.chapter_number === 0 ? "The foreword. " : entries ? (chapter.theme ? `From ${chapter.theme}. ` : "") : `Was Chapter ${chapter.chapter_number}. `}{facts.charAt(0).toUpperCase() + facts.slice(1)}. Deleted {day(item.deleted_at)}.</p>
               {blocked && <p style={small}>Your book has a foreword now. Delete that one first to bring this one back.</p>}
             </div>
             <button type="button" style={{ ...btn, opacity: blocked ? 0.45 : 1 }} disabled={blocked} aria-label={`Restore ${chapter.title}`} onClick={() => onRestoreChapter(item)}>Restore</button>

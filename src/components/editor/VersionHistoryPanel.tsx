@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ChapterBlocks } from "@/components/draft/ChapterReader";
+import { ChapterBlocks, KeptText } from "@/components/draft/ChapterReader";
 import type { VersionDetail, VersionSummary } from "@/lib/version-history";
 
 /** Where the panel reads versions from. Injectable so a preview can run on fake data. */
@@ -53,7 +53,9 @@ const words = (n: number) => `${n.toLocaleString()} ${n === 1 ? "word" : "words"
 type RestoreOutcome = { ok: true; latest: { version: number } } | { ok: false; error: string };
 
 export interface VersionHistoryPanelProps {
-  chapter: { id: string; chapter_number: number; title: string };
+  chapter: { id: string; chapter_number: number; title: string; kept?: boolean; theme?: string | null };
+  /** A devotional or collection: its pieces go by theme, not number. */
+  entries?: boolean;
   onClose: () => void;
   /** The open chapter has edits on screen that aren't saved yet. */
   unsaved: boolean;
@@ -71,7 +73,7 @@ export interface VersionHistoryPanelProps {
  * copies the chosen version to a new newest version; nothing is deleted.
  */
 export default function VersionHistoryPanel({
-  chapter, onClose, unsaved, blockedReason, onSaveEdits, onRestore, api = versionHistoryApi,
+  chapter, entries = false, onClose, unsaved, blockedReason, onSaveEdits, onRestore, api = versionHistoryApi,
 }: VersionHistoryPanelProps) {
   const [versions, setVersions] = useState<VersionSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -185,7 +187,7 @@ export default function VersionHistoryPanel({
         {selected === null ? (
           <div className="ds-history-scroll">
             <div className="ds-stamp" style={{ color: "var(--text-tertiary)" }}>
-              Chapter {chapter.chapter_number}{versions ? ` · ${versions.length} ${versions.length === 1 ? "version" : "versions"}` : ""}
+              {entries ? chapter.theme || "Entry" : `Chapter ${chapter.chapter_number}`}{versions ? ` · ${versions.length} ${versions.length === 1 ? "version" : "versions"}` : ""}
             </div>
             <h2 id={titleId} className="ds-history-title">{chapter.title}</h2>
             <p className="ds-history-intro">
@@ -243,7 +245,7 @@ export default function VersionHistoryPanel({
                 ) : !detail.content.trim() ? (
                   <p className="ds-history-empty">This version is empty.</p>
                 ) : (
-                  <ChapterBlocks text={detail.content} />
+                  chapter.kept ? <KeptText text={detail.content} /> : <ChapterBlocks text={detail.content} />
                 )}
               </div>
             </div>

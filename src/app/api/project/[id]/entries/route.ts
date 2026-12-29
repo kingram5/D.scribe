@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
-import { isEntryBook } from "@/lib/book-format";
+import { cleanTheme, isEntryBook } from "@/lib/book-format";
 import { readEntries } from "@/lib/entry-split";
 import { logger } from "@/lib/logger";
 
@@ -28,4 +28,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Your writing wasn't saved. Nothing was changed. Try again." }, { status: 500 });
   }
   return NextResponse.json({ added: data, sent: read.entries.length });
+}
+
+// PATCH /api/project/[id]/entries { from, to }: rename a theme on every entry that has it.
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { user, error: authError } = await requireAuth();
+  if (authError) return authError;
+  const { id } = await params;
+  const body = await req.json().catch(() => null);
+  const from = cleanTheme(body?.from);
+  const to = cleanTheme(body?.to);
+  if (!from || to === undefined) return NextResponse.json({ error: "That theme couldn't be read." }, { status: 400 });
+
+  const supabase = createServerClient();
+  const { data: project } = await supabase.from("projects").select("id").eq("id", id).eq("user_id", user.id).maybeSingle();
+  if (!project) return NextResponse.json({ error: "We couldn't find this book." }, { status: 404 });
+  const { error } = await supabase.from("chapters").update({ theme: to }).eq("project_id", id).eq("theme", from);
+  if (error) {
+    logger.error("Renaming a theme failed", { route: "/api/project/[id]/entries", userId: user.id, meta: { projectId: id }, error });
+    return NextResponse.json({ error: "The theme wasn't renamed. Try again." }, { status: 500 });
+  }
+  return NextResponse.json({ saved: true });
 }

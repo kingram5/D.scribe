@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { setGenerationBusy } from "@/lib/generation-guard";
 import { KeyPoint, VoiceProfile, Chapter, Audience, AudioUpload, Transcript } from "@/types";
+import { isEntryBook } from "@/lib/book-format";
+import EntryList from "@/components/entries/EntryList";
 import { recordingLabel } from "@/lib/recording-label";
 import { loadProgress, postPatiently, saveProgress, setVoiceOwed, unreadRecordings, voiceOwed } from "@/lib/analysis-queue";
 import dynamic from "next/dynamic";
@@ -39,6 +41,7 @@ interface AnalysisData {
   /** Points the author deleted. Their recording was still read, so it is never read (and charged) again. */
   deleted_points: Pick<KeyPoint, "transcript_id" | "created_at">[];
   deleted_chapters: number;
+  book_format?: string | null;
 }
 
 function toAnalysisData(project: Partial<AnalysisData>): AnalysisData {
@@ -50,6 +53,7 @@ function toAnalysisData(project: Partial<AnalysisData>): AnalysisData {
     audio_uploads: project.audio_uploads || [],
     deleted_points: project.deleted_points || [],
     deleted_chapters: project.deleted_chapters || 0,
+    book_format: project.book_format,
   };
 }
 
@@ -317,7 +321,9 @@ export default function AnalysisPage() {
     setData((d) => {
       if (!d) return d;
       const kept = new Set(keyPoints.map((kp) => kp.id));
-      return { ...d, chapters, key_points: keyPoints, deleted_points: [...d.deleted_points, ...d.key_points.filter((kp) => !kept.has(kp.id))] };
+      // Kept entries are never on the board (see below), so they keep their place here.
+      const own = isEntryBook(d) ? d.chapters.filter((c) => c.kept) : [];
+      return { ...d, chapters: [...own, ...chapters], key_points: keyPoints, deleted_points: [...d.deleted_points, ...d.key_points.filter((kp) => !kept.has(kp.id))] };
     });
   }, []);
 
@@ -396,7 +402,9 @@ export default function AnalysisPage() {
     );
   }
 
-  const hasAnalysis = (data?.key_points?.length || 0) > 0 || hadBoard || (data?.deleted_chapters || 0) > 0;
+  // A devotional or collection can hold the author's own entries before anything is analyzed.
+  const entryBook = isEntryBook(data);
+  const hasAnalysis = (data?.key_points?.length || 0) > 0 || (entryBook && (data?.chapters?.length || 0) > 0) || hadBoard || (data?.deleted_chapters || 0) > 0;
   const hasChapters = (data?.chapters?.length || 0) > 0;
   const showBoard = hasChapters || hadBoard || (data?.deleted_chapters || 0) > 0;
 
@@ -410,7 +418,7 @@ export default function AnalysisPage() {
               Analysis
             </h1>
             <p style={{ fontSize: 14, color: "var(--text-secondary)", marginBottom: 24, lineHeight: 1.6 }}>
-              Run analysis to extract key themes, build a voice profile, and generate your chapter outline.
+              Run analysis to extract key themes, build a voice profile, and generate your {entryBook ? "entries" : "chapter outline"}.
             </p>
 
             {analyzeError && (
@@ -508,7 +516,7 @@ export default function AnalysisPage() {
         {/* Tab bar */}
         <div data-tut="analysis-tabs" className="ds-analysis-tabs" style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           {[
-            { key: "outline" as const, label: `Outline (${data?.chapters?.length || 0} chapters)` },
+            { key: "outline" as const, label: entryBook ? `Entries (${data?.chapters?.length || 0})` : `Outline (${data?.chapters?.length || 0} chapters)` },
             { key: "voice" as const, label: "Voice Profile" },
           ].map((t) => (
             <button
@@ -551,7 +559,7 @@ export default function AnalysisPage() {
               </p>
               <p style={{ fontSize: 12, color: "#92400e" }}>
                 {unreadNames.length > 1 && <span style={{ display: "block", overflowWrap: "anywhere" }}>{unreadNames.join(", ")}</span>}
-                Reading uses Ink. Your current chapters stay as they are.
+                Reading uses Ink. Your current {entryBook ? "entries" : "chapters"} stay as they are.
               </p>
               {analyzeError && <p role="alert" style={{ fontSize: 12, color: "#B3352C", marginTop: 4 }}>That didn&apos;t finish: {analyzeError}</p>}
             </div>
@@ -594,7 +602,7 @@ export default function AnalysisPage() {
                 {unassignedKeyPoints.length} key point{unassignedKeyPoints.length !== 1 ? "s aren't" : " isn't"} in your outline yet
               </p>
               <p style={{ fontSize: 12, color: "#b45309" }}>
-                We&apos;ll suggest a chapter for each one. Nothing changes until you approve. Uses Ink.
+                We&apos;ll suggest {entryBook ? "an entry" : "a chapter"} for each one. Nothing changes until you approve. Uses Ink.
               </p>
               {expandError && <p role="alert" style={{ fontSize: 12, color: "#B3352C", marginTop: 4 }}>{expandError}</p>}
             </div>
@@ -615,7 +623,7 @@ export default function AnalysisPage() {
                 flexShrink: 0,
               }}
             >
-              {outlineUnsaved ? "Saving your outline..." : "Sort into chapters →"}
+              {outlineUnsaved ? "Saving your outline..." : (entryBook ? "Sort into entries →" : "Sort into chapters →")}
             </button>
           </div>
         )}
@@ -639,7 +647,7 @@ export default function AnalysisPage() {
               flexShrink: 0,
             }} />
             <span style={{ fontSize: 13, color: "#92400e", fontWeight: 600 }}>
-              Finding the right chapter for each point...
+              Finding the right {entryBook ? "entry" : "chapter"} for each point...
             </span>
           </div>
         )}
@@ -651,14 +659,21 @@ export default function AnalysisPage() {
         )}
 
         {/* Kept on the page behind the other tabs, so unsaved changes and undo survive a look at the voice profile. */}
-        {showBoard && data && (
+        {showBoard && data && entryBook && expandState !== "review" && (
+          <div inert={expandState === "previewing"} style={{ display: tab === "outline" ? undefined : "none", opacity: expandState === "previewing" ? 0.6 : 1 }}>
+            <EntryList projectId={projectId} chapters={data.chapters} deletedCount={data.deleted_chapters} onReload={refreshProject} onContinue={() => router.push(`/project/${projectId}/generate`)} />
+          </div>
+        )}
+
+        {/* In a devotional or collection the board is only for approving sorted points. Kept entries take none, so they stay off it. */}
+        {showBoard && data && (!entryBook || expandState === "review") && (
           <div inert={expandState === "previewing"} style={{ display: tab === "outline" ? undefined : "none", opacity: expandState === "previewing" ? 0.6 : 1 }}>
             <OutlineEditor
               key={editorKey}
               onUnsavedChange={setOutlineUnsaved}
               onSaved={outlineSaved}
               projectId={projectId}
-              initialChapters={data.chapters}
+              initialChapters={entryBook ? data.chapters.filter((c) => !c.kept) : data.chapters}
               initialKeyPoints={data.key_points}
               onContinue={() => router.push(`/project/${projectId}/generate`)}
               proposal={proposal}

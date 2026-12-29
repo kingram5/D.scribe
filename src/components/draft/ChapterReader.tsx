@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { parseBlocks, type Run } from "@/lib/export/format-markers";
 
-export interface ReaderChapter { id: string; chapter_number: number; title: string; status: string }
+export interface ReaderChapter { id: string; chapter_number: number; title: string; status: string; kept?: boolean; theme?: string | null }
 
 const READABLE = new Set(["generated", "edited"]);
 export const isReadable = (c: { status: string }) => READABLE.has(c.status);
@@ -50,6 +50,11 @@ export function ChapterBlocks({ text }: { text: string }) {
   );
 }
 
+/** An entry the author wrote, shown exactly as typed: no markers are read. */
+export function KeptText({ text }: { text: string }) {
+  return <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "var(--font-lora), serif", fontSize: 17, lineHeight: 1.75, color: "var(--text-primary)" }}>{text}</div>;
+}
+
 /**
  * Side pane for reading finished chapters on the draft pages (flow v2, Kyle
  * 9/28: "once a chapter has been generated, it's readable on a side pane").
@@ -58,7 +63,7 @@ export function ChapterBlocks({ text }: { text: string }) {
  * Only whole chapters are ever shown, never text mid-generation.
  */
 export default function ChapterReader({
-  chapters, openId, onOpen, onClose, refreshKey = 0,
+  chapters, openId, onOpen, onClose, refreshKey = 0, entries = false,
 }: {
   chapters: ReaderChapter[];
   openId: string | null;
@@ -66,6 +71,8 @@ export default function ChapterReader({
   onClose: () => void;
   /** Bump to re-fetch the open chapter (e.g. after a revision lands). */
   refreshKey?: number;
+  /** A devotional or collection: its pieces go by theme, not number. */
+  entries?: boolean;
 }) {
   const [content, setContent] = useState<{ id: string; key: number; text: string; words: number } | null>(null);
 
@@ -97,7 +104,7 @@ export default function ChapterReader({
   const pos = readable.findIndex((c) => c.id === openId);
   const prev = pos > 0 ? readable[pos - 1] : null;
   const next = pos >= 0 && pos < readable.length - 1 ? readable[pos + 1] : null;
-  const blocks = content?.id === openId ? parseBlocks(content.text) : [];
+  const blocks = content?.id === openId && !ch?.kept ? parseBlocks(content.text) : [];
 
   const navBtn = (label: string, target: ReaderChapter | null) => (
     <button type="button" disabled={!target} onClick={() => target && onOpen(target.id)} style={{
@@ -108,7 +115,7 @@ export default function ChapterReader({
 
   return createPortal(
     // paper-theme: the portal sits outside the page wrapper that carries the light tokens.
-    <aside className="ds-reader-pane paper-theme" aria-label={`Reading chapter ${ch?.chapter_number ?? ""}`}>
+    <aside className="ds-reader-pane paper-theme" aria-label={entries ? `Reading ${ch?.title ?? ""}` : `Reading chapter ${ch?.chapter_number ?? ""}`}>
       <style>{`
         .ds-reader-pane {
           position: fixed; top: 0; right: 0; bottom: 0; z-index: 150;
@@ -134,15 +141,17 @@ export default function ChapterReader({
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: "28px clamp(18px, 4vw, 40px) 60px" }}>
         <div className="ds-stamp" style={{ color: "var(--text-tertiary)", fontSize: 11 }}>
-          Chapter {ch?.chapter_number}{content?.id === openId && content.words ? ` · ${content.words.toLocaleString()} words` : ""}
+          {entries ? ch?.theme || "Entry" : `Chapter ${ch?.chapter_number}`}{content?.id === openId && content.words ? ` · ${content.words.toLocaleString()} words` : ""}
         </div>
         <h2 style={{ fontFamily: "var(--font-lora), serif", fontSize: 26, fontWeight: 500, color: "var(--text-primary)", margin: "8px 0 22px" }}>
           {ch?.title}
         </h2>
         {content?.id !== openId ? (
-          <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>Opening the chapter…</p>
+          <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>Opening the {entries ? "entry" : "chapter"}…</p>
+        ) : ch?.kept && content.text ? (
+          <KeptText text={content.text} />
         ) : !blocks.length ? (
-          <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>Nothing written for this chapter yet.</p>
+          <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>Nothing written for this {entries ? "entry" : "chapter"} yet.</p>
         ) : (
           <ChapterBlocks text={content.text} />
         )}

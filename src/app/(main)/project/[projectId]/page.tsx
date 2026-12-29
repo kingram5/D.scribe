@@ -7,6 +7,7 @@ import { Project, AudioUpload, Transcript, KeyPoint, Chapter } from "@/types";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
+import { isEntryBook } from "@/lib/book-format";
 import { PIPELINE, getActiveStep, isStepNavigable, PIPELINE_V2, PIPELINE_V2_COUNTED, getActiveStepV2, isStepNavigableV2, publisherReadyUi } from "@/lib/pipeline-step";
 
 interface ProjectDetail extends Project {
@@ -871,7 +872,7 @@ export default function ProjectPage() {
                 </div>
                 <div>
                   <span style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em", color: "var(--text-secondary)", display: "block", marginBottom: 6, fontFamily: "var(--font-manrope), sans-serif" }}>
-                    Generated Chapters
+                    {isEntryBook(project) ? "Written Entries" : "Generated Chapters"}
                   </span>
                   <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)", fontFamily: "var(--font-manrope), sans-serif" }}>
                     {generatedChapters.length > 0 ? `${generatedChapters.length} / ${project.chapters.length}` : "—"}

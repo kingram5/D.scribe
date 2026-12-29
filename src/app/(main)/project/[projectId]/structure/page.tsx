@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
+import { FORMAT_CHOICES, isEntryBook, type BookFormat } from "@/lib/book-format";
 import { AUDIENCES, SCRIPTURE_AUDIENCES, TRANSLATIONS } from "@/lib/audience-profiles";
 
 function ChevronUp() {
@@ -39,6 +40,11 @@ export default function StructurePage() {
   const [wordsPerChapter, setWordsPerChapter] = useState(2500);
   const [audience, setAudience] = useState("General");
   const [translation, setTranslation] = useState("");
+  const [format, setFormat] = useState<BookFormat>("chapters");
+  /* Sent only when the author picks one here, so saving the other settings never touches it. */
+  const [formatPicked, setFormatPicked] = useState(false);
+  const [hasKept, setHasKept] = useState(false);
+  const entryBook = isEntryBook({ book_format: format });
   const [saving, setSaving] = useState(false);
   /* Drives the "Saved" indicator only. It used to gate the Next button, set
      from the loaded chapter count — but that column is NOT NULL with a default
@@ -61,6 +67,8 @@ export default function StructurePage() {
         if (p.target_words_per_chapter) setWordsPerChapter(p.target_words_per_chapter);
         if (p.audience) setAudience(p.audience);
         if (p.scripture_translation) setTranslation(p.scripture_translation);
+        if (p.book_format) setFormat(p.book_format);
+        setHasKept((p.chapters ?? []).some((c: { kept?: boolean }) => c.kept));
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -77,6 +85,7 @@ export default function StructurePage() {
           num_chapters: numChapters,
           target_words_per_chapter: wordsPerChapter,
           audience,
+          ...(formatPicked ? { book_format: format } : {}),
           scripture_translation: SCRIPTURE_AUDIENCES.includes(audience) ? (translation || null) : null,
         }),
       });
@@ -90,7 +99,7 @@ export default function StructurePage() {
     // SCRIPTURE_AUDIENCES is a module-level constant in practice; the settings
     // are the real dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, numChapters, wordsPerChapter, audience, translation]);
+  }, [projectId, numChapters, wordsPerChapter, audience, translation, format, formatPicked]);
 
   /* Auto-save settings shortly after any change. This is what actually closes
      the bug: previously only the "Commence Mapping" button persisted, so
@@ -123,7 +132,8 @@ export default function StructurePage() {
     const projectData = await fetch(`/api/project/${projectId}`).then(r => r.json()).catch(() => null);
     const existingChapters = projectData?.chapters || [];
     if (existingChapters.length > 0) {
-      await Promise.all(existingChapters.map((ch: { id: string }) =>
+      // A kept entry is as long as the author made it.
+      await Promise.all(existingChapters.filter((ch: { kept?: boolean }) => !ch.kept).map((ch: { id: string }) =>
         fetch(`/api/project/${projectId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -216,6 +226,42 @@ export default function StructurePage() {
             marginBottom: 40,
           }} />
 
+          {/* What kind of book: asked when it was created, changed here */}
+          <div role="radiogroup" aria-labelledby="structure-format" style={{ borderBottom: "1px solid var(--ds-card-border)", paddingBottom: 24, marginBottom: 32 }}>
+            <h2 id="structure-format" style={{ fontFamily: "var(--font-playfair), serif", fontSize: 24, fontWeight: 400, color: "var(--text-primary)", margin: 0, marginBottom: 16 }}>Kind of Book</h2>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {FORMAT_CHOICES.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={format === f.value}
+                  disabled={hasKept && f.value === "chapters"}
+                  onClick={() => { touch(); setFormat(f.value); setFormatPicked(true); }}
+                  style={{
+                    padding: "8px 16px",
+                    fontSize: 13,
+                    fontFamily: "var(--font-manrope), sans-serif",
+                    fontWeight: format === f.value ? 600 : 400,
+                    background: format === f.value ? "#C17A47" : "transparent",
+                    color: format === f.value ? "#fff" : "var(--text-secondary)",
+                    border: format === f.value ? "1px solid #C17A47" : "1px solid var(--ds-card-border)",
+                    borderRadius: 8,
+                    cursor: hasKept && f.value === "chapters" ? "not-allowed" : "pointer",
+                    opacity: hasKept && f.value === "chapters" ? 0.45 : 1,
+                    transition: "all 0.15s",
+                  }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <p style={{ fontSize: 13, lineHeight: 1.5, color: "var(--text-secondary)", fontFamily: "var(--font-manrope), sans-serif", margin: "12px 0 0" }}>
+              {FORMAT_CHOICES.find((f) => f.value === format)?.hint}
+              {hasKept && " This book holds writing you brought in, so it can't become a chapters book."}
+            </p>
+          </div>
+
           {/* Target Chapters row */}
           <div data-tut="structure-chapters" style={{
             display: "flex",
@@ -248,7 +294,7 @@ export default function StructurePage() {
                 fontWeight: 400,
                 color: "var(--text-primary)",
                 margin: 0,
-              }}>Target Chapters</h2>
+              }}>{entryBook ? "Target Entries" : "Target Chapters"}</h2>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
               <span style={{
@@ -332,7 +378,7 @@ export default function StructurePage() {
                 fontWeight: 400,
                 color: "var(--text-primary)",
                 margin: 0,
-              }}>Words per Chapter</h2>
+              }}>{entryBook ? "Words per Entry" : "Words per Chapter"}</h2>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
               <span style={{
@@ -579,7 +625,7 @@ export default function StructurePage() {
             onMouseEnter={(e) => { if (!saving) e.currentTarget.style.background = "#D98B58"; }}
             onMouseLeave={(e) => { if (!saving) e.currentTarget.style.background = "#C17A47"; }}
           >
-            <span style={{ flex: 1 }}>{saving ? "Saving..." : "Set Chapters / Words"}</span>
+            <span style={{ flex: 1 }}>{saving ? "Saving..." : (entryBook ? "Set Entries / Words" : "Set Chapters / Words")}</span>
             <div style={{
               width: 40,
               height: 40,

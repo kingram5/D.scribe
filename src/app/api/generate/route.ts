@@ -13,6 +13,7 @@ import { generationProfileBlock } from "@/lib/audience-profiles";
 import { loadStyleMemory, styleMemoryPromptBlock } from "@/lib/style-memory";
 import { extractExcerptsForChapter } from "@/lib/chunker";
 import { requireAuth } from "@/lib/auth";
+import { refuseKept } from "@/lib/kept";
 import { sanitizeGenerated } from "@/lib/sanitize-output";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkInk, recordInkUsage } from "@/lib/ink";
@@ -146,6 +147,8 @@ export async function POST(req: NextRequest) {
   const { data: projectOwner } = await supabase
     .from("projects").select("id").eq("id", chapter.project_id).eq("user_id", user.id).single();
   if (!projectOwner) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  const kept = refuseKept(chapter);
+  if (kept) return kept;
 
   const [projectRes, transcriptRes, keyPointsRes, enrichRes, prevChaptersRes, prevChapterContentRes, researchRes] =
     await Promise.all([

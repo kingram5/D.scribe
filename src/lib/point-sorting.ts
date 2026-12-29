@@ -13,6 +13,7 @@ export interface SortChapter {
   id: string;
   chapter_number: number;
   key_point_ids?: string[] | null;
+  kept?: boolean;
 }
 
 export interface NewChapterProposal {
@@ -32,6 +33,9 @@ export interface SortProposal {
 /** The foreword (chapter 0) is written without key points, so a point sent there would be lost. */
 export const canTakePoints = (c: Pick<SortChapter, "chapter_number">) => c.chapter_number > 0;
 
+/** Kept entries (migration 039) are never rewritten, so a point sent there would be lost too. */
+export const canBeWritten = (c: Pick<SortChapter, "chapter_number" | "kept">) => canTakePoints(c) && !c.kept;
+
 export function unassignedPoints<P extends { id: string }>(points: P[], chapters: Pick<SortChapter, "key_point_ids">[]): P[] {
   const assigned = new Set(chapters.flatMap((c) => c.key_point_ids ?? []));
   return points.filter((p) => !assigned.has(p.id));
@@ -45,7 +49,7 @@ export function readSortReply(reply: unknown, pointIds: string[], chapters: Sort
   const { placements, new_chapters } = reply as { placements?: unknown; new_chapters?: unknown };
   if (!Array.isArray(placements) && !Array.isArray(new_chapters)) throw new Error("The sorting reply was not usable");
 
-  const byNumber = new Map(chapters.filter(canTakePoints).map((c) => [c.chapter_number, c.id]));
+  const byNumber = new Map(chapters.filter(canBeWritten).map((c) => [c.chapter_number, c.id]));
   const left = new Set(pointIds);
   const take = (n: unknown): string | null => {
     const id = pointIds[Number(n) - 1];
@@ -87,7 +91,7 @@ export function readApproval(
   chapters: SortChapter[]
 ): Pick<SortProposal, "additions"> & { newChapters: { ref?: string; title: string; summary: string; key_point_ids: string[] }[] } {
   const free = new Set(freePointIds);
-  const allowed = new Set(chapters.filter(canTakePoints).map((c) => c.id));
+  const allowed = new Set(chapters.filter(canBeWritten).map((c) => c.id));
   const take = (ids: unknown) => (Array.isArray(ids) ? ids : []).filter((id): id is string => typeof id === "string" && free.delete(id));
 
   const additions = new Map<string, string[]>();

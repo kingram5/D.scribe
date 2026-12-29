@@ -1,4 +1,5 @@
 import type { BookDesign } from "@/lib/book-design";
+import type { BookFormat } from "@/lib/book-format";
 
 export interface Project extends BookDesign {
   id: string;
@@ -11,6 +12,7 @@ export interface Project extends BookDesign {
   narrative_tracker: NarrativeTracker | null;
   creative_freedom?: number;
   scripture_translation?: string | null;
+  book_format?: BookFormat;
   created_at: string;
   updated_at: string;
 }

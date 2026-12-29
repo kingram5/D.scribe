@@ -17,6 +17,8 @@ export interface PipelineStep {
   path: string;
 }
 
+const drafted = (c: { status?: string }) => c.status === "generated" || c.status === "edited";
+
 export const PIPELINE: PipelineStep[] = [
   { key: "upload", label: "Audio Upload", desc: "Upload your sermon, lecture, or recording", path: "upload" },
   { key: "transcribe", label: "Transcription", desc: "Your words, captured and ready to shape", path: "transcript" },
@@ -32,7 +34,21 @@ export interface PipelineProgress {
   audio_uploads: unknown[];
   transcripts: unknown[];
   key_points: unknown[];
-  chapters: { status?: string }[];
+  chapters: { status?: string; kept?: boolean }[];
+}
+
+/**
+ * The chapters that say how far the book is. Writing the author brought in
+ * finished (kept, migration 039) says nothing about the entries still to be
+ * written, or the recordings still to be read, so it only counts once there is
+ * nothing else. A book without kept entries gets its own list back.
+ */
+function chaptersThatCount<C extends { kept?: boolean }>(p: { audio_uploads?: unknown[]; transcripts?: unknown[]; key_points?: unknown[]; chapters?: C[] }): C[] {
+  const all = p.chapters ?? [];
+  if (!all.some((c) => c.kept)) return all;
+  const ours = all.filter((c) => !c.kept);
+  const waiting = [p.audio_uploads, p.transcripts, p.key_points].some((l) => (l ?? []).length > 0);
+  return ours.length > 0 || waiting ? ours : all;
 }
 
 /**
@@ -40,9 +56,11 @@ export interface PipelineProgress {
  * Checked most-advanced first, so the furthest evidence wins.
  */
 export function getActiveStep(p: PipelineProgress): number {
-  if (p.chapters.some((c) => c.status === "edited")) return 6;                 // editing → Editor
-  if (p.chapters.some((c) => c.status === "generated")) return 5;              // prose exists → Editor is next
-  if (p.chapters.length > 0) return 4;                                         // outlined → Generate
+  const chapters = chaptersThatCount(p);
+  if (chapters.length > 0 && p.chapters.some((c) => c.kept) && !chapters.every(drafted)) return 4; // finished pieces beside unwritten ones
+  if (chapters.some((c) => c.status === "edited")) return 6;                   // editing → Editor
+  if (chapters.some((c) => c.status === "generated")) return 5;                // prose exists → Editor is next
+  if (chapters.length > 0) return 4;                                           // outlined → Generate
   if (p.key_points.length > 0) return 3;                                       // analysed, not yet outlined → Analysis
   if (p.transcripts.length > 0) return 2;                                      // transcribed → Structure
   if (p.audio_uploads.length > 0) return 1;                                    // uploaded → Transcription
@@ -101,11 +119,10 @@ export function publisherReadyUi(): boolean {
   return process.env.NEXT_PUBLIC_PUBLISHER_READY === "true";
 }
 
-const drafted = (c: { status?: string }) => c.status === "generated" || c.status === "edited";
-
 /** Index into PIPELINE_V2 for the step the user is on. Furthest evidence wins. */
 export function getActiveStepV2(p: PipelineProgressV2): number {
-  const chapters = p.chapters ?? [];
+  const chapters = chaptersThatCount(p);
+  if (chapters.length > 0 && p.chapters.some((c) => c.kept) && !chapters.every(drafted)) return 4;
   if (chapters.some((c) => c.status === "edited")) return 7;                            // editing → Final Draft
   if (p.pr_status && ["revising", "checking", "done"].includes(p.pr_status)) return 7;  // revision runs on the Final Draft
   if (p.pr_status === "interviewing") return 6;

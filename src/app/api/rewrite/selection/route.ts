@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
+import { refuseKept } from "@/lib/kept";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { askClaudeWithUsage, creativeFreedomToTemp } from "@/lib/claude-lite";
 import { sanitizeGenerated } from "@/lib/sanitize-output";
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
   // Verify ownership via chapter → project → user
   const { data: chapter } = await supabase
     .from("chapters")
-    .select("project_id")
+    .select("*")
     .eq("id", chapter_id)
     .single();
 
@@ -70,6 +71,9 @@ export async function POST(req: NextRequest) {
   if (!project) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const kept = refuseKept(chapter);
+  if (kept) return kept;
 
   const styleMemory = await loadStyleMemory(user.id);
   const system = selectionEditSystem(project.voice_profile, styleMemoryPromptBlock(styleMemory));

@@ -5,6 +5,7 @@ import { estimateRunInk } from "@/lib/publisher-ready/estimate";
 import { STEP_MODELS } from "@/lib/publisher-ready/pipeline";
 import { progress, type RRQuestion } from "@/lib/publisher-ready/round-robin";
 import { requireAuth } from "@/lib/auth";
+import { isKept } from "@/lib/kept";
 import { guard, errorResponse } from "../_shared";
 
 // GET /api/publisher-ready/run?project_id=… — the live run (or last finished) with per-chapter state.
@@ -18,8 +19,11 @@ export async function GET(req: NextRequest) {
     const { data: project } = await db.from("projects").select("id").eq("id", projectId).eq("user_id", user.id).single();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
 
-    const { data: chapters } = await db.from("chapters").select("id, chapter_number, title, target_word_count, status")
+    // Kept entries are never drafted, read or revised, so the run doesn't know them.
+    const { data: all } = await db.from("chapters").select("*")
       .eq("project_id", projectId).gt("chapter_number", 0).order("chapter_number");
+    const chapters = (all || []).filter((c) => !isKept(c))
+      .map(({ id, chapter_number, title, target_word_count, status }) => ({ id, chapter_number, title, target_word_count, status }));
     const estimate = estimateRunInk(chapters || []);
     const estimateSkipDraft = estimateRunInk(chapters || [], { skipDraft: true });
     const { data: run } = await db.from("pr_runs").select("*").eq("project_id", projectId)
@@ -70,8 +74,12 @@ export async function POST(req: NextRequest) {
 
     const { data: live } = await db.from("pr_runs").select("*").eq("project_id", projectId)
       .not("status", "in", "(done,cancelled)").maybeSingle();
-    const { data: chapters } = await db.from("chapters").select("id, target_word_count")
+    const { data: all } = await db.from("chapters").select("*")
       .eq("project_id", projectId).gt("chapter_number", 0);
+    const chapters = (all || []).filter((c) => !isKept(c));
+    if (all?.length && !chapters.length) {
+      return NextResponse.json({ error: "Everything in this book is kept exactly as you wrote it, so there is nothing for us to draft or edit.", code: "kept_entry" }, { status: 409 });
+    }
 
     if (live) {
       // Flow v2: First Draft opens the run on the draft's Ink alone. Starting the

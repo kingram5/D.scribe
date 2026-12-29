@@ -43,7 +43,7 @@ export function fakeDb(handlers: Record<string, TableHandler>): FakeDb {
     };
     const b: Record<string, unknown> = {
       select: (cols?: string) => { if (q.op === "select") q.cols = cols ?? "*"; return b; },
-      eq: filter("eq"), neq: filter("neq"), in: filter("in"), lt: filter("lt"), gt: filter("gt"),
+      not: filter("not"), eq: filter("eq"), neq: filter("neq"), in: filter("in"), lt: filter("lt"), gt: filter("gt"),
       order: filter("order"), limit: filter("limit"),
       insert: write("insert"), update: write("update"), upsert: write("upsert"), delete: write("delete"),
       single: () => { q.single = true; return Promise.resolve(resolve()); },

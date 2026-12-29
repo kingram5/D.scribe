@@ -11,6 +11,10 @@ export interface Chapter {
   target_word_count: number;
   status: "outlined" | "generating" | "generated" | "edited";
   sort_order: number;
+  /** Writing the author finished themselves: never rewritten (migration 039). */
+  kept?: boolean;
+  /** The heading this entry is grouped under in a devotional or collection. */
+  theme?: string | null;
   created_at: string;
   updated_at: string;
 }

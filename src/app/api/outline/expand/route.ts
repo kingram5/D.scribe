@@ -3,7 +3,7 @@ import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
 import { logger } from "@/lib/logger";
 import { OUTLINE_SYSTEM, sortPointsPrompt } from "@/lib/prompts/outline";
-import { canTakePoints, pointsWaiting, readApproval, readSortReply, unassignedPoints } from "@/lib/point-sorting";
+import { canBeWritten, pointsWaiting, readApproval, readSortReply, unassignedPoints } from "@/lib/point-sorting";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
 import { inkDenied } from "@/lib/ink-denied";
@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
       OUTLINE_SYSTEM,
       sortPointsPrompt(
         unassigned.map((kp) => ({ title: kp.title, summary: kp.summary })),
-        existingChapters.filter(canTakePoints).map((c) => ({
+        existingChapters.filter(canBeWritten).map((c) => ({
           chapter_number: c.chapter_number,
           title: c.title,
           summary: c.summary,

@@ -2,6 +2,7 @@ import { validDesignPatch } from "@/lib/book-design";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
+import { cleanTheme, isOfferedFormat } from "@/lib/book-format";
 import { planOrder } from "@/lib/outline-suggestions";
 import { deleteAudioForProjects } from "@/lib/storage-cleanup";
 
@@ -24,6 +25,7 @@ const PROJECT_FIELDS = [
   "published_author",
   "creative_freedom",
   "scripture_translation",
+  "book_format",
   "narrative_tracker",
   "voice_profile",
 ] as const;
@@ -37,6 +39,7 @@ const CHAPTER_FIELDS = [
   "status",
   "sort_order",
   "chapter_number",
+  "theme",
 ] as const;
 
 const KEY_POINT_FIELDS = [
@@ -144,6 +147,11 @@ export async function PATCH(
   if (body.chapter_id) {
     const { chapter_id } = body;
     const updates = pickAllowed(body, CHAPTER_FIELDS);
+    if ("theme" in updates) {
+      const theme = cleanTheme(updates.theme);
+      if (theme === undefined) return NextResponse.json({ error: "That theme is too long." }, { status: 400 });
+      updates.theme = theme;
+    }
     const { data, error } = await supabase
       .from("chapters")
       .update(updates)
@@ -210,6 +218,9 @@ export async function PATCH(
   }
 
   // Allowlist: only permit safe fields for project updates
+  if (body.book_format !== undefined && !isOfferedFormat(body.book_format)) {
+    return NextResponse.json({ error: "Pick a kind of book from the list." }, { status: 400 });
+  }
   if (!validDesignPatch(body)) return NextResponse.json({ error: "Invalid book design" }, { status: 400 });
   const filteredBody = pickAllowed(body, PROJECT_FIELDS);
 

@@ -5,6 +5,7 @@
  */
 
 import { createServerClient } from "@/lib/supabase";
+import { isKept } from "@/lib/kept";
 import { callClaudeNext, parseJsonReply } from "@/lib/claude-next";
 import { recordInkUsage } from "@/lib/ink";
 import { nextQuestion, progress, type RRQuestion } from "./round-robin";
@@ -185,9 +186,11 @@ export async function editorFinished(userId: string, runId: string): Promise<boo
   const db = createServerClient();
   const run = await loadRun(db, userId, runId);
   const [{ data: chapters }, { data: passes }] = await Promise.all([
-    db.from("chapters").select("id").eq("project_id", run.project_id).gt("chapter_number", 0),
+    db.from("chapters").select("*").eq("project_id", run.project_id).gt("chapter_number", 0),
     db.from("pr_chapter_passes").select("chapter_id").eq("run_id", runId).eq("step", "edit"),
   ]);
   const read = new Set((passes ?? []).map((p) => p.chapter_id));
-  return (chapters ?? []).length > 0 && (chapters ?? []).every((c) => read.has(c.id));
+  // The editor never reads kept entries: they are not up for revision.
+  const due = (chapters ?? []).filter((c) => !isKept(c));
+  return due.length > 0 && due.every((c) => read.has(c.id));
 }

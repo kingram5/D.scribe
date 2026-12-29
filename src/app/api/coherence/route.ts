@@ -3,6 +3,8 @@ import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
 import { HUMANIZER_RULES } from "@/lib/prompts/generate";
 import { requireAuth } from "@/lib/auth";
+import { isEntryBook } from "@/lib/book-format";
+import { isKept } from "@/lib/kept";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkInk, recordInkUsage } from "@/lib/ink";
 import { inkDenied } from "@/lib/ink-denied";
@@ -52,6 +54,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No chapters found" }, { status: 400 });
   }
 
+  // Entries in a devotional or collection stand alone: there is no flow to smooth.
+  if (isEntryBook(project)) {
+    return NextResponse.json({ error: "Entries in this book stand on their own, so there are no transitions to smooth." }, { status: 400 });
+  }
+
   // Fetch latest content for each chapter
   const chapterBoundaries: {
     id: string;
@@ -59,6 +66,7 @@ export async function POST(req: NextRequest) {
     title: string;
     firstParagraph: string;
     lastParagraph: string;
+    kept: boolean;
   }[] = [];
 
   for (const ch of chapters) {
@@ -79,10 +87,12 @@ export async function POST(req: NextRequest) {
       title: ch.title,
       firstParagraph: paragraphs[0] || "",
       lastParagraph: paragraphs[paragraphs.length - 1] || "",
+      kept: isKept(ch),
     });
   }
 
-  if (chapterBoundaries.length < 2) {
+  // A kept piece is read as a neighbour but never changed, so it takes two others to have work to do.
+  if (chapterBoundaries.filter((c) => !c.kept).length < 2) {
     return NextResponse.json({ error: "Need at least 2 chapters for coherence pass" }, { status: 400 });
   }
 
@@ -167,7 +177,7 @@ Return ONLY valid JSON.`,
     if (!closingChapter || !openingChapter) continue;
 
     // Update closing paragraph
-    if (t.revised_closing && closingChapter) {
+    if (t.revised_closing && !closingChapter.kept) {
       const { data: content } = await supabase
         .from("chapter_contents")
         .select("id, content, version")
@@ -193,7 +203,7 @@ Return ONLY valid JSON.`,
     }
 
     // Update opening paragraph
-    if (t.revised_opening && openingChapter) {
+    if (t.revised_opening && !openingChapter.kept) {
       const { data: content } = await supabase
         .from("chapter_contents")
         .select("id, content, version")

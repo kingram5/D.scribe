@@ -18,6 +18,7 @@ import type { Beat } from "./prompts";
 import { lintStructure } from "./structural-lint";
 import { loadVoiceDialsBlock } from "@/lib/voice-dials-store";
 import { projectSourceText, hasOtherSpeakers, keyPointForPrompt, keyPointContext, otherSpeakerNames, type LabeledTranscript } from "@/lib/speakers";
+import { isKept, KEPT_MESSAGE } from "@/lib/kept";
 import { guardInterviewMentions, mentionOptionsFor } from "@/lib/interview-guard";
 import {
   DEFAULT_MIX, coreDraft, coreEdit, coreRevise, coreFinal,
@@ -71,6 +72,7 @@ export async function loadChapterContext(db: Db, userId: string, chapterId: stri
   if (!chapter) throw new StepError("Chapter not found", 404);
   const { data: project } = await db.from("projects").select("*").eq("id", chapter.project_id).eq("user_id", userId).single();
   if (!project) throw new StepError("Project not found", 404);
+  if (isKept(chapter)) throw new StepError(KEPT_MESSAGE, 409);
 
   const [transcripts, keyPoints, prev, latest, memory] = await Promise.all([
     db.from("transcripts").select("id, full_text, segments, speaker_map").eq("project_id", chapter.project_id),

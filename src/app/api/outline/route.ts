@@ -50,6 +50,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Building an outline replaces every chapter in the book. Never the author's own writing.
+  const { count: keptCount, error: keptError } = await supabase
+    .from("chapters").select("id", { count: "exact", head: true }).eq("project_id", project_id).eq("kept", true);
+  // 42703 = the column isn't there yet (before migration 039), so nothing can be kept.
+  if (keptError && keptError.code !== "42703") {
+    return NextResponse.json({ error: "Couldn't check your book. Nothing was changed. Try again." }, { status: 503 });
+  }
+  if (keptCount) {
+    return NextResponse.json({ error: "This book holds writing you brought in, and a new outline would replace it. Add your recordings to the list instead.", code: "kept_entry" }, { status: 409 });
+  }
+
   const chapterCount = num_chapters || project.num_chapters || Math.max(3, Math.ceil(keyPoints.length / 3));
   const targetWordsPerChapter = project.target_words_per_chapter || 2500;
 

@@ -4,6 +4,7 @@ import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
 import { logger } from "@/lib/logger";
 import { ENRICH_SYSTEM, enrichPrompt } from "@/lib/prompts/enrich";
 import { requireAuth } from "@/lib/auth";
+import { refuseKept } from "@/lib/kept";
 import { checkInk, recordInkUsage } from "@/lib/ink";
 import { FREE_QUOTES_USED, freeLimitReached, inkDenied } from "@/lib/ink-denied";
 import { claimFreeQuote, releaseFreeQuote } from "@/lib/ink-caps";
@@ -99,6 +100,10 @@ export async function POST(req: NextRequest) {
   if (chapter.projects?.user_id !== user.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  // Quotes are woven in by the writer, which never touches a kept entry.
+  const refused = refuseKept(chapter);
+  if (refused) return refused;
 
   // Pre-flight Ink check
   const inkCheck = await checkInk(user.id, "enrich");

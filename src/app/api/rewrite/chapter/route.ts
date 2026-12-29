@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
+import { refuseKept } from "@/lib/kept";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { creativeFreedomToTemp } from "@/lib/claude-lite";
 import { streamClaude } from "@/lib/claude-stream";
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
   // Fetch chapter + verify ownership
   const { data: chapter } = await supabase
     .from("chapters")
-    .select("id, project_id, chapter_number, title")
+    .select("*")
     .eq("id", chapter_id)
     .single();
 
@@ -73,6 +74,9 @@ export async function POST(req: NextRequest) {
       headers: { "Content-Type": "application/json" },
     });
   }
+
+  const kept = refuseKept(chapter);
+  if (kept) return kept;
 
   // Get current chapter content
   const { data: currentContent } = await supabase

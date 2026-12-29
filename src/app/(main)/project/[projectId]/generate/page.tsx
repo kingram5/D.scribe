@@ -697,7 +697,7 @@ export default function GeneratePage() {
                     Include Foreword
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
-                    AI-generated intro chapter previewing the topics ahead
+                    {entryBook ? "AI-generated opening pages that introduce the book" : "AI-generated intro chapter previewing the topics ahead"}
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>

@@ -10,6 +10,7 @@ import {
   type PageStyle,
   type ChapterOpening,
 } from "@/lib/book-design";
+import { isEntryBook } from "@/lib/book-format";
 import styles from "./BookDesignStudio.module.css";
 
 const STEPS = ["Page style", "Chapter opening", "Back-cover hook"];
@@ -32,6 +33,8 @@ export default function BookDesignStudio({
   onContinue?: () => void;
 }) {
   const [design, setDesign] = useState<BookDesign>({});
+  // Entries print without numbers or big first letters, so those openings aren't offered.
+  const entryBook = isEntryBook(design);
   const [page, setPage] = useState<PageStyle>("classic");
   const [opening, setOpening] = useState<ChapterOpening>("minimal");
   const [hook, setHook] = useState("");
@@ -60,7 +63,8 @@ export default function BookDesignStudio({
         setDesign(data);
         setPage(isPageStyle(data.page_style) ? data.page_style : "classic");
         setOpening(
-          isChapterOpening(data.chapter_opening)
+          isChapterOpening(data.chapter_opening) &&
+            (!isEntryBook(data) || data.chapter_opening === "divider")
             ? data.chapter_opening
             : "minimal",
         );
@@ -157,9 +161,9 @@ export default function BookDesignStudio({
         <div className={styles.status}>
           <span role="status">
             {running
-              ? progressLabel || "Writing your chapters…"
+              ? progressLabel || (entryBook ? "Writing your entries…" : "Writing your chapters…")
               : ready
-                ? "Your chapters are ready"
+                ? entryBook ? "Your entries are ready" : "Your chapters are ready"
                 : "Your book preferences"}
           </span>
           {running && typeof progress === "number" && (
@@ -186,7 +190,7 @@ export default function BookDesignStudio({
             ·{" "}
             {design.chapter_opening
               ? CHAPTER_OPENINGS[design.chapter_opening].label
-              : "Default chapter opening"}
+              : entryBook ? "Default entry opening" : "Default chapter opening"}
           </p>
           {design.back_cover_hook && (
             <blockquote>{design.back_cover_hook}</blockquote>
@@ -214,7 +218,7 @@ export default function BookDesignStudio({
                 }}
               >
                 <span>{index + 1}</span>
-                {label}
+                {entryBook ? label.replace("Chapter", "Entry") : label}
               </button>
             ))}
           </nav>
@@ -241,7 +245,7 @@ export default function BookDesignStudio({
                       }}
                     >
                       <div className={styles.runningHead}>
-                        YOUR BOOK · CHAPTER ONE
+                        {entryBook ? "YOUR BOOK" : "YOUR BOOK · CHAPTER ONE"}
                       </div>
                       {opening === "numeral" && (
                         <div className={styles.numeral}>01</div>
@@ -261,14 +265,14 @@ export default function BookDesignStudio({
                     </div>
                     <small>
                       {isSample ? "Sample text" : "Outline excerpt"} · style
-                      preview, not a finished chapter
+                      preview, not a finished {entryBook ? "entry" : "chapter"}
                     </small>
                   </div>
                   <div className={styles.choices}>
                     <h3>
                       {step === 0
                         ? "Find your page style"
-                        : "Choose your chapter opening"}
+                        : entryBook ? "Choose how each entry opens" : "Choose your chapter opening"}
                     </h3>
                     <p>
                       {step === 0
@@ -293,7 +297,7 @@ export default function BookDesignStudio({
                               <small>{value.description}</small>
                             </button>
                           ))
-                        : Object.entries(CHAPTER_OPENINGS).map(
+                        : Object.entries(CHAPTER_OPENINGS).filter(([key]) => !entryBook || key === "minimal" || key === "divider").map(
                             ([key, value]) => (
                               <button
                                 key={key}

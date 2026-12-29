@@ -4,6 +4,7 @@ import Switch from "@/components/ui/Switch";
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { isEntryBook } from "@/lib/book-format";
 import BookDesignStudio from "@/components/book-design/BookDesignStudio";
 import Link from "next/link";
 import PageShell from "@/components/ui/PageShell";
@@ -151,7 +152,9 @@ export default function ExportPage() {
 
   // Hero: the manuscript as an object — real title, author, and stats
   const [projTitle, setProjTitle] = useState("");
-  const [stats, setStats] = useState<{ words: number; chapters: number; entries?: boolean } | null>(null);
+  const [stats, setStats] = useState<{ words: number; chapters: number } | null>(null);
+  // A devotional or collection: its pieces are entries, not chapters.
+  const [entryBook, setEntryBook] = useState(false);
 
   const [driveState, setDriveState] = useState<"idle" | "working" | "done" | "error">("idle");
   const [driveUrl, setDriveUrl] = useState("");
@@ -236,21 +239,26 @@ export default function ExportPage() {
         setPublishedAuthor(data.published_author || "");
         setProjTitle(data.title || "Untitled");
         setChapterCount((data.chapters || []).length);
+        const entries = isEntryBook(data);
+        setEntryBook(entries);
         // Manuscript stats for the hero: sum real word counts across chapters
         const chs: { id: string }[] = (data.chapters || []).filter(
           (c: { status?: string }) => c.status === "generated" || c.status === "edited"
         );
         if (chs.length === 0) return;
-        Promise.all(
+        const texts: Promise<({ word_count?: number } | null)[]> = entries
+          ? fetch(`/api/project/${projectId}/entries`).then((r) => (r.ok ? r.json() : null)).then((d) => d?.contents ?? [])
+          : Promise.all(
           chs.map((c) =>
             fetch(`/api/chapter-content/${c.id}`)
               .then((r) => (r.ok ? r.json() : null))
               .catch(() => null)
           )
-        ).then((contents) => {
+        );
+        texts.then((contents) => {
           const words = contents.reduce((sum, c) => sum + (c?.word_count || 0), 0);
-          if (words > 0) setStats({ words, chapters: chs.length, entries: data.book_format === "devotional" || data.book_format === "collection" });
-        });
+          if (words > 0) setStats({ words, chapters: chs.length });
+        }).catch(() => {});
       })
       .catch(() => {});
   }, [projectId]);
@@ -369,7 +377,7 @@ export default function ExportPage() {
           padding: "40px 24px 48px",
         }}
       >
-        <details style={{ width: "100%", maxWidth: 1100, marginBottom: 28 }}><summary style={{ cursor: "pointer", padding: 16 }}>Page style, chapter openings & back-cover hook</summary><BookDesignStudio key={projectId} projectId={projectId} /></details>
+        <details style={{ width: "100%", maxWidth: 1100, marginBottom: 28 }}><summary style={{ cursor: "pointer", padding: 16 }}>{entryBook ? "Page style, entry openings & back-cover hook" : "Page style, chapter openings & back-cover hook"}</summary><BookDesignStudio key={projectId} projectId={projectId} /></details>
         {/* Header — the manuscript as an object: 3D book + real stats */}
         <div className="ds-export-hero" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 48, marginBottom: 40, flexWrap: "wrap" }}>
           <div style={{ perspective: 700, flexShrink: 0 }} aria-hidden="true">
@@ -426,7 +434,7 @@ export default function ExportPage() {
             </h1>
             {stats ? (
               <p style={{ fontSize: 19, color: "var(--text-primary)", fontFamily: "var(--font-lora), serif", margin: "10px 0 0", lineHeight: 1.5 }}>
-                {stats.words.toLocaleString()} words · {stats.chapters} {stats.entries ? (stats.chapters === 1 ? "entry" : "entries") : `chapter${stats.chapters !== 1 ? "s" : ""}`} · ≈{Math.max(1, Math.round(stats.words / 250)).toLocaleString()} pages
+                {stats.words.toLocaleString()} words · {stats.chapters} {entryBook ? (stats.chapters === 1 ? "entry" : "entries") : `chapter${stats.chapters !== 1 ? "s" : ""}`} · ≈{Math.max(1, Math.round(stats.words / 250)).toLocaleString()} pages
               </p>
             ) : (
               <p
@@ -442,7 +450,7 @@ export default function ExportPage() {
               </p>
             )}
             <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "6px 0 0", fontFamily: "var(--font-manrope), sans-serif" }}>
-              Headings, emphasis, quotes, and chapter structure travel with it wherever it goes.
+              {entryBook ? "Your themes, titles and line breaks travel with it wherever it goes." : "Headings, emphasis, quotes, and chapter structure travel with it wherever it goes."}
             </p>
           </div>
         </div>
@@ -516,7 +524,7 @@ export default function ExportPage() {
             <button
               onClick={() => handleCardExport("pdf")}
               disabled={exporting || !hasContent}
-              title={!hasContent ? "Generate at least one chapter first" : undefined}
+              title={!hasContent ? (entryBook ? "Add at least one entry first" : "Generate at least one chapter first") : undefined}
               style={{
                 ...btnBase,
                 opacity: exporting || !hasContent ? 0.6 : 1,
@@ -582,7 +590,7 @@ export default function ExportPage() {
             <button
               onClick={() => handleCardExport("docx")}
               disabled={exporting || !hasContent}
-              title={!hasContent ? "Generate at least one chapter first" : undefined}
+              title={!hasContent ? (entryBook ? "Add at least one entry first" : "Generate at least one chapter first") : undefined}
               style={{
                 ...btnBase,
                 opacity: exporting || !hasContent ? 0.6 : 1,
@@ -649,7 +657,7 @@ export default function ExportPage() {
                   : exportToDrive()
               }
               disabled={driveState === "working" || !hasContent}
-              title={!hasContent ? "Generate at least one chapter first" : undefined}
+              title={!hasContent ? (entryBook ? "Add at least one entry first" : "Generate at least one chapter first") : undefined}
               style={{
                 ...btnBase,
                 opacity: driveState === "working" || !hasContent ? 0.6 : 1,

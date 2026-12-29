@@ -450,6 +450,8 @@ export default function ProjectPage() {
   const hasDraft = project.chapters.some((c) => c.status === "generated" || c.status === "edited");
   const navigable = (i: number) => (v2 ? isStepNavigableV2(i, activeStep, hasDraft) : isStepNavigable(i, activeStep));
   const currentPipeline = pipeline[activeStep] || pipeline[0];
+  // A devotional or collection is made of entries, so the steps say so.
+  const stepDesc = (d: string) => (isEntryBook(project) ? d.replace(/chapters/g, "entries").replace(/chapter/g, "entry") : d);
   const totalWordCount = project.transcripts.reduce((sum, t) => sum + (t.word_count || 0), 0);
   const generatedChapters = project.chapters.filter((c) => c.status === "generated" || c.status === "edited");
   const generatedWordCount = generatedChapters.reduce((sum, c) => sum + (c.target_word_count || 0), 0);
@@ -662,7 +664,7 @@ export default function ProjectPage() {
                         color: "var(--text-secondary)",
                         lineHeight: 1.5,
                         fontFamily: "var(--font-manrope), sans-serif",
-                      }}>{step.desc}</p>
+                      }}>{stepDesc(step.desc)}</p>
                     </div>
                   ) : (
                     <div>
@@ -808,7 +810,7 @@ export default function ProjectPage() {
                 lineHeight: 1.6,
                 maxWidth: 440,
                 fontFamily: "var(--font-manrope), sans-serif",
-              }}>{currentPipeline.desc}</p>
+              }}>{stepDesc(currentPipeline.desc)}</p>
             </div>
 
             {/* Animation area — the whole stage is a link to the current step.

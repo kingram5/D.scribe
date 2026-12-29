@@ -72,7 +72,7 @@ export async function generateDOCX(options: ExportOptions): Promise<Buffer> {
         new Paragraph({
           heading: HeadingLevel.HEADING_1,
           alignment: AlignmentType.CENTER,
-          children: [new TextRun({ text: themePage, bold: true, size: 48, font })],
+          children: [new TextRun({ text: themePage, bold: true, size: 48, font, color: "000000" })],
         }),
       );
     children.push(
@@ -103,6 +103,8 @@ export async function generateDOCX(options: ExportOptions): Promise<Buffer> {
             bold: true,
             size: options.design?.page_style === "bold" ? 48 : 36,
             font,
+            // Word colors headings blue by itself. A book of entries prints in black.
+            ...(entryBook ? { color: "000000" } : {}),
           }),
         ],
       }),

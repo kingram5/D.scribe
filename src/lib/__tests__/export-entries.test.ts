@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookDesign } from "@/lib/book-design";
 
 /** Every string the PDF draws, with its page. */
-const drawn = vi.hoisted(() => [] as { page: number; text: string; x: number }[]);
+const drawn = vi.hoisted(() => [] as { page: number; text: string; x: number; y: number; look: string }[]);
 vi.mock("jspdf", async (orig) => {
   const real = await orig<{ default: new (o: object) => Record<string, unknown> }>();
   return { default: function (o: object) {
-    const doc = new real.default(o) as unknown as { text: (t: string, x: number, ...r: unknown[]) => unknown; getCurrentPageInfo: () => { pageNumber: number } };
+    const doc = new real.default(o) as unknown as { text: (t: string, x: number, y: number, ...r: unknown[]) => unknown; getFont: () => { fontStyle: string }; getCurrentPageInfo: () => { pageNumber: number } };
     const text = doc.text;
-    doc.text = function (t, x, ...r) { drawn.push({ page: doc.getCurrentPageInfo().pageNumber, text: t, x }); return text.call(doc, t, x, ...r); };
+    doc.text = function (t, x, y, ...r) { drawn.push({ page: doc.getCurrentPageInfo().pageNumber, text: t, x, y, look: doc.getFont().fontStyle }); return text.call(doc, t, x, y, ...r); };
     return doc;
   } };
 });
@@ -55,7 +55,7 @@ describe("a devotional or collection on paper", () => {
 
   it.each([[undefined], ["numeral"], ["dropcap"]])("PDF: the same pages and the same words (opening %s)", async (chapter_opening) => {
     await generatePDF({ title: "Book", chapters: ENTRIES, design: devotional({ chapter_opening }) });
-    const pages = [1, 2, 3, 4, 5, 6, 7].map((n) => drawn.filter((d) => d.page === n).map((d) => d.text));
+    const pages = [1, 2, 3, 4, 5, 6, 7].map((n) => [...drawn.filter((d) => d.page === n).reduce((l, d) => l.set(d.y, (l.get(d.y) ?? "") + d.text), new Map<number, string>()).values()]);
     expect(pages).toEqual([["Book"], ["Loose page", "Written for you.", "And again."], ["Hope"], ["First light", ...PRAYER.replace("\n\n", "\n").split("\n")], ["Noon", "Thank you."], ["Rest"], ["Night watch", "Stay."]]);
   });
 
@@ -63,6 +63,49 @@ describe("a devotional or collection on paper", () => {
     const long = Array.from({ length: 900 }, (_, i) => `word${i}`).join(" ");
     await generatePDF({ title: "B", chapters: [ch(1, "T", null, long, true)], design: devotional() });
     expect(drawn.slice(2).map((d) => d.text).join(" ")).toBe(long);
+  });
+
+  it("kept text comes out of both files exactly as stored, whatever it looks like", async () => {
+    const typed = ["**teach me** to wait", "*soft* and ***both***", "_under_ and __twice__", "# One", "## Two", "### Three", "> said", "---", "--- not a break", "1. first\n2. second", "- a\n- b\n* c", "two  spaces\n   an indent", "back\\slash (and) [brackets] `ticks`"];
+    const stored = typed.join("\n\n");
+    const book = { title: "B", chapters: [ch(1, "T", null, stored, true)], design: devotional() };
+    // Word: one paragraph per blank line, nothing bold or italic, spaces marked to stay.
+    const xml = documentXml(await generateDOCX(book));
+    const paragraphs = plain(xml).split("\u00b6");
+    const from = paragraphs.findIndex((p) => p.endsWith(typed[0]));
+    expect(paragraphs.slice(from, from + typed.length).join("\n\n")).toBe(stored);
+    const lines = xml.slice(xml.indexOf("**teach me**"));
+    expect(lines).not.toMatch(/<w:(b|i)\/>/);
+    // PDF: the bytes of the file itself, not only what was asked of the library.
+    const pdf = (await generatePDF(book)).toString("latin1");
+    const shown = [...pdf.matchAll(/\(((?:\\.|[^\\()])*)\) Tj/g)].map((m) => m[1].replace(/\\([\\()])/g, "$1"));
+    expect(shown.slice(2)).toEqual(typed.flatMap((p) => p.split("\n")));
+    expect(drawn.slice(2).every((d) => d.look === "normal")).toBe(true);
+  });
+
+  it("bold and italic set in the editor print alike in Word and PDF", async () => {
+    const text = "**teach me** to pray, *softly*, and ***both***ered.\n\n## A *small* head\n\n> He **said** so";
+    const book = { title: "B", chapters: [ch(1, "T", null, text)], design: devotional() };
+    const xml = documentXml(await generateDOCX(book));
+    const inWord = [...xml.matchAll(/<w:r>(.*?)<\/w:r>/g)].map(([, r]) => ({ text: plain(r), look: (/<w:b\/>/.test(r) ? "bold" : "") + (/<w:i\/>/.test(r) ? "italic" : "") || "normal" })).filter((r) => r.text.trim());
+    await generatePDF(book);
+    const inPdf = drawn.map(({ text, look }) => ({ text, look }));
+    const said = [["teach me", "bold"], [" to pray, ", "normal"], ["softly", "italic"], [", and ", "normal"], ["both", "bolditalic"], ["ered.", "normal"], ["A ", "bold"], ["small", "bolditalic"], [" head", "bold"], ["He ", "italic"], ["said", "bolditalic"], [" so", "italic"]].map(([text, look]) => ({ text, look }));
+    expect(inPdf.slice(2)).toEqual(said);
+    expect(inWord.slice(-said.length)).toEqual(said);
+  });
+
+  it("a long paragraph with emphasis wraps inside the margins and loses nothing", async () => {
+    const words = Array.from({ length: 700 }, (_, i) => (i % 5 === 0 ? `**word${i}**` : `word${i}`)).join(" ") + " **" + "x".repeat(300) + "**";
+    await generatePDF({ title: "B", chapters: [ch(1, "T", null, words)], design: devotional() });
+    const lines = new Map<string, string>();
+    for (const d of drawn.slice(2)) lines.set(`${d.page}/${d.y}`, (lines.get(`${d.page}/${d.y}`) ?? "") + d.text);
+    expect([...lines.values()].map((l) => l.trim()).join(" ").replace(/x x/g, "xx")).toBe(words.replace(/\*/g, ""));
+    expect(new Set(drawn.map((d) => d.page)).size).toBeGreaterThan(2);
+    const { default: Pdf } = await import("jspdf");
+    const ruler = new Pdf({ unit: "pt", format: "letter" });
+    ruler.setFontSize(12);
+    for (const d of drawn.slice(2)) { ruler.setFont("helvetica", d.look); expect(d.x + ruler.getTextWidth(d.text)).toBeLessThanOrEqual(612 - 72 + 0.01); }
   });
 
   it("breaks and control characters pasted out of Word can't spoil the file", () => {

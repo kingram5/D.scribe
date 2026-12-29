@@ -6,7 +6,7 @@ import {
 } from "@/lib/book-design";
 import { Chapter, ChapterContent } from "@/types";
 import { keptParagraphs, printOrder } from "./entries";
-import { parseBlocks, runsToPlainText } from "./format-markers";
+import { parseBlocks, runsToPlainText, type Run } from "./format-markers";
 
 interface ExportOptions {
   design?: BookDesign;
@@ -112,9 +112,10 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
     doc.setFont(font, "normal");
 
     // Chapter text carries formatting markers (headings, quotes, emphasis —
-    // see src/lib/export/format-markers.ts). Render block structure; inline
-    // emphasis is flattened to plain text in the PDF (jsPDF has no per-run
-    // styling within wrapped lines) so no marker symbols ever leak into print.
+    // see src/lib/export/format-markers.ts). Render block structure; in a
+    // chapters book inline emphasis is flattened to plain text (jsPDF has no
+    // per-run styling within wrapped lines) so no marker symbols ever leak
+    // into print. A book of entries lays its emphasis out itself, below.
     const writeLines = (txt: string, x: number, width: number) => {
       const lines = doc.splitTextToSize(txt, width);
       for (const line of lines) {
@@ -125,6 +126,57 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
         doc.text(line, x, y);
         y += lineSpacing;
       }
+    };
+    /** Bold and italic as the author set them, the way the Word file has them. `base` is the look of the block itself. */
+    const writeRuns = (runs: Run[], x: number, width: number, base = "normal") => {
+      if (!entryBook || !runs.some((r) => r.bold || r.italic)) return writeLines(runsToPlainText(runs), x, width);
+      const letters = runs.flatMap((r) => {
+        const bold = r.bold || base === "bold", italic = r.italic || base === "italic";
+        const look = bold && italic ? "bolditalic" : bold ? "bold" : italic ? "italic" : "normal";
+        return Array.from(r.text, (letter) => ({ letter, look }));
+      });
+      const pieces = (part: typeof letters) => part.reduce<{ text: string; look: string }[]>((out, { letter, look }) => {
+        if (out.at(-1)?.look === look) out.at(-1)!.text += letter;
+        else out.push({ text: letter, look });
+        return out;
+      }, []);
+      const widthOf = (part: typeof letters) => pieces(part).reduce((sum, p) => { doc.setFont(font, p.look); return sum + doc.getTextWidth(p.text); }, 0);
+      const writeLine = (part: typeof letters) => {
+        if (y > doc.internal.pageSize.getHeight() - margin) {
+          doc.addPage();
+          y = margin;
+        }
+        let at = x;
+        for (const p of pieces(part)) {
+          doc.setFont(font, p.look);
+          doc.text(p.text, at, y);
+          at += doc.getTextWidth(p.text);
+        }
+        y += lineSpacing;
+      };
+      let line: typeof letters = [], word: typeof letters = [];
+      const endWord = () => {
+        if (line.length && widthOf([...line, ...word]) > width) {
+          while (line.at(-1)?.letter === " ") line.pop();
+          writeLine(line);
+          line = [];
+        }
+        // A word wider than the page is broken where it runs out of room.
+        const tooWide = widthOf(word) > width;
+        for (const l of word) {
+          if (tooWide && line.length && widthOf([...line, l]) > width) { writeLine(line); line = []; }
+          line.push(l);
+        }
+        word = [];
+      };
+      for (const l of letters) {
+        if (l.letter === "\n") { endWord(); writeLine(line); line = []; }
+        else if (l.letter === " ") { endWord(); line.push(l); }
+        else word.push(l);
+      }
+      endWord();
+      writeLine(line);
+      doc.setFont(font, base);
     };
     if (chapter.kept) {
       for (const lines of keptParagraphs(chapter.content.content)) {
@@ -147,14 +199,14 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
         doc.setFont(font, "bold");
         doc.setFontSize(block.level === 2 ? 15 : 13);
         y += lineSpacing * 0.5;
-        writeLines(runsToPlainText(block.runs), margin, textWidth);
+        writeRuns(block.runs, margin, textWidth, "bold");
         doc.setFont(font, "normal");
         doc.setFontSize(fontSize);
         y += lineSpacing * 0.25;
       } else if (block.kind === "quote") {
         doc.setFont(font, "italic");
         for (const runs of block.paragraphs) {
-          writeLines(runsToPlainText(runs), margin + 24, textWidth - 48);
+          writeRuns(runs, margin + 24, textWidth - 48, "italic");
           y += lineSpacing * 0.25;
         }
         doc.setFont(font, "normal");
@@ -202,7 +254,7 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
           if (remaining) writeLines(remaining, margin, textWidth);
           y = Math.max(y, top + lineSpacing * 3);
         } else {
-          writeLines(text, margin, textWidth);
+          writeRuns(block.runs, margin, textWidth);
         }
         firstParagraph = false;
         y += style?.gap ?? lineSpacing * 0.5; // paragraph spacing

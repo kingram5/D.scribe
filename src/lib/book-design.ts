@@ -62,6 +62,8 @@ export interface BookDesign {
   page_style?: PageStyle | null;
   chapter_opening?: ChapterOpening | null;
   back_cover_hook?: string | null;
+  /** Set for a book of prayers, which prints by theme instead of by chapter. */
+  book_format?: string | null;
 }
 export function isPageStyle(value: unknown): value is PageStyle {
   return typeof value === "string" && Object.hasOwn(PAGE_STYLES, value);

@@ -10,6 +10,7 @@ const SPOKEN = "lord thank you for my mothers hands um spotted now and and never
 describe("the same prayer twice", () => {
   it("hears past fillers, stutters, capitals and punctuation", () => {
     expect(soundsLike("Um, the the Lord\u2019s house \u2014 mm-hmm.")).toEqual(["the", "lords", "house"]);
+    expect(soundsLike("4 chairs, 40 plates")).toEqual(["four", "chairs", "40", "plates"]);
     expect(pairs(book(SPOKEN, TYPED))).toEqual(["ab"]);
   });
   it("and past a few words heard wrong or changed", () => {

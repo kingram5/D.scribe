@@ -75,7 +75,7 @@ export function carefulCut(prompt: string): string {
   let before: [number, string][] = [];
   for (const m of prompt.matchAll(/^\[(\d+)\] (.*)$/gm)) {
     const [n, text] = [Number(m[1]), m[2]];
-    if (!from && /^(Lord|Father|God|Jesus|Thank you|Bless the cook)\b/.test(text)) {
+    if (!from && /^(Lord|Father|God|Jesus|Thank|Bless the cook)\b/.test(text)) {
       from = n;
       const talk = before.map(([, t]) => t).join(" ");
       const title = /(?:next|first) one is for (.+?)\.$/.exec(talk)?.[1] ?? "";

@@ -10,19 +10,21 @@
 export interface Comparable { id: string; words: string | null; keptBeside?: string[] | null }
 
 /** How alike two must be, from 0 to 1. Short ones need more: one word can be the whole difference. */
-export const ALIKE = 0.8;
+export const ALIKE = 0.75;
 export const ALIKE_SHORT = 0.92;
 const SHORT = 12;
 /** Or: nearly all of the shorter one is inside the other, which isn't more than twice as long. */
 const INSIDE = 0.92;
 
 const FILLERS = new Set("um umm uh uhh uhm er erm ah hm hmm mm mhm mmhmm".split(" "));
+// Transcription writes "4 chairs" where the author typed "four".
+const DIGITS = "zero one two three four five six seven eight nine ten eleven twelve".split(" ");
 const STOCK = new Set("lord god father jesus christ heavenly holy dear almighty amen name pray prayer thank thanks bless please you your we our i me my the a of to in for and this day".split(" "));
 
-/** The words as they sound: no capitals, punctuation, fillers or stutters. */
+/** The words as they sound: no capitals, punctuation, fillers or stutters, and small numbers as words. */
 export function soundsLike(text: string): string[] {
   const all = text.normalize("NFKC").toLowerCase().replace(/['\u2019\u2018]/g, "").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
-  return all.filter((w) => !FILLERS.has(w)).filter((w, i, kept) => w !== kept[i - 1]);
+  return all.map((w) => DIGITS[+w] ?? w).filter((w) => !FILLERS.has(w)).filter((w, i, kept) => w !== kept[i - 1]);
 }
 
 const countOf = (list: string[]) => list.reduce((m, w) => m.set(w, (m.get(w) ?? 0) + 1), new Map<string, number>());

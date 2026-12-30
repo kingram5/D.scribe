@@ -20,7 +20,7 @@ import { setGenerationBusy } from "@/lib/generation-guard";
 const barBtn: React.CSSProperties = { minHeight: 44, padding: "8px 14px", fontSize: 14, fontWeight: 600, borderRadius: 8, cursor: "pointer", whiteSpace: "nowrap", background: "#fff", border: "1px solid rgba(0,0,0,0.14)", color: "#4d463c", fontFamily: "var(--font-manrope), sans-serif" };
 const noteBox: React.CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 16px", marginBottom: 16, borderRadius: 12, background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.2)", color: "#7A3A0B", fontSize: 14, lineHeight: 1.5 };
 
-function usePhone(): boolean {
+export function usePhone(): boolean {
   const [phone, setPhone] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 768px)");

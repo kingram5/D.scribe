@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import EntryVerses from "@/components/entries/EntryVerses";
 import CreativeFreedomSlider from "@/components/ui/CreativeFreedomSlider";
 import GlassCard from "@/components/ui/GlassCard";
@@ -12,6 +13,7 @@ import { ENTRY, entries as countOf } from "@/lib/book-format";
 import { TONES, type EntryMode } from "@/lib/entries/draft";
 import type { DraftView } from "@/lib/entries/draft-server";
 import { setGenerationBusy } from "@/lib/generation-guard";
+import { usePhone } from "@/components/entries/EntryAnalysis";
 
 type Entry = DraftView["entries"][number];
 const SHOWN = 8;
@@ -33,6 +35,7 @@ async function read(res: Response): Promise<DraftView> {
 
 /** Step 5 for a book of prayers: keep the author's words or have them improved, the first 3, then the rest. */
 export default function EntryDraft({ projectId }: { projectId: string }) {
+  const phone = usePhone();
   const [view, setView] = useState<DraftView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -140,13 +143,25 @@ export default function EntryDraft({ projectId }: { projectId: string }) {
     return [...m.entries()];
   }, [view]);
 
-  const errorLine = error && <p role="alert" style={{ padding: "10px 14px", marginBottom: 16, fontSize: 14, lineHeight: 1.5, color: "#8E2B23", background: "rgba(179,53,44,0.07)", border: "1px solid rgba(179,53,44,0.25)", borderRadius: 10 }}>{error}</p>;
+  const errorLine = error && <p role="alert" style={{ padding: "10px 14px", marginBottom: phone && view ? 0 : 16, fontSize: 14, lineHeight: 1.5, color: "#8E2B23", background: "rgba(179,53,44,0.07)", border: "1px solid rgba(179,53,44,0.25)", borderRadius: 10 }}>{error}</p>;
   const shell = (children: React.ReactNode) => (
     <PageShell projectId={projectId} currentStep="generate">{children}{outOfInk && <InkUpgradeModal onClose={() => setOutOfInk(false)} />}</PageShell>
   );
   if (!view) return shell(error ? <div style={{ padding: "0 24px" }}>{errorLine}</div> : <Spinner />);
   if (!view.entries.length) return shell(<p style={{ padding: "24px 40px", fontSize: 15 }}>There are no {ENTRY.many} yet. Sort your words on the Analysis step first.</p>);
 
+  const gap = phone ? 0 : 20;
+  // On a phone these float above the bottom bar: the buttons that start the writing are far down the page.
+  const notices = (
+    <>
+      {errorLine}
+      {writing && (
+        <div role="status" data-testid="writing" style={{ padding: "12px 16px", marginBottom: gap, borderRadius: 12, background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.2)", color: "#7A3A0B", fontSize: 14, lineHeight: 1.5 }}>
+          <strong>{writing}</strong> Each one is saved as it&apos;s finished. If you leave, you can carry on later.
+        </div>
+      )}
+    </>
+  );
   const busy = saving || !!writing;
   const active = view.entries.find((e) => e.id === activeId) ?? view.entries[0];
   const nth = view.entries.filter((e) => e.theme === active.theme).findIndex((e) => e.id === active.id) + 1;
@@ -229,12 +244,7 @@ export default function EntryDraft({ projectId }: { projectId: string }) {
       </div>
 
       <GlassCard style={{ padding: "clamp(16px, 3vw, 32px)", alignSelf: "start", minWidth: 0 }}>
-        {errorLine}
-        {writing && (
-          <div role="status" data-testid="writing" style={{ padding: "12px 16px", marginBottom: 20, borderRadius: 12, background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.2)", color: "#7A3A0B", fontSize: 14, lineHeight: 1.5 }}>
-            <strong>{writing}</strong> Each one is saved as it&apos;s finished. If you leave, you can carry on later.
-          </div>
-        )}
+        {phone ? (error || writing) && createPortal(<div style={{ position: "fixed", left: 12, right: 12, bottom: 84, zIndex: 60 }}><div style={{ background: "#FDFCF8", borderRadius: 12, boxShadow: "0 10px 30px rgba(44,36,25,0.28)" }}>{notices}</div></div>, document.body) : notices}
 
         {review ? (
           <div ref={samplesTop} data-testid="first-ones" style={{ scrollMarginTop: 90 }}>

@@ -1,5 +1,6 @@
 import { verifiedEnrichments } from "@/lib/enrichment-policy";
 import { loadAnalysisGuidance } from "@/lib/analysis-moments-server";
+import { ENTRY_NOT_YET, isEntryBook } from "@/lib/book-format";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import {
@@ -60,6 +61,7 @@ export async function POST(req: NextRequest) {
     const { data: project } = await supabase
       .from("projects").select("*").eq("id", body.project_id).eq("user_id", user.id).single();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    if (isEntryBook(project)) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
 
     // #15 — never overwrite an existing foreword unless the user explicitly regenerates.
     if (!body.regenerate) {
@@ -170,6 +172,7 @@ export async function POST(req: NextRequest) {
 
   const project = projectRes.data;
   if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  if (isEntryBook(project)) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
 
   const transcripts = transcriptRes.data || [];
   const keyPoints = keyPointsRes.data || [];

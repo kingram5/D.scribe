@@ -1,3 +1,4 @@
+import { ENTRY_NOT_YET, isEntryBook } from "@/lib/book-format";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { ensureBalance } from "@/lib/ink";
@@ -65,8 +66,9 @@ export async function POST(req: NextRequest) {
     }
 
     const projectId = body.project_id;
-    const { data: project } = await db.from("projects").select("id").eq("id", projectId).eq("user_id", user.id).single();
+    const { data: project } = await db.from("projects").select("*").eq("id", projectId).eq("user_id", user.id).single();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    if (isEntryBook(project)) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
 
     const { data: live } = await db.from("pr_runs").select("*").eq("project_id", projectId)
       .not("status", "in", "(done,cancelled)").maybeSingle();

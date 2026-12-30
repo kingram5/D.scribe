@@ -117,6 +117,15 @@ describe("migration 039 in a real Postgres", () => {
     expect((await list()).map((r) => [r.title, r.theme, r.source_spans])).toEqual([["written", "Grief", null]]);
   });
 
+  it("adds one made by hand from leftover words, under the theme it was given", async () => {
+    await cut([{ title: "a" }, { title: "b" }]);
+    const [a, b] = await list();
+    await arrange([{ id: a.id, theme: "Grief" }, { id: b.id, theme: "Work" }]);
+    await db.query(`select add_entry($1,$2,'kept','Grief',$3,150)`, [book, DANA, JSON.stringify([span("kept")])]);
+    expect((await list()).map((r) => r.title)).toEqual(["a", "kept", "b"]);
+    await expect(db.query(`select add_entry($1,$2,'x',null,'[]',150)`, [book, EVE])).rejects.toThrow("not_an_entry_book");
+  });
+
   it("closes the gap when entries go, and does not offer their idea again", async () => {
     await cut(["a", "b", "c"].map((title) => ({ title })));
     const [, b] = await list();
@@ -130,10 +139,10 @@ describe("migration 039 in a real Postgres", () => {
   it("keeps browsers away from the functions, and the ideas behind row security", async () => {
     const r = await db.query<{ proname: string; a: boolean; s: boolean }>(
       `select proname, has_function_privilege('authenticated', oid, 'execute') a, has_function_privilege('service_role', oid, 'execute') s
-         from pg_proc where proname in ('save_entry_cut','arrange_entries','add_picked_ideas','remove_entries','regroup_entries','lock_entry_book')`);
-    expect(r.rows).toHaveLength(6);
+         from pg_proc where proname in ('save_entry_cut','arrange_entries','add_picked_ideas','add_entry','remove_entries','regroup_entries','lock_entry_book')`);
+    expect(r.rows).toHaveLength(7);
     expect(r.rows.every((f) => !f.a)).toBe(true);
-    expect(r.rows.filter((f) => f.s).map((f) => f.proname).sort()).toEqual(["add_picked_ideas", "arrange_entries", "remove_entries", "save_entry_cut"]);
+    expect(r.rows.filter((f) => f.s).map((f) => f.proname).sort()).toEqual(["add_entry", "add_picked_ideas", "arrange_entries", "remove_entries", "save_entry_cut"]);
     expect((await one<{ relrowsecurity: boolean }>(`select relrowsecurity from pg_class where relname='entry_ideas'`)).relrowsecurity).toBe(true);
   });
 

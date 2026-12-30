@@ -8,6 +8,7 @@
  * interview Sonnet 5 -> revise Opus 5.5 -> final check Sonnet 5.
  */
 
+import { ENTRY_NOT_YET, isEntryBook } from "@/lib/book-format";
 import { loadAnalysisGuidance } from "@/lib/analysis-moments-server";
 import { createServerClient } from "@/lib/supabase";
 import { recordInkUsage, type InkOperation } from "@/lib/ink";
@@ -71,6 +72,7 @@ export async function loadChapterContext(db: Db, userId: string, chapterId: stri
   if (!chapter) throw new StepError("Chapter not found", 404);
   const { data: project } = await db.from("projects").select("*").eq("id", chapter.project_id).eq("user_id", userId).single();
   if (!project) throw new StepError("Project not found", 404);
+  if (isEntryBook(project)) throw new StepError(ENTRY_NOT_YET, 409);
 
   const [transcripts, keyPoints, prev, latest, memory] = await Promise.all([
     db.from("transcripts").select("id, full_text, segments, speaker_map").eq("project_id", chapter.project_id),

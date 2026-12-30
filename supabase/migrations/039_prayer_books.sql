@@ -176,6 +176,21 @@ begin
 end;
 $$ language plpgsql security definer set search_path = public, pg_temp;
 
+-- One entry made by hand from words the cut left over.
+create or replace function public.add_entry(p_project_id uuid, p_user_id uuid, p_title text, p_theme text, p_spans jsonb, p_target_words integer)
+returns uuid as $$
+declare v_id uuid; v_next integer;
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  select greatest(coalesce(max(chapter_number), 0), 0) + 1 into v_next from chapters where project_id = p_project_id;
+  insert into chapters (project_id, chapter_number, sort_order, title, summary, key_point_ids, target_word_count, status, theme, source_spans)
+  values (p_project_id, v_next, v_next, p_title, '', '[]'::jsonb, p_target_words, 'outlined', nullif(btrim(p_theme), ''), p_spans)
+  returning id into v_id;
+  perform regroup_entries(p_project_id);
+  return v_id;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
 -- Take entries out. Their words are still in the recording and show as leftover.
 -- An idea that became one of them is not offered again.
 create or replace function public.remove_entries(p_project_id uuid, p_user_id uuid, p_ids uuid[])
@@ -196,10 +211,12 @@ revoke execute on function public.regroup_entries(uuid) from public, anon, authe
 revoke execute on function public.save_entry_cut(uuid, uuid, uuid, jsonb, integer) from public, anon, authenticated;
 revoke execute on function public.arrange_entries(uuid, uuid, jsonb) from public, anon, authenticated;
 revoke execute on function public.add_picked_ideas(uuid, uuid, integer) from public, anon, authenticated;
+revoke execute on function public.add_entry(uuid, uuid, text, text, jsonb, integer) from public, anon, authenticated;
 revoke execute on function public.remove_entries(uuid, uuid, uuid[]) from public, anon, authenticated;
 grant execute on function public.save_entry_cut(uuid, uuid, uuid, jsonb, integer) to service_role;
 grant execute on function public.arrange_entries(uuid, uuid, jsonb) to service_role;
 grant execute on function public.add_picked_ideas(uuid, uuid, integer) to service_role;
+grant execute on function public.add_entry(uuid, uuid, text, text, jsonb, integer) to service_role;
 grant execute on function public.remove_entries(uuid, uuid, uuid[]) to service_role;
 
 notify pgrst, 'reload schema';

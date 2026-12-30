@@ -1,3 +1,4 @@
+import { ENTRY_NOT_YET, isEntryBook } from "@/lib/book-format";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
@@ -42,6 +43,7 @@ export async function POST(req: NextRequest) {
   }
 
   const project = projectRes.data;
+  if (isEntryBook(project)) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
   const existingChapters = chaptersRes.data || [];
   const allKeyPoints = keyPointsRes.data || [];
 

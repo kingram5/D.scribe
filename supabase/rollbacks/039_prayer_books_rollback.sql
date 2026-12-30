@@ -1,6 +1,7 @@
 -- Rollback for 039_prayer_books.sql. Take the code that uses it off the site first.
 -- LOSES: every book's format, the themes, which words of a recording belong to
 -- which entry, and the ideas. The entries themselves stay, as ordinary chapters.
+drop function if exists public.add_entry(uuid, uuid, text, text, jsonb, integer);
 drop function if exists public.remove_entries(uuid, uuid, uuid[]);
 drop function if exists public.add_picked_ideas(uuid, uuid, integer);
 drop function if exists public.arrange_entries(uuid, uuid, jsonb);

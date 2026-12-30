@@ -4,6 +4,7 @@ import {
   isChapterOpening,
   type BookDesign,
 } from "@/lib/book-design";
+import { scriptureCredits } from "@/lib/quote-notes";
 import { Chapter, ChapterContent } from "@/types";
 import { parseBlocks, runsToPlainText } from "./format-markers";
 
@@ -45,6 +46,15 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
   if (author) {
     doc.setFontSize(16);
     doc.text(author, pageWidth / 2, 350, { align: "center" });
+  }
+
+  // Bible publishers' credits, only when the book quotes them.
+  const credits = scriptureCredits(chapters.map((c) => c.content?.content ?? "").join("\n"));
+  if (credits.length) {
+    doc.addPage();
+    doc.setFont(font, "normal");
+    doc.setFontSize(9);
+    doc.text(doc.splitTextToSize(credits.join("\n\n"), textWidth) as string[], margin, margin + 9);
   }
 
   // Chapters

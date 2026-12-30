@@ -12,6 +12,14 @@ export function isResearchRateLimited(hourCount: number, dayCount: number): bool
   return hourCount >= RESEARCH_HOUR_CAP || dayCount >= RESEARCH_DAY_CAP;
 }
 
+/**
+ * Marks research_items rows that back a quote found by "Find Enrichment Quotes"
+ * (stored in `themes`, so no new column). They hold the quote's source page and
+ * are kept out of T.H.E.O.'s research list, its 30-row cap and its panel.
+ */
+export const LOOKUP_THEME = "quote-lookup";
+export const isLookupRow = (row: { themes?: string[] | null }): boolean => !!row.themes?.includes(LOOKUP_THEME);
+
 export type ResearchKind = "quote" | "stat" | "reference";
 
 export interface ResearchItem {

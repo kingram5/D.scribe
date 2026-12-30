@@ -57,5 +57,7 @@ export interface Enrichment {
   source_type: "book" | "article" | "scripture" | "speech" | "research";
   relevance_note: string;
   included: boolean;
+  /** Where the quote was found. Added by /api/enrich from its saved source. */
+  source_url?: string;
   created_at: string;
 }

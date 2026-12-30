@@ -4,6 +4,7 @@ import {
   isChapterOpening,
   type BookDesign,
 } from "@/lib/book-design";
+import { scriptureCredits } from "@/lib/quote-notes";
 import { Chapter, ChapterContent } from "@/types";
 import { parseBlocks } from "./format-markers";
 
@@ -55,6 +56,15 @@ export async function generateDOCX(options: ExportOptions): Promise<Buffer> {
         alignment: AlignmentType.CENTER,
         children: [new TextRun({ text: author, size: 32, font })],
       }),
+    );
+  }
+
+  // Bible publishers' credits, only when the book quotes them.
+  const credits = scriptureCredits(chapters.map((c) => c.content?.content ?? "").join("\n"));
+  if (credits.length) {
+    children.push(
+      new Paragraph({ children: [new PageBreak()] }),
+      ...credits.map((credit) => new Paragraph({ spacing: { after: 160 }, children: [new TextRun({ text: credit, size: 18, font })] })),
     );
   }
 

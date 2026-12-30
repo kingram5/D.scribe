@@ -7,6 +7,8 @@ import dynamic from "next/dynamic";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
 import QuoteHeart from "@/components/ui/QuoteHeart";
+import { QuoteSource, ScriptureCredits } from "@/components/ui/QuoteNotes";
+import { QUOTE_SEARCH_INK } from "@/lib/quote-notes";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
@@ -43,10 +45,10 @@ export default function OutlinePage() {
       if (res.ok) {
         const data = await res.json();
         setEnrichments((prev) => ({ ...prev, [chapterId]: data }));
-        if (!data.length) setEnrichError("No verified quotes are available for this chapter yet.");
+        if (!data.length) setEnrichError("No quotes were found for this chapter. Nothing was charged.");
       } else {
         const e = await res.json().catch(() => ({}));
-        setEnrichError(e.error || `Couldn't find quotes (error ${res.status}). Try again.`);
+        setEnrichError(e.message || e.error || `Couldn't find quotes (error ${res.status}). Try again.`);
       }
     } catch {
       setEnrichError("Couldn't reach the server. Check your connection and try again.");
@@ -228,8 +230,8 @@ export default function OutlinePage() {
                 {enriching === activeEnrichChapter
                   ? "Finding quotes..."
                   : activeChapterEnrichments.length > 0
-                    ? "Refresh Quotes"
-                    : "Find Enrichment Quotes"}
+                    ? `Refresh Quotes (${QUOTE_SEARCH_INK} Ink)`
+                    : `Find Enrichment Quotes (${QUOTE_SEARCH_INK} Ink)`}
               </button>
 
               {enrichError && (
@@ -267,9 +269,11 @@ export default function OutlinePage() {
                         <span style={{ display: "block", fontSize: 11, color: "rgba(255,255,255,0.4)", marginTop: 2 }}>
                           {e.relevance_note}
                         </span>
+                        <QuoteSource quote={e} color="rgba(255,255,255,0.6)" />
                       </span>
                     </label>
                   ))}
+                  <ScriptureCredits text={activeChapterEnrichments.map((e) => e.source_title).join("\n")} color="rgba(255,255,255,0.45)" />
                 </div>
               )}
             </div>

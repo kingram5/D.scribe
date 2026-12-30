@@ -2,6 +2,7 @@ import { askClaudeLite, cleanJson } from "@/lib/claude-lite";
 import {
   filterGroundedItems,
   idsToEvict,
+  isLookupRow,
   normalizeResearchText,
   parseAssessPlan,
   parseExtractedItems,
@@ -79,12 +80,12 @@ export async function persistResearchItems(input: {
   const supabase = createServerClient();
   const { data: existing } = await supabase
     .from("research_items")
-    .select("id, text, created_at")
+    .select("id, text, themes, created_at")
     .eq("project_id", input.projectId)
     .eq("user_id", input.userId)
     .eq("status", "active");
 
-  const existingNormalized = new Set((existing ?? []).map((row) => normalizeResearchText(row.text)));
+  const existingNormalized = new Set((existing ?? []).filter((row) => !isLookupRow(row)).map((row) => normalizeResearchText(row.text)));
   const fresh = input.items.filter((item) => shouldInsertNormalized(item.text, existingNormalized));
   for (const item of fresh) existingNormalized.add(normalizeResearchText(item.text));
 
@@ -108,12 +109,14 @@ export async function persistResearchItems(input: {
 
   const { data: after } = await supabase
     .from("research_items")
-    .select("id, created_at")
+    .select("id, themes, created_at")
     .eq("project_id", input.projectId)
     .eq("user_id", input.userId)
     .eq("status", "active");
 
-  const evict = idsToEvict(after ?? [], RESEARCH_CORPUS_CAP);
+  // Rows behind looked-up quotes are not research: retiring one would silently
+  // remove a quote the writer picked, so they neither count nor get evicted.
+  const evict = idsToEvict((after ?? []).filter((row) => !isLookupRow(row)), RESEARCH_CORPUS_CAP);
   if (evict.length > 0) {
     await supabase
       .from("research_items")

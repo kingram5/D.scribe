@@ -53,8 +53,8 @@ describe("estimateInkCost", () => {
     expect(estimateInkCost("research")).toBe(3);
   });
 
-  it("returns 1 for enrich (cheapest op)", () => {
-    expect(estimateInkCost("enrich")).toBe(1);
+  it("returns the flat 3 Ink price for enrich", () => {
+    expect(estimateInkCost("enrich")).toBe(3);
   });
 });
 

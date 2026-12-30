@@ -15,8 +15,8 @@ export const DOCUMENT_LIMITS = {
    * (full_text and segments) and Vercel stops a body at about 4.5 MB.
    */
   maxTextBytes: 1_000_000,
-  /** Everything in one book, for the same reason: the project loads as one reply. */
-  maxProjectWords: 300_000,
+  /** Every transcript in one book, as stored: the project's pages load them in one reply. */
+  maxProjectBytes: 4_000_000,
 } as const;
 
 export const TOO_LONG = "is too long to add in one go. Split it into files of about 150,000 words or less.";

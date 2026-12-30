@@ -14,6 +14,8 @@ export interface PdfLine {
   /** Baseline, measured up from the bottom of the page. */
   y: number;
   size: number;
+  /** The file itself has a space after this line's last letter. */
+  spaced?: boolean;
 }
 export interface PdfPage {
   width: number;
@@ -22,13 +24,15 @@ export interface PdfPage {
 
 const MAX_PAGES = 3000;
 const MAX_MS = 120_000;
+/** Finding out which wordless pages are pictures means decoding them, so only for so long. */
+const MAX_PICTURE_MS = 15_000;
 
 type Item = { str: string; transform: number[]; width: number; height: number; hasEOL: boolean };
 
 export function itemsToLines(items: Item[]): PdfLine[] {
   const lines: PdfLine[] = [];
   let cur: PdfLine | null = null;
-  const end = () => { if (cur?.text.trim()) lines.push({ ...cur, text: cur.text.trimEnd() }); cur = null; };
+  const end = () => { if (cur?.text.trim()) lines.push({ ...cur, text: cur.text.trimEnd(), spaced: /\s$/.test(cur.text) }); cur = null; };
   for (const it of items) {
     if (it.str) {
       const [, , c, d, x, y] = it.transform;
@@ -47,19 +51,28 @@ export function itemsToLines(items: Item[]): PdfLine[] {
   return lines;
 }
 
-/** Page numbers and running titles: the same line, at the same height, at the edge of page after page. */
+const PAGE_NUMBER = /^(?:page\s*)?[-\u2013\u2014|\s]*\d+[-\u2013\u2014|\s]*(?:(?:of|\/)\s*\d+)?$/i;
+
+/**
+ * Page numbers and running titles, printed at the same height on page after
+ * page. Only a bare page number, or a line in smaller type than the book, is
+ * taken out: "Day 1", "Day 2" or "Dear Sarah," opening every page is the
+ * author's own words and stays.
+ */
 export function dropRunningLines(pages: PdfPage[]): PdfPage[] {
   let out = pages;
+  const bodySize = quantile(pages.flatMap((p) => p.lines.map((l) => l.size)), 0.5);
+  const isFurniture = (l: PdfLine) => PAGE_NUMBER.test(l.text.trim()) || l.size < bodySize * 0.95;
   for (const edge of ["first", "last"] as const) {
     for (let pass = 0; pass < 2; pass++) {
       const at = (p: PdfPage) => (edge === "first" ? p.lines[0] : p.lines[p.lines.length - 1]);
       const key = (l: PdfLine) => `${Math.round(l.y / 3)}|${l.text.replace(/\d+/g, "#").trim()}`;
       const seen = new Map<string, number>();
-      for (const p of out) { const l = at(p); if (l && p.lines.length > 1) seen.set(key(l), (seen.get(key(l)) ?? 0) + 1); }
+      for (const p of out) { const l = at(p); if (l && p.lines.length > 1 && isFurniture(l)) seen.set(key(l), (seen.get(key(l)) ?? 0) + 1); }
       const need = Math.max(3, out.length * 0.3);
       out = out.map((p) => {
         const l = at(p);
-        return l && p.lines.length > 1 && (seen.get(key(l)) ?? 0) >= need ? { ...p, lines: p.lines.filter((x) => x !== l) } : p;
+        return l && p.lines.length > 1 && isFurniture(l) && (seen.get(key(l)) ?? 0) >= need ? { ...p, lines: p.lines.filter((x) => x !== l) } : p;
       });
     }
   }
@@ -67,6 +80,27 @@ export function dropRunningLines(pages: PdfPage[]): PdfPage[] {
 }
 
 const quantile = (v: number[], q: number) => [...v].sort((a, b) => a - b)[Math.floor((v.length - 1) * q)] ?? 0;
+
+/** Put a wrapped line back after the one above: a space, unless the printer broke inside a word. */
+function joinWrapped(above: string, below: string, spaced: boolean, wholeWords: Set<string>): string {
+  // Soft hyphen: only ever shown where a word is split.
+  if (above.endsWith("\u00AD")) return above.slice(0, -1) + below;
+  const split = /([\p{L}\p{N}]+)[-\u2010\u2011]$/u.exec(above);
+  if (split) {
+    // "bap-" + "tism": one word if the book also prints it whole. Otherwise the hyphen stays.
+    const rest = /^\p{Ll}+/u.exec(below)?.[0];
+    if (rest && wholeWords.has((split[1] + rest).toLowerCase())) return above.slice(0, -1) + below;
+    // "first- and second-hand"
+    if (!spaced && !/^(?:and|or|to)\b/.test(below)) return above + below;
+  }
+  if (spaced) return `${above} ${below}`;
+  // "him\u2014not" closes up; "him \u2014 not" keeps its space.
+  if (/\S[\u2014\u2013]$/.test(above) || /^[\u2014\u2013]\S/.test(below)) return above + below;
+  // Chinese and Japanese put no spaces between words.
+  const cjk = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\u3000-\u303F\uFF00-\uFFEF]/u;
+  if (cjk.test(above.slice(-1)) && cjk.test(below[0])) return above + below;
+  return `${above} ${below}`;
+}
 
 export function linesToText(rawPages: PdfPage[]): string {
   const pages = dropRunningLines(rawPages);
@@ -113,23 +147,16 @@ export function linesToText(rawPages: PdfPage[]): string {
       const apart = !newFlow && (gap > lineGap * 1.25 || Math.max(line.size / prev.size, prev.size / line.size) > 1.15);
 
       if (apart) {
-        out += "\n\n";
+        out += "\n\n" + line.text;
         wrapped = false;
       } else if (meant || indented) {
-        out += wrapped || prev.text.length > 80 || line.text.length > 80 ? "\n\n" : "\n";
-        if (out.endsWith("\n\n")) wrapped = false;
+        const paragraph = wrapped || prev.text.length > 80 || line.text.length > 80;
+        out += (paragraph ? "\n\n" : "\n") + line.text;
+        if (paragraph) wrapped = false;
       } else {
         wrapped = true;
-        const split = /(\p{L}+)[-\u2010\u00AD]$/u.exec(out);
-        const rest = /^\p{Ll}+/u.exec(line.text)?.[0];
-        if (split && rest) {
-          // "bap-" + "tism": one word if the book also prints it whole. Otherwise the hyphen stays.
-          if (out.endsWith("\u00AD") || joined.has((split[1] + rest).toLowerCase())) out = out.slice(0, -1);
-        } else if (!/[\u2014\u2013]$/.test(out)) {
-          out += " ";
-        }
+        out = joinWrapped(out, line.text, !!prev.spaced, joined);
       }
-      out += line.text;
       prev = line;
       prevPage = page;
     });
@@ -145,7 +172,7 @@ export async function readPdf(bytes: Uint8Array): Promise<{ text: string; skippe
   const thread = typeof window === "undefined" ? null
     : new Worker(new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url), { type: "module" });
   const worker = thread ? new pdfjs.PDFWorker({ port: thread as unknown as null }) : undefined;
-  const task = pdfjs.getDocument({ data: bytes, worker, verbosity: 0, disableFontFace: true, useSystemFonts: false, useWasm: false, enableXfa: false });
+  const task = pdfjs.getDocument({ data: bytes, worker, verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, useWasm: false, enableXfa: false });
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooSlow = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new DocumentError("damaged")), MAX_MS); });
@@ -167,6 +194,7 @@ async function readPages(pdfjs: PdfJs, opening: ReturnType<PdfJs["getDocument"]>
   if (doc.numPages > MAX_PAGES) throw new DocumentError("too_long");
   const pictures = new Set<number>([pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject]);
   const pages: PdfPage[] = [];
+  const wordless: number[] = [];
   const skippedPages: number[] = [];
   let chars = 0;
   for (let n = 1; n <= doc.numPages; n++) {
@@ -176,7 +204,16 @@ async function readPages(pdfjs: PdfJs, opening: ReturnType<PdfJs["getDocument"]>
     pages.push({ width: page.getViewport({ scale: 1 }).width, lines });
     chars += lines.reduce((s, l) => s + l.text.length, 0);
     if (chars > DOCUMENT_LIMITS.maxTextBytes) throw new DocumentError("too_long");
-    if (!lines.length && (await page.getOperatorList()).fnArray.some((f) => pictures.has(f))) skippedPages.push(n);
+    if (!lines.length) wordless.push(n);
+    page.cleanup();
+  }
+  const until = Date.now() + MAX_PICTURE_MS;
+  for (const n of wordless) {
+    // A file with no words at all needs only one picture to be called a scan.
+    if (!chars && skippedPages.length) break;
+    if (Date.now() > until) { skippedPages.push(n); continue; }
+    const page = await doc.getPage(n);
+    if ((await page.getOperatorList()).fnArray.some((f) => pictures.has(f))) skippedPages.push(n);
     page.cleanup();
   }
   if (!chars) throw new DocumentError(skippedPages.length ? "scanned" : "empty");

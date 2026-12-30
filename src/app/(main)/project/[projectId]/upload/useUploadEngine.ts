@@ -63,7 +63,7 @@ export function useUploadEngine(projectId: string) {
   const [files, setFiles] = useState<File[]>([]);
   // A recording is a source too, but it belongs to the recorder that created
   // it. Keeping it out of `files` prevents a finished recording from jumping
-  // into the separate "Audio files" card and looking as though the app lost it.
+  // into the separate "Your files" card and looking as though the app lost it.
   const [recordings, setRecordings] = useState<File[]>([]);
   // Sources already transcribed. Tracked by File, not by name: phones hand out
   // the same name for different files.
@@ -189,7 +189,7 @@ export function useUploadEngine(projectId: string) {
         };
 
         recorder.onstop = () => {
-          // Keep finished clips where they were made. The Audio Files card is
+          // Keep finished clips where they were made. The Your Files card is
           // for picked/dropped files; recording belongs to the Record card.
           let finished: File | null = null;
           if (chunksRef.current.length > 0) {
@@ -271,11 +271,11 @@ export function useUploadEngine(projectId: string) {
     });
   }, [stopRecording]);
 
-  const addFiles = useCallback(async (picked: File[]) => {
+  const addFiles = useCallback(async (picked: File[], dropped = false) => {
     if (picked.length === 0) return;
     setFileNotes([]);
     for (const file of picked) {
-      const kind = fileKind(file);
+      const kind = fileKind(file, dropped);
       if ("audio" in kind) {
         setFiles((prev) => [...prev, file]);
         continue;
@@ -298,7 +298,7 @@ export function useUploadEngine(projectId: string) {
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    void addFiles(Array.from(e.dataTransfer.files));
+    void addFiles(Array.from(e.dataTransfer.files), true);
   }, [addFiles]);
 
   const handleFileInput = useCallback(

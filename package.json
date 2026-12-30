@@ -41,7 +41,7 @@
     "linkify-it": "^6.1.0",
     "nanoid": "^6.0.1",
     "next": "15.5.25",
-    "pdfjs-dist": "6.5.438",
+    "pdfjs-dist": "5.4.624",
     "pg": "^8.23.0",
     "pino": "^10.3.1",
     "pino-pretty": "^13.1.3",

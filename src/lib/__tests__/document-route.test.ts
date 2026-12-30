@@ -96,7 +96,7 @@ describe("POST /api/document", () => {
   });
 
   it("stops a book growing past what its pages can load", async () => {
-    db.rows.transcripts.push({ id: "old", project_id: "p1", word_count: 299_900 });
+    db.rows.transcripts.push({ id: "old", project_id: "p1", full_text: "é".repeat(999_000), segments: [{ text: "é".repeat(999_000) }] });
     const res = await send();
     expect(res.status).toBe(413);
     expect((await res.json()).error).toContain("second book");

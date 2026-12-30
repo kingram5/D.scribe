@@ -38,8 +38,8 @@ export async function POST(req: NextRequest) {
   const { data: project } = await db.from("projects").select("id").eq("id", project_id).eq("user_id", user.id).single();
   if (!project) return fail("Project not found", 404);
 
-  const { data: existing } = await db.from("transcripts").select("word_count").eq("project_id", project_id);
-  if ((existing ?? []).reduce((n, t) => n + (t.word_count ?? 0), words) > DOCUMENT_LIMITS.maxProjectWords) {
+  const { data: existing } = await db.from("transcripts").select("full_text, segments").eq("project_id", project_id);
+  if (byteLength(JSON.stringify([...(existing ?? []), { full_text: fullText, segments }])) > DOCUMENT_LIMITS.maxProjectBytes) {
     return fail("This book already holds about as many words as it can. Start a second book for the rest.", 413);
   }
 

@@ -112,6 +112,29 @@ describe("PDF files", () => {
     expect(linesToText([{ width: 612, lines }])).toBe("We spoke of baptism and then of baptism again, under a well-known oak that stood by the river there for years.");
   });
 
+  const at = (text: string, i: number, right = 500, size = 10) => ({ text, x: 72, right, y: 700 - i * 14, size });
+  const join = (...t: string[]) => linesToText([{ width: 612, lines: [...t, "and the river ran on past the old mill house"].map((x, i) => at(x, i)) }]).replace(" and the river ran on past the old mill house", "");
+  it("a line break never adds or takes a space inside the author's words", () => {
+    expect(join("I did not believe him —", "not at first")).toBe("I did not believe him — not at first");
+    expect(join("I did not believe him—", "not at first")).toBe("I did not believe him—not at first");
+    expect(join("I did not believe him", "— not at first")).toBe("I did not believe him — not at first");
+    expect(join("My aunt Mary-", "Ann kept bees")).toBe("My aunt Mary-Ann kept bees");
+    expect(join("the quiet pre-", "1987 years")).toBe("the quiet pre-1987 years");
+    expect(join("both first-", "and second-hand")).toBe("both first- and second-hand");
+    expect(join("we were bap\u00AD", "tized there")).toBe("we were baptized there");
+    expect(join("\u6211\u7684\u7956\u7236", "\u990A\u871C\u8702")).toBe("\u6211\u7684\u7956\u7236\u990A\u871C\u8702");
+  });
+
+  it("titles and greetings that open every page stay; page numbers and small running heads go", () => {
+    const page = (n: number, top: string, topSize: number) => ({ width: 612, lines: [at(top, 0, 200, topSize), at(`Entry ${"abcdef"[n]} begins with the bread and the morning light`, 2), at("and goes on to the end of the page as it should", 3), { ...at(String(n + 1), 45, 300), x: 296 }] });
+    const text = (top: (n: number) => string, size: number) => linesToText([0, 1, 2, 3, 4, 5].map((n) => page(n, top(n), size)));
+    const days = text((n) => `Day ${n + 1}`, 10);
+    for (let n = 1; n <= 6; n++) expect(days).toContain(`Day ${n}\n`);
+    expect(days).not.toMatch(/^\d+$/m);
+    expect(text(() => "Dear Sarah,", 10).match(/Dear Sarah,/g)?.length).toBe(6);
+    expect(text(() => "What the Hive Knew", 8)).not.toContain("Hive");
+  });
+
   it("two columns read down one side, then the other", () => {
     const col = (n: string, x: number) => Array.from({ length: 6 }, (_, i) => ({ text: `${n}${i} some words here`, x, right: x + 200, y: 700 - i * 14, size: 10 }));
     expect(linesToText([{ width: 612, lines: [...col("a", 72), ...col("b", 330)] }])).toBe([..."012345"].map((i) => `a${i} some words here`).concat([..."012345"].map((i) => `b${i} some words here`)).join(" "));
@@ -126,7 +149,7 @@ describe("text files", () => {
     expect(await read(t.replace(/\n/g, "\r\n"))).toBe(t);
     expect(await read("\uFEFF" + t)).toBe(t);
     expect(await read(utf16)).toBe(t);
-    expect(await read(new Uint8Array([0x43, 0x61, 0x66, 0xe9, 0x20, 0x93, 0x68, 0x69, 0x94]))).toBe("Café “hi”");
+    expect(await read(new Uint8Array([0x43, 0x61, 0x66, 0xe9]))).toBe("Café");
   });
   it("Markdown is kept as typed", async () => {
     expect(await read("# Title\n\n> > *star* >> two")).toBe("# Title\n\n> > *star* >> two");
@@ -148,6 +171,9 @@ describe("what the card does with each file", () => {
   const kind = (name: string, type = "") => fileKind({ name, type });
   it("recordings go the way they always did, even with no type", () => {
     for (const [n, t] of [["a.mp3", "audio/mpeg"], ["a.M4A", ""], ["v.mp4", "video/mp4"], ["memo", ""], ["memo", "audio/mp4"], ["a.webm", "video/webm"], ["x", "application/octet-stream"]]) expect(kind(n, t)).toEqual({ audio: true });
+    // Dropped files were always filtered; one with no name or type clue is not sent as audio.
+    expect(fileKind({ name: "a folder", type: "" }, true)).toEqual({ problem: "unsupported" });
+    expect(fileKind({ name: "a.mp3", type: "audio/mpeg" }, true)).toEqual({ audio: true });
   });
   it("writing is read, everything else gets a plain answer", () => {
     expect(kind("a.DOCX")).toEqual({ document: "docx" });

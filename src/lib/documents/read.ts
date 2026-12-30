@@ -18,7 +18,7 @@ const PICTURE_EXT = /^(jpe?g|png|heic|heif|webp|gif|tiff?|bmp|svg)$/;
 const OTHER_EXT = /^(rtf|odt|pages|epub|html?|xlsx?|pptx?|csv|zip|key|numbers|json|docm|dotx?|wps|gdoc)$/;
 
 /** Phones often report no type at all, so the name decides first. */
-export function fileKind(file: Pick<File, "name" | "type">): FileKind {
+export function fileKind(file: Pick<File, "name" | "type">, dropped = false): FileKind {
   const ext = /\.([a-z0-9]+)$/i.exec(file.name)?.[1].toLowerCase() ?? "";
   const type = file.type.split(";")[0].toLowerCase();
   if (AUDIO_EXT.test(ext)) return { audio: true };
@@ -28,8 +28,9 @@ export function fileKind(file: Pick<File, "name" | "type">): FileKind {
   if (type.startsWith("audio/") || type.startsWith("video/")) return { audio: true };
   if (Object.hasOwn(BY_MIME, type)) return { document: BY_MIME[type] };
   if (OTHER_EXT.test(ext) || (type && type !== "application/octet-stream")) return { problem: "unsupported" };
-  // No clue from the phone: treated as a recording, as it always was.
-  return { audio: true };
+  // No clue at all. Picked: treated as a recording, as it always was. Dropped:
+  // never was one (it could be a folder), so say so.
+  return dropped ? { problem: "unsupported" } : { audio: true };
 }
 
 const starts = (b: Uint8Array, ...sig: number[]) => sig.every((v, i) => b[i] === v);

@@ -110,7 +110,7 @@ async function findVerses(picks: Record<string, unknown>[], input: LookupInput, 
     if (!ref) { dropped.push({ what, why: "not a verse reference" }); continue; }
     if (taken.some((t) => versesOverlap(t, ref))) { dropped.push({ what, why: "already shown in this book" }); continue; }
     const verse = await lookUpVerse(ref, translation);
-    if (!verse) { dropped.push({ what, why: `no such passage in the ${translation}, or too long` }); continue; }
+    if (!verse) { dropped.push({ what, why: `no such passage in the ${translation}, too long, or starts mid-sentence` }); continue; }
     taken.push(ref);
     out.push({ ...verse, source_type: "scripture", relevance_note: str(pick.relevance_note), saved: false });
   }

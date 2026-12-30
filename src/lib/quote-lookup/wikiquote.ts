@@ -53,14 +53,17 @@ export function parseWikiquote(title: string, wikitext: string): WikiPage {
     // are left with might not be what was said.
     if (/\{\{(?!w\|)/i.test(raw)) return;
     const heading = [...path].reverse().find((h) => !GENERIC_HEADING.test(h));
-    // A note only counts as a citation when it carries a year or a page. Others
-    // are remarks or translations. With no work named at all, a year is a must.
-    const cite = cited.find((n) => /\d|^(?:ch|chapter|act|book|bk|vol|part)\b/i.test(n) && !/^(?:variant|compare|cf\b|see\b|note\b|context|translation|original)/i.test(n));
-    const source = heading ? [heading, cite].filter(Boolean).join(", ") : cite && /\b1\d{3}\b|\b20\d{2}\b/.test(cite) ? cite : "";
-    if (!source) return; // no citation, no quote
     // Some pages put the date after the words: "... (16 October 1939)".
     const dated = text.match(/^(.*[.!?"\u201d])\s*\(([^()]*\b\d{4})\)$/);
-    page.good.push({ text: dated ? dated[1] : text, source: dated ? `${source}, ${dated[2]}` : source, section: path.join(" > ") });
+    // Every quote needs its OWN citation. Sitting under a book's heading proves
+    // nothing: "It is never too late to be what you might have been" is not in
+    // Middlemarch, yet the page files it there with no chapter (12/29).
+    // A note only counts when it carries a year, page or chapter. Others are
+    // remarks or translations. With no work named at all, a year is a must.
+    const cite = cited.find((n) => /\d|^(?:ch|chapter|act|book|bk|vol|part)\b/i.test(n) && !/^(?:variant|compare|cf\b|see\b|note\b|context|translation|original)/i.test(n));
+    const own = [cite, dated?.[2]].filter(Boolean).join(", ");
+    if (!own || (!heading && !/\b1\d{3}\b|\b20\d{2}\b/.test(own))) return; // no citation, no quote
+    page.good.push({ text: dated ? dated[1] : text, source: heading ? `${heading}, ${own}` : own, section: path.join(" > ") });
   };
 
   for (const line of wikitext.split("\n")) {

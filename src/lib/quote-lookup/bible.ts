@@ -77,6 +77,8 @@ export async function lookUpVerse(ref: VerseRef, translation: StoredTranslation)
     : (await import(`../../data/bible/bsb/${ref.book}.json`)).default) as (string | null)[][];
   const verses = chapters[ref.chapter - 1]?.slice(ref.from - 1, ref.to) ?? [];
   if (verses.length !== ref.to - ref.from + 1 || verses.some((v) => !v)) return null;
+  // Starts mid-sentence ("and a woman there had been..."), so it can't stand alone.
+  if (/^[^A-Za-z]*[a-z]/.test(verses[0] ?? "")) return null;
   const { dir, name } = TEXTS[translation];
   const range = ref.to > ref.from ? `${ref.from}-${ref.to}` : `${ref.from}`;
   return {

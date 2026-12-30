@@ -1,19 +1,22 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({
   sources: [] as Record<string, unknown>[], candidates: [] as Record<string, unknown>[], existing: [] as Record<string, unknown>[],
   inserts: [] as Record<string, unknown>[], updates: [] as Record<string, unknown>[], sourceError: false, owner: "user",
   model: vi.fn(), bill: vi.fn(), filters: [] as [string, string, unknown][],
+  quotes: [] as Record<string, unknown>[], sourceRows: [] as Record<string, unknown>[], deletes: [] as string[], insertError: false,
 }));
 vi.mock("@/lib/auth", () => ({ requireAuth: async () => ({ user: { id: "user" } }) }));
 vi.mock("@/lib/ink", () => ({ checkInk: async () => ({ allowed: true }), recordInkUsage: mocks.bill }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: async () => ({ allowed: true }) }));
-vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
+vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/claude-lite", () => ({ askClaudeWithUsage: mocks.model, cleanJson: (text: string) => text }));
 vi.mock("@/lib/supabase", () => ({ createServerClient: () => ({
   from(table: string) {
     let operation = "select";
     const result = () => {
+      if (operation === "insert" && table === "enrichments" && mocks.insertError) return { data: null, error: { message: "offline" } };
+      if (operation === "insert" && table === "research_items") return { data: mocks.sourceRows.map((_, i) => ({ id: `row${i}` })), error: null };
       if (table === "research_items") return { data: mocks.sources, error: mocks.sourceError ? { message: "offline" } : null };
       if (table === "projects") return { data: { id: "project" }, error: null };
       if (table === "chapters") return { data: [{ id: "chapter" }], error: null };
@@ -24,8 +27,8 @@ vi.mock("@/lib/supabase", () => ({ createServerClient: () => ({
       select: () => chain,
       eq: (column: string, value: unknown) => { mocks.filters.push([table, column, value]); return chain; },
       in: () => chain,
-      delete: () => { operation = "delete"; return chain; },
-      insert: (items: Record<string, unknown>[]) => { operation = "insert"; mocks.inserts.push(...items); return chain; },
+      delete: () => { operation = "delete"; mocks.deletes.push(table); return chain; },
+      insert: (items: Record<string, unknown>[]) => { operation = "insert"; (table === "research_items" ? mocks.sourceRows : mocks.inserts).push(...items); return chain; },
       update: (patch: Record<string, unknown>) => { operation = "update"; mocks.updates.push(patch); return chain; },
       single: async () => {
         if (table === "chapters") return { data: { id: "chapter", title: "Test", summary: "Test", key_point_ids: [], projects: { id: "project", user_id: mocks.owner, audience: "General" } } };
@@ -45,7 +48,8 @@ const pick = (n: unknown, extra: Record<string, unknown> = {}) => ({ source: n, 
 const request = (method: string, body: unknown) => new NextRequest("https://local.test/api/enrich", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 beforeEach(() => {
   mocks.sources = [source(), source(unsafe)]; mocks.candidates = [pick(1), pick(2)]; mocks.existing = []; mocks.inserts = []; mocks.updates = []; mocks.sourceError = false; mocks.owner = "user"; mocks.filters = [];
-  mocks.model.mockReset().mockImplementation(async () => ({ text: JSON.stringify(mocks.candidates), usage: { input_tokens: 0, output_tokens: 0 } })); mocks.bill.mockReset().mockResolvedValue(undefined);
+  mocks.quotes = []; mocks.sourceRows = []; mocks.deletes = []; mocks.insertError = false;
+  mocks.model.mockReset().mockImplementation(async () => ({ text: JSON.stringify({ verses: [], quotes: mocks.quotes, voices: [], saved: mocks.candidates }), usage: { input_tokens: 0, output_tokens: 0 } })); mocks.bill.mockReset().mockResolvedValue(undefined);
 });
 describe("enrichment server boundaries (mocked services)", () => {
   it("filters generated candidates before auto-selection or persistence", async () => {
@@ -62,11 +66,34 @@ describe("enrichment server boundaries (mocked services)", () => {
     expect(mocks.filters).toContainEqual(["research_items", "user_id", "user"]);
     expect(mocks.filters).toContainEqual(["research_items", "project_id", "project"]);
   });
-  it.each(["missing", "unsafe", "unknown"])("returns an empty list without model calls when sources are %s", async (kind) => {
+  it.each(["missing", "unsafe", "unknown"])("never offers a saved source, and never charges, when sources are %s", async (kind) => {
     mocks.sources = kind === "missing" ? [] : [source(kind === "unsafe" ? unsafe : { ...safe, source_author: "Unknown" })];
     const response = await POST(request("POST", { chapter_id: "chapter" }));
     expect(response.status).toBe(200); expect(await response.json()).toEqual([]);
-    expect(mocks.model).not.toHaveBeenCalled(); expect(mocks.bill).not.toHaveBeenCalled(); expect(mocks.inserts).toEqual([]);
+    expect(mocks.bill).not.toHaveBeenCalled(); expect(mocks.inserts).toEqual([]); expect(mocks.sourceRows).toEqual([]);
+  });
+  describe("a famous quote found on the person's page", () => {
+    const words = "Few things can help an individual more than to place responsibility on him, and to let him know that you trust him.";
+    const content = `== Quotes ==\n=== ''Up From Slavery'' (1901) ===\n* ${words}\n** Chapter XI`;
+    beforeEach(() => {
+      mocks.sources = []; mocks.quotes = [{ quote: words, author: "Booker T. Washington", relevance_note: "Trust" }];
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ query: { pages: [{ title: "Booker T. Washington", revisions: [{ slots: { main: { content } } }] }] } }))));
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+    it("saves its source page, so it still passes the check on the next read", async () => {
+      await POST(request("POST", { chapter_id: "chapter" }));
+      expect(mocks.sourceRows).toHaveLength(1);
+      expect(mocks.sourceRows[0]).toMatchObject({ text: words, attribution: "Booker T. Washington", source_url: "https://en.wikiquote.org/wiki/Booker_T._Washington", themes: ["quote-lookup"] });
+      mocks.sources = mocks.sourceRows; mocks.existing = [{ ...mocks.inserts[0], id: "new" }];
+      const back = await GET(new NextRequest("https://local.test/api/enrich?project_id=project"));
+      expect((await back.json()).chapter).toHaveLength(1);
+      expect(mocks.bill).toHaveBeenCalledTimes(1);
+    });
+    it("removes the saved source and charges nothing when the quote can't be saved", async () => {
+      mocks.insertError = true;
+      expect((await POST(request("POST", { chapter_id: "chapter" }))).status).toBe(500);
+      expect(mocks.deletes).toEqual(["research_items"]); expect(mocks.bill).not.toHaveBeenCalled();
+    });
   });
   it("returns a smaller or empty verified list without requesting replacement quotes", async () => {
     mocks.candidates = [pick(7), pick("Hitler"), { ...safe, quote_text: "An invented ungrounded substitute." }];
@@ -97,13 +124,13 @@ describe("enrichment server boundaries (mocked services)", () => {
     mocks.inserts = []; mocks.model.mockClear(); mocks.existing = [{ ...safe, included: false }];
     const again = await POST(request("POST", { chapter_id: "chapter" }));
     expect(await again.json()).toHaveLength(1);
-    expect(mocks.model).not.toHaveBeenCalled(); expect(mocks.inserts).toEqual([]);
+    expect(mocks.inserts).toEqual([]); expect(mocks.deletes).toEqual([]);
   });
-  it("asks for numbers from the verified list and nothing from memory", async () => {
+  it("lists saved sources by number and asks for no scripture in a secular book", async () => {
     await POST(request("POST", { chapter_id: "chapter" }));
     const prompt = mocks.model.mock.calls[0][1] as string;
     expect(prompt).toContain(`1. "${safe.quote_text}"`);
-    expect(prompt).not.toMatch(/notable figures|Scripture references|ALWAYS include/);
+    expect(prompt).toContain("This is not a faith book");
   });
   it("rejects unsafe inclusion even if the client bypasses the UI; still allows removing it", async () => {
     mocks.existing = [unsafe];

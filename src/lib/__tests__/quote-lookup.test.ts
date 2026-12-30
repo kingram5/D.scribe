@@ -28,14 +28,15 @@ describe("verse lookup", () => {
     expect(parseVerseRef("Isaiah 43:18-19")).toMatchObject({ chapter: 43, from: 18, to: 19 });
     expect(parseVerseRef("I John 4:18")).toMatchObject({ chapter: 4, from: 18 });
     expect(parseVerseRef("Romans 8")).toBeNull();
-    expect(parseVerseRef("1 Corinthians 13:4-7")).toBeNull();
+    expect(parseVerseRef("Hezekiah 3:1")).toBeNull();
   });
   it("copies the words from the stored Bible and names the translation", async () => {
     const verse = await lookUpVerse(parseVerseRef("Psalm 56:3")!, storedTranslation("NLT"));
     expect(verse).toMatchObject({ quote_text: "When I am afraid, I put my trust in You.", source_author: "Berean Standard Bible", source_title: "Psalm 56:3 (BSB)" });
     expect(storedTranslation("KJV")).toBe("KJV");
   });
-  it("offers nothing for a verse that does not exist or starts mid-sentence", async () => {
+  it("offers nothing for a verse that does not exist, runs long, or starts mid-sentence", async () => {
+    expect(await lookUpVerse(parseVerseRef("1 Corinthians 13:4-7")!, "BSB")).toBeNull();
     expect(await lookUpVerse(parseVerseRef("John 99:1")!, "BSB")).toBeNull();
     expect(await lookUpVerse(parseVerseRef("Luke 13:11-13")!, "BSB")).toBeNull();
   });

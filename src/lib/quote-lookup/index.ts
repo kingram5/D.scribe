@@ -1,0 +1,167 @@
+import { askClaudeWithUsage, cleanJson, type ClaudeUsage } from "@/lib/claude-lite";
+import { SCRIPTURE_AUDIENCES } from "@/lib/audience-profiles";
+import { hasPropagandaAttribution, isEnrichmentCandidate, pickedEnrichments, type EnrichmentSource, type PickedEnrichment } from "@/lib/enrichment-policy";
+import { ENRICH_SYSTEM, enrichPrompt } from "@/lib/prompts/enrich";
+import { searchPages } from "@/lib/research-search";
+import { lookUpVerse, parseVerseRef, storedTranslation, versesOverlap, type VerseRef } from "./bible";
+import { fetchWikiquote, findOnPage, similarity, words, type WikiPage } from "./wikiquote";
+import { findOnWeb, webLookupEnabled } from "./web";
+
+export const MAX_NEW_QUOTES = 8;
+const MAX_SAVED = 3;
+/** Shorter saved snippets ("the decisive moment") mean nothing alone. */
+const MIN_SAVED_WORDS = 7;
+const MODEL_MS = 35_000;
+const LOOKUP_MS = 10_000;
+/** A second try is only worth starting while it can still finish in time. */
+const RETRY_BEFORE_MS = 15_000;
+
+export interface FoundQuote extends PickedEnrichment { source_url: string; saved: boolean }
+export interface LookupInput {
+  title: string; summary: string; keyPoints: string[]; audience: string; bookTitle?: string | null; translation?: string | null;
+  saved: EnrichmentSource[];
+  /** Everything this book has already been shown. */
+  shown: { quote_text: string; source_title?: string | null }[];
+}
+export interface LookupResult { items: FoundQuote[]; usage: ClaudeUsage | null; dropped: { what: string; why: string }[] }
+export class UnreadableAnswerError extends Error {}
+
+/** Verses belong in a faith book only. A translation is set only for faith audiences. */
+export function wantsScripture(input: Pick<LookupInput, "audience" | "translation" | "bookTitle" | "title" | "summary">): boolean {
+  if (SCRIPTURE_AUDIENCES.includes(input.audience) || input.translation) return true;
+  const hits = `${input.bookTitle ?? ""} ${input.title} ${input.summary}`.toLowerCase()
+    .match(/\b(?:god|jesus|christ|christian|scripture|bible|biblical|gospel|church|prayer|holy spirit|sermon|discipleship)\b/g);
+  return new Set(hits).size >= 2;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObject) : []);
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+function parseAnswer(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(cleanJson(text));
+    return isObject(parsed) ? parsed : null;
+  } catch { return null; }
+}
+
+const typeOf = (source: string): string =>
+  /\b(?:speech|address|sermon|lecture|remarks|inaugural|commencement|talk at)\b/i.test(source) ? "speech"
+    : /\b(?:interview|article|essay|magazine|journal|times|newspaper)\b/i.test(source) ? "article" : "book";
+
+/**
+ * The model only suggests. Saved sources are picked by number, verses by
+ * reference, and famous quotes by person and remembered words; the wording
+ * always comes from the saved source, the stored Bible or the fetched page.
+ */
+export async function lookUpQuotes(input: LookupInput): Promise<LookupResult> {
+  const started = Date.now();
+  const faith = wantsScripture(input);
+  const saved = input.saved.filter((s) => words(s.text).length >= MIN_SAVED_WORDS).slice(0, 20);
+  const prompt = enrichPrompt({ ...input, faith, saved });
+
+  let answer = await askClaudeWithUsage(ENRICH_SYSTEM, prompt, { temperature: 0.4, maxTokens: 3000, timeoutMs: MODEL_MS });
+  let picks = parseAnswer(answer.text);
+  if (!picks && Date.now() - started < RETRY_BEFORE_MS) {
+    answer = await askClaudeWithUsage(ENRICH_SYSTEM, `${prompt}\n\nYour previous response was not valid JSON. Return ONLY the JSON object, and escape every double quote inside a string value as \\".`, { temperature: 0.2, maxTokens: 3000, timeoutMs: MODEL_MS });
+    picks = parseAnswer(answer.text);
+  }
+  if (!picks) throw new UnreadableAnswerError("Couldn't read the quote results. Please try again.");
+
+  const dropped: LookupResult["dropped"] = [];
+  const [verses, quotes] = await Promise.all([
+    faith ? findVerses(list(picks.verses).slice(0, 8), input, dropped) : [],
+    findFamous(list(picks.quotes).slice(0, 14), input, dropped),
+  ]);
+  const fromSaved: FoundQuote[] = pickedEnrichments(list(picks.saved), saved).slice(0, MAX_SAVED)
+    .map((q) => ({ ...q, source_url: saved.find((s) => s.text === q.quote_text)?.source_url ?? "", saved: true }));
+
+  // Take turns so one kind never crowds out the others.
+  const items: FoundQuote[] = [];
+  const queues = [verses, quotes, fromSaved];
+  while (items.length < MAX_NEW_QUOTES && queues.some((q) => q.length)) {
+    for (const queue of queues) {
+      const next = queue.shift();
+      if (!next || items.length >= MAX_NEW_QUOTES) continue;
+      if (!isEnrichmentCandidate(next)) dropped.push({ what: next.quote_text, why: "fails the quote policy" });
+      else if ([...input.shown, ...items].some((s) => sameQuote(s.quote_text, next.quote_text))) dropped.push({ what: next.quote_text, why: "already shown in this book" });
+      else items.push(next);
+    }
+  }
+  return { items, usage: answer.usage, dropped };
+}
+
+/** Same words, or one is a piece of the other. */
+export function sameQuote(a: string, b: string): boolean {
+  const x = ` ${words(a).join(" ")} `, y = ` ${words(b).join(" ")} `;
+  return x.includes(y) || y.includes(x) || similarity(a, b) >= 0.8;
+}
+
+async function findVerses(picks: Record<string, unknown>[], input: LookupInput, dropped: LookupResult["dropped"]): Promise<FoundQuote[]> {
+  const translation = storedTranslation(input.translation);
+  const taken: VerseRef[] = input.shown.map((s) => parseVerseRef(s.source_title)).filter((r) => r !== null);
+  const out: FoundQuote[] = [];
+  for (const pick of picks) {
+    const what = str(pick.reference);
+    const ref = parseVerseRef(what);
+    if (!ref) { dropped.push({ what, why: "not a verse reference" }); continue; }
+    if (taken.some((t) => versesOverlap(t, ref))) { dropped.push({ what, why: "already shown in this book" }); continue; }
+    const verse = await lookUpVerse(ref, translation);
+    if (!verse) { dropped.push({ what, why: `no such passage in the ${translation}, or too long` }); continue; }
+    taken.push(ref);
+    out.push({ ...verse, source_type: "scripture", relevance_note: str(pick.relevance_note), saved: false });
+  }
+  return out;
+}
+
+async function findFamous(picks: Record<string, unknown>[], input: LookupInput, dropped: LookupResult["dropped"]): Promise<FoundQuote[]> {
+  const asked = picks.map((p) => ({ text: str(p.quote), author: str(p.author), note: str(p.relevance_note) }))
+    // "|" separates names in the lookup address, so a name holding one is refused.
+    .filter((p) => p.text && p.author && p.author.length <= 80 && !/[|#<>[\]{}]/.test(p.author) && !hasPropagandaAttribution({ source_author: p.author }));
+  if (!asked.length) return [];
+
+  const signal = AbortSignal.timeout(LOOKUP_MS);
+  const names = [...new Set(asked.map((p) => p.author))];
+  const groups: string[][] = [];
+  for (let i = 0; i < names.length; i += 5) groups.push(names.slice(i, i + 5));
+  const pages = new Map<string, WikiPage>();
+  const failed = new Set<string>();
+  await Promise.all(groups.map(async (group) => {
+    try {
+      for (const [name, page] of await fetchWikiquote(group, signal)) pages.set(name, page);
+    } catch { group.forEach((n) => failed.add(n)); } // slow or down: show what the others found
+  }));
+
+  let webLeft = webLookupEnabled() ? 4 : 0;
+  const found = await Promise.all(asked.map(async (p): Promise<FoundQuote | null> => {
+    const what = `"${p.text}" (${p.author})`;
+    const drop = (why: string) => { dropped.push({ what, why }); return null; };
+    const page = pages.get(p.author);
+    if (!page) return drop(failed.has(p.author) ? "lookup too slow or unavailable" : "no Wikiquote page for this person");
+    const verdict = findOnPage(p.text, page);
+    if (verdict.ok) {
+      return { quote_text: verdict.quote_text, source_author: page.title.replace(/\s*\(.*?\)$/, ""), source_title: verdict.source, source_url: page.url, source_type: typeOf(verdict.source), relevance_note: p.note, saved: false };
+    }
+    // Known-bad quotes stop here. Only the unknown ones get a web search.
+    if (verdict.reason !== "not on the page" || webLeft <= 0) return drop(verdict.reason);
+    // The search may only ever see a published quote, never the writer's own words.
+    if ([input.title, input.summary, ...input.keyPoints].some((t) => t && ` ${words(t).join(" ")} `.includes(` ${words(p.text).join(" ")} `))) return drop("matches the chapter's own text");
+    webLeft--;
+    const results = await Promise.race([
+      searchPages(`"${p.text}" ${p.author}`),
+      new Promise<[]>((done) => signal.addEventListener("abort", () => done([]), { once: true })),
+    ]);
+    const hit = findOnWeb(p.text, p.author, results);
+    return hit ? { ...hit, source_author: page.title.replace(/\s*\(.*?\)$/, ""), source_type: typeOf(hit.source_title), relevance_note: p.note, saved: false } : drop("not found on a page we trust");
+  }));
+
+  // Two suggestions can land on the same passage, and one voice should not fill the list.
+  const out: FoundQuote[] = [];
+  for (const q of found) {
+    if (!q) continue;
+    if (out.some((o) => sameQuote(o.quote_text, q.quote_text))) continue;
+    if (out.filter((o) => o.source_author === q.source_author).length >= 2) { dropped.push({ what: q.quote_text, why: "already two from this person" }); continue; }
+    out.push(q);
+  }
+  return out;
+}

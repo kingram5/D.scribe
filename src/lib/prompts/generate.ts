@@ -141,7 +141,7 @@ ${blended.map((kp, i) => `${i + 1}. ${kp.title}: ${kp.summary}`).join("\n")}`;
     if (included.length > 0) {
       prompt += `\n\nENRICHMENT QUOTES (optional — use with restraint): These quotes are available to deepen the chapter. Weave one in ONLY where it genuinely fits the surrounding point. It is fine to use just some of them, or to skip any that would feel forced — do not cram them in.
 SPACING IS CRITICAL: spread whatever quotes you use EVENLY across the whole chapter. Never put two quotes in consecutive paragraphs, never cluster several near the end, and use at most one quote per section — most paragraphs should have no quote at all.
-When you do use one, reproduce it VERBATIM inside quotation marks with its attribution (author and source), and lead into it naturally (avoid the "[Author] once said" formula). For scripture, include the book, chapter, and verse (e.g. John 3:16).
+When you do use one, reproduce it VERBATIM inside quotation marks with its attribution (author and source), and lead into it naturally (avoid the "[Author] once said" formula). For scripture, include the book, chapter, and verse (e.g. John 3:16).${included.some((e) => e.source_type === "scripture") ? `\nThe writer chose these verses, so they count as verses the author brought. Keep each one word for word in the translation named beside it, and name that translation, even when the book's chosen translation is a different one. Never reword a verse into another translation.` : ""}
 Available quotes:\n${included.map((e, i) => `${i + 1}. "${e.quote_text}" — ${e.source_author}, ${e.source_title}`).join("\n")}`;
     }
   }

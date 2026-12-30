@@ -5,7 +5,7 @@ import { logger } from "@/lib/logger";
 import { createServerClient } from "@/lib/supabase";
 import { brainstormProfileBlock } from "@/lib/audience-profiles";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { formatResearchedSourcesBlock, rankResearchItems, type ResearchItem } from "@/lib/research-corpus";
+import { formatResearchedSourcesBlock, isLookupRow, rankResearchItems, type ResearchItem } from "@/lib/research-corpus";
 import { loadBriefingData } from "@/lib/brainstorm-briefing";
 import { assembleTheoTurn, topicAnchor } from "@/lib/theo/assemble";
 import { INIT_PING, authorTurns, personalNormFrom, readNotes, stripPrivateTags } from "@/lib/theo/notes";
@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
     storedMessages = sanitizeBrainstormMessages((activeRes.data as { messages?: unknown } | null)?.messages) ?? [];
     personalNorm = personalNormFrom(((normRes.data ?? []) as { turn_count: number }[]).map((r) => r.turn_count));
     researchBlock = formatResearchedSourcesBlock(
-      rankResearchItems((researchRes.data ?? []) as ResearchItem[], spoken.slice(-6).join(" ")),
+      rankResearchItems(((researchRes.data ?? []) as ResearchItem[]).filter((r) => !isLookupRow(r)), spoken.slice(-6).join(" ")),
     );
   }
 

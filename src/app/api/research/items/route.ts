@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { isResearchEnabled } from "@/lib/research-search";
+import { isLookupRow } from "@/lib/research-corpus";
 import { createServerClient } from "@/lib/supabase";
 
 export async function GET(req: NextRequest) {
@@ -36,5 +37,5 @@ export async function GET(req: NextRequest) {
     .eq("status", "active")
     .order("created_at", { ascending: false });
 
-  return NextResponse.json({ enabled: true, items: items ?? [] });
+  return NextResponse.json({ enabled: true, items: (items ?? []).filter((r) => !isLookupRow(r)) });
 }

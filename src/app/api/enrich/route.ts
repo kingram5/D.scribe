@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
-import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
 import { logger } from "@/lib/logger";
-import { ENRICH_SYSTEM, enrichPrompt } from "@/lib/prompts/enrich";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
-import { isVerifiedEnrichment, pickedEnrichments, verifiedEnrichments } from "@/lib/enrichment-policy";
+import { isVerifiedEnrichment, verifiedEnrichments } from "@/lib/enrichment-policy";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { lookUpQuotes, UnreadableAnswerError } from "@/lib/quote-lookup";
+import { isLookupRow, LOOKUP_THEME } from "@/lib/research-corpus";
+
+export const maxDuration = 60;
 
 // GET /api/enrich?project_id=xxx — read existing enrichments for all chapters in a project
 export async function GET(req: NextRequest) {
@@ -75,6 +77,14 @@ export async function POST(req: NextRequest) {
   const { user, error: authError } = await requireAuth();
   if (authError) return authError;
 
+  // A search that finds nothing is free to the writer but not to us.
+  const { allowed, retryAfterMs } = await checkRateLimit(user.id, "enrich-find", 6);
+  if (!allowed) {
+    return NextResponse.json({ error: "Too many quote searches. Please wait a minute and try again." }, {
+      status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) },
+    });
+  }
+
   const { chapter_id } = await req.json();
   if (!chapter_id) {
     return NextResponse.json({ error: "chapter_id required" }, { status: 400 });
@@ -123,32 +133,27 @@ export async function POST(req: NextRequest) {
   const { data: existingEnrichments } = await supabase
     .from("enrichments").select("*").eq("chapter_id", chapter_id);
   const { data: researched, error: sourceError } = await supabase.from("research_items")
-    .select("text, attribution, source_title, source_url").eq("project_id", chapter.projects.id).eq("user_id", user.id).eq("status", "active");
+    .select("text, attribution, source_title, source_url, themes").eq("project_id", chapter.projects.id).eq("user_id", user.id).eq("status", "active");
   if (sourceError) return NextResponse.json({ error: "Could not verify quote sources." }, { status: 503 });
   const sources = (researched ?? []).filter((r) => isVerifiedEnrichment({ quote_text: r.text, source_author: r.attribution, source_title: r.source_title, source_type: "research" }, researched ?? []));
   // What the writer already sees for this chapter. When a search turns up nothing
   // new this goes back unchanged, so the quotes on screen never vanish.
-  const shown = verifiedEnrichments(existingEnrichments ?? [], sources);
-  const kept = shown.filter((e) => e.included);
+  const visible = verifiedEnrichments(existingEnrichments ?? [], sources);
+  const kept = visible.filter((e) => e.included);
 
   // Exclude every quote already shown ANYWHERE in this project (this chapter's
-  // favorites + all other chapters' quotes) so quotes aren't recycled chapter-to-
-  // chapter and a refresh returns genuinely new material.
+  // quotes + all other chapters' quotes + earlier finds the writer refreshed
+  // away) so nothing is recycled and a refresh returns genuinely new material.
   const { data: projectChapters } = await supabase
     .from("chapters").select("id").eq("project_id", chapter.projects.id);
   const chapterIds = (projectChapters || []).map((c) => c.id);
-  let excludeTexts = kept.map((e) => e.quote_text).filter(Boolean) as string[];
-  if (chapterIds.length > 0) {
-    const { data: allEnr } = await supabase
-      .from("enrichments").select("quote_text").in("chapter_id", chapterIds);
-    excludeTexts = Array.from(new Set([...excludeTexts, ...(allEnr || []).map((e) => e.quote_text).filter(Boolean)])) as string[];
-  }
-
-  // Only sources not already shown somewhere in this book. None left means no
-  // memory-only alternatives and no billable model call.
-  const seen = new Set(excludeTexts);
-  const offered = sources.filter((s) => !seen.has(s.text)).slice(0, 20);
-  if (!offered.length) return NextResponse.json(shown);
+  const { data: bookEnrichments } = await supabase
+    .from("enrichments").select("quote_text, source_title").in("chapter_id", [chapter_id, ...chapterIds]);
+  const shown = [
+    ...sources.filter(isLookupRow).map((r) => ({ quote_text: r.text, source_title: r.source_title })),
+    ...(bookEnrichments ?? []).filter((e) => e.quote_text),
+  ];
+  const seen = new Set(shown.map((s) => s.quote_text));
 
   // #12 — offer the FULL candidate set, but pre-select a sensible number scaled to
   // chapter length (~1 per 750 words, capped 1-6) as a soft default. Every other
@@ -157,53 +162,39 @@ export async function POST(req: NextRequest) {
   const targetWords = chapter.target_word_count || 1500;
   const recommendedQuotes = Math.max(1, Math.min(6, Math.round(targetWords / 750)));
 
-
-  const promptText = enrichPrompt(
-    chapter.title,
-    chapter.summary,
-    (keyPoints || []).map((kp) => kp.title),
-    chapter.projects.audience,
-    offered,
-  );
-
-  // Responses sometimes include unescaped quotes inside string values, which break
-  // JSON.parse. Try once, then retry with a stricter, lower-temperature ask.
-  const parseItems = (text: string): Record<string, unknown>[] | null => {
-    try {
-      const parsed = JSON.parse(cleanJson(text));
-      return Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : null;
-    } catch {
-      return null;
-    }
-  };
-
   try {
-    const first = await askClaudeWithUsage(ENRICH_SYSTEM, promptText, { temperature: 0.4 });
-    const usages = [first.usage];
+    const { items, usage, dropped } = await lookUpQuotes({
+      title: chapter.title,
+      summary: chapter.summary ?? "",
+      keyPoints: (keyPoints || []).map((kp) => kp.title),
+      audience: chapter.projects.audience ?? "General",
+      bookTitle: chapter.projects.title,
+      translation: chapter.projects.scripture_translation,
+      saved: sources.filter((s) => !isLookupRow(s) && !seen.has(s.text)),
+      shown,
+    });
 
-    let items = parseItems(first.text);
-    if (!items) {
-      const retry = await askClaudeWithUsage(
-        ENRICH_SYSTEM,
-        promptText + `\n\nYour previous response was not valid JSON. Return ONLY a valid JSON array, nothing else — escape every double quote inside a string value as \\".`,
-        { temperature: 0.2 }
-      );
-      usages.push(retry.usage);
-      items = parseItems(retry.text);
-    }
-
-    if (!items) {
-      return NextResponse.json({ error: "Couldn't read the quote results — please try again." }, { status: 500 });
-    }
-
-    const picked = pickedEnrichments(items, offered);
+    // A quote found just now gets a saved source row (words, person, work, page),
+    // so it passes the same check on every later read, toggle and chapter write.
+    const newSources = items.filter((i) => !i.saved).map((i) => ({
+      project_id: chapter.projects.id, user_id: user.id, kind: "quote", text: i.quote_text, attribution: i.source_author,
+      source_title: i.source_title, source_url: i.source_url, themes: [LOOKUP_THEME], status: "active",
+    }));
+    const picked = verifiedEnrichments(items, [...sources, ...newSources]);
+    logger.info("Quote search finished", { route: "/api/enrich", userId: user.id, meta: { chapter_id, offered: picked.length, dropped: dropped.map((d) => d.why) } });
     // A smaller or empty verified list is preferable to an invented substitute.
-    if (!picked.length) return NextResponse.json(shown);
-    // Charged only once there are quotes to show: a search that finds nothing is free.
-    for (const usage of usages) recordInkUsage(user.id, chapter.projects.id, "enrich", "quality", usage).catch((err) => logger.error("recordInkUsage failed", { route: "/api/enrich", userId: user.id, error: err }));
+    if (!picked.length) return NextResponse.json(visible);
 
-    // Replace ONLY the un-selected quotes — the user's toggled-on favorites stay put.
-    await supabase.from("enrichments").delete().eq("chapter_id", chapter_id).eq("included", false);
+    const dbError = (error: { message: string }) => {
+      logger.error("Supabase insert error in enrich", { route: "/api/enrich", userId: user.id, error, meta: { chapter_id } });
+      return NextResponse.json({ error: `DB error: ${error.message}` }, { status: 500 });
+    };
+    let sourceIds: string[] = [];
+    if (newSources.length) {
+      const { data: rows, error } = await supabase.from("research_items").insert(newSources).select("id");
+      if (error) return dbError(error);
+      sourceIds = (rows ?? []).map((r) => r.id);
+    }
 
     // Insert fresh candidates. Auto-select up to the recommended count, counting the
     // kept favorites first, so a refresh tops up toward the suggestion without
@@ -214,25 +205,35 @@ export async function POST(req: NextRequest) {
       .insert(
         picked.map((item, idx) => ({
           chapter_id,
-          ...item,
+          quote_text: item.quote_text,
+          source_author: item.source_author,
+          source_title: item.source_title,
+          source_type: item.source_type,
+          relevance_note: item.relevance_note,
           included: (kept.length + idx) < recommendedQuotes,
         }))
       )
       .select();
-
     if (error) {
-      logger.error("Supabase insert error in enrich", {
-        route: "/api/enrich",
-        userId: user.id,
-        error,
-        meta: { chapter_id },
-      });
-      return NextResponse.json({ error: `DB error: ${error.message}` }, { status: 500 });
+      // Nothing was shown, so these must not count as "already shown" next time.
+      if (sourceIds.length) await supabase.from("research_items").delete().in("id", sourceIds);
+      return dbError(error);
     }
-    // Return the kept favorites plus the freshly generated candidates.
+
+    // Only now replace the old UN-selected quotes. By id, and still un-selected:
+    // one the writer turned on while the search ran stays put.
+    const oldIds = (existingEnrichments ?? []).filter((e) => !e.included).map((e) => e.id);
+    if (oldIds.length) await supabase.from("enrichments").delete().in("id", oldIds).eq("included", false);
+
+    // One charge, and only once there are new quotes on screen.
+    if (usage) recordInkUsage(user.id, chapter.projects.id, "enrich", "quality", usage).catch((err) => logger.error("recordInkUsage failed", { route: "/api/enrich", userId: user.id, error: err }));
+
+    // Return the kept favorites plus the freshly found candidates.
     return NextResponse.json([...kept, ...(inserted || [])]);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Enrichment failed";
+    const message = err instanceof UnreadableAnswerError ? err.message
+      : err instanceof Error && err.name === "TimeoutError" ? "The quote search took too long. Nothing was charged, please try again."
+      : err instanceof Error ? err.message : "Enrichment failed";
     logger.error(message, {
       route: "/api/enrich",
       userId: user.id,

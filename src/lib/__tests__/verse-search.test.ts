@@ -52,6 +52,11 @@ describe("reading a verse off search results", () => {
     const cut = page("Isaiah 43:19 NLT", `19 ${one}\n\nRead full chapter`);
     expect(settle(cut, { ...cut, url: "https://other.example/" })).toBeNull();
   });
+  it("stops where the next translation starts, named or not", () => {
+    expect(settle(page("Isaiah 43:19 NLT", `19 ${WORDS} NMB Behold, I do a new thing, and make a way in the desert.`))).toBe(WORDS);
+    expect(settle(page("Isaiah 43:19 NLT", `19 ${WORDS}\n\nNMB\n\nBehold, I do a new thing, and make a way in the desert.`))).toBe(WORDS);
+    expect(settle(page("Isaiah 43:19 NLT", `19 ${WORDS}\n\nBehold, I do a new thing, and make a way in the desert.`))).toBe(WORDS);
+  });
   it("puts back a lost space and drops a stray opening mark", () => {
     expect(settle(page("Isaiah 43:19 NLT", `19 " \u2018${WORDS.replace("know it? I", "know it?I")}`))).toBe(WORDS);
   });

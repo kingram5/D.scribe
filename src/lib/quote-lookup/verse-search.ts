@@ -53,6 +53,7 @@ function plainLines(content: string): string[] {
     .map((line) => line.replace(/\s+/g, " ").trim());
 }
 
+const OTHER_VERSION = /([.!?]["'\u201d\u2019]*)\s+\(?(?!(?:LORD|GOD|THE|THIS|KING|AM|HOLY)\b)[A-Z][A-Z0-9]{1,6}\)?[:\s]+["'\u201c\u2018]*[A-Z].*$/;
 /** Verse numbers inside the passage go; one from outside it means we read too far. */
 function strip(text: string, ref: VerseRef): string | null {
   let out = text.trim();
@@ -63,6 +64,8 @@ function strip(text: string, ref: VerseRef): string | null {
     .replace(/([.;,!?])(?=[A-Z\u201c\u2018])/g, "$1 ").replace(/^["\u201c]\s+(?=["'\u201c\u2018])/, "").trim();
   // An outer speech mark that never closes here belongs to a longer passage.
   if (/^['\u2018][A-Z]/.test(out) && !/['\u2019]["\u201d]?$/.test(out)) out = out.slice(1);
+  // "...all night. NMB And it came to pass": another translation starts there, whatever its letters.
+  out = out.replace(OTHER_VERSION, "$1");
   const count = words(out).length;
   if (count < 3 || count > MAX_WORDS || /\d|\.\.\.|\u2026|[[\]{}<>]|https?:/.test(out) || /^[^A-Za-z]*[a-z]/.test(out) || /[,:\u2014-]["'\u201d\u2019]*$/.test(out)) return null;
   return trimOuterQuotes(out);
@@ -87,6 +90,8 @@ function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
     for (; i < lines.length && words(text).length <= MAX_WORDS; i++) {
       const line = lines[i];
       if (!line) { if (/[.!?]["'\u201d\u2019)]*$/.test(text)) stops.push(text); continue; }
+      // The same words again after a gap is the next translation, not more of the verse.
+      if (stops.at(-1) === text && overlap(line, text) >= 0.35) break;
       if (STOP.test(line) || translationsIn(line).length || refsIn(line).length) break;
       const number = line.match(/^(\d{1,3})\b/);
       if (number && (Number(number[1]) < ref.from || Number(number[1]) > ref.to)) break;

@@ -1,0 +1,205 @@
+-- 039: Books made of short entries (prayers, devotions) instead of chapters.
+--
+-- An entry IS a chapters row, so the editor, version history and export keep
+-- working. chapter_number is always the reading order, theme by theme.
+--
+-- projects.book_format        what kind of book this is. Every book today is 'chapters'.
+-- chapters.theme              the heading an entry sits under.
+-- chapters.source_spans       where the author's own words are:
+--                             [{transcript_id, seg, start, end, text}], text copied
+--                             by the server. Null = nothing said yet, to be written.
+-- transcripts.entries_cut_at  this recording has been cut into entries.
+-- entry_ideas                 T.H.E.O.'s suggestions and the author's pick.
+--
+-- Runs in ANY ORDER relative to 036, 037 and 038: it reads nothing they add,
+-- and nothing they do touches these columns (checked both ways round).
+-- Run it BEFORE the code that uses it ships; the code running today never
+-- touches the new columns. Paste the whole file into the SQL editor.
+-- Re-runnable. Rollback: supabase/rollbacks/039_prayer_books_rollback.sql.
+
+alter table public.projects add column if not exists book_format text not null default 'chapters';
+alter table public.projects drop constraint if exists projects_book_format_check;
+alter table public.projects add constraint projects_book_format_check
+  check (book_format in ('chapters', 'devotional', 'collection', 'story', 'workbook'));
+
+alter table public.chapters
+  add column if not exists theme text,
+  add column if not exists source_spans jsonb;
+alter table public.chapters drop constraint if exists chapters_source_spans_check;
+alter table public.chapters add constraint chapters_source_spans_check
+  check (source_spans is null or jsonb_typeof(source_spans) = 'array');
+
+alter table public.transcripts add column if not exists entries_cut_at timestamptz;
+
+create table if not exists public.entry_ideas (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  theme text not null,
+  title text not null,
+  pick text check (pick in ('talk', 'write')),
+  skipped boolean not null default false,
+  -- The conversation it was talked through in, then the entry that came of it.
+  transcript_id uuid references public.transcripts(id) on delete set null,
+  chapter_id uuid references public.chapters(id) on delete set null,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_entry_ideas_project on public.entry_ideas(project_id);
+create index if not exists idx_entry_ideas_transcript on public.entry_ideas(transcript_id);
+create index if not exists idx_entry_ideas_chapter on public.entry_ideas(chapter_id);
+alter table public.entry_ideas enable row level security;
+drop policy if exists "read own entry ideas" on public.entry_ideas;
+create policy "read own entry ideas" on public.entry_ideas for select
+  using (project_id in (select id from public.projects where user_id = auth.uid()));
+-- no client write policy: all writes go through API routes (service role)
+
+-- Lock an entry book its owner is changing. Raises for anyone else's, or a chapters book.
+create or replace function public.lock_entry_book(p_project_id uuid, p_user_id uuid) returns void as $$
+begin
+  perform 1 from projects
+   where id = p_project_id and user_id = p_user_id and book_format in ('devotional', 'collection')
+   for update;
+  if not found then raise exception 'not_an_entry_book'; end if;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+-- Reading order: entries without a theme, then each theme where its first entry stands.
+-- Two passes, because (project_id, chapter_number) is unique. The foreword (0) stays put.
+create or replace function public.regroup_entries(p_project_id uuid) returns void as $$
+begin
+  update chapters set chapter_number = chapter_number + 1000000
+   where project_id = p_project_id and chapter_number > 0;
+  with first_of as (
+    select id, theme, chapter_number, min(chapter_number) over (partition by theme) as theme_at
+      from chapters where project_id = p_project_id and chapter_number > 0
+  ), numbered as (
+    select id, row_number() over (order by (theme is not null), theme_at, chapter_number) as n from first_of
+  )
+  update chapters c set chapter_number = numbered.n, sort_order = numbered.n
+    from numbered where c.id = numbered.id;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+-- Save what one recording was cut into, all or nothing. p_entries: [{title, spans}].
+-- Returns how many were added, or -1 when that recording was already cut (a second
+-- tab, a retry): nothing is ever cut twice. A talked-through idea gives its entries
+-- its theme; if nothing came of the talk the idea is open again.
+create or replace function public.save_entry_cut(p_project_id uuid, p_user_id uuid, p_transcript_id uuid, p_entries jsonb, p_target_words integer)
+returns integer as $$
+declare
+  v_idea entry_ideas%rowtype;
+  v_item jsonb;
+  v_id uuid;
+  v_first uuid;
+  v_next integer;
+  v_added integer := 0;
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  update transcripts set entries_cut_at = now()
+   where id = p_transcript_id and project_id = p_project_id and entries_cut_at is null;
+  if not found then return -1; end if;
+
+  select * into v_idea from entry_ideas
+   where project_id = p_project_id and transcript_id = p_transcript_id and chapter_id is null
+   order by created_at limit 1;
+  select greatest(coalesce(max(chapter_number), 0), 0) + 1 into v_next from chapters where project_id = p_project_id;
+
+  for v_item in select * from jsonb_array_elements(p_entries) loop
+    insert into chapters (project_id, chapter_number, sort_order, title, summary, key_point_ids, target_word_count, status, theme, source_spans)
+    values (p_project_id, v_next, v_next, v_item->>'title', '', '[]'::jsonb, p_target_words, 'outlined', v_idea.theme, v_item->'spans')
+    returning id into v_id;
+    v_first := coalesce(v_first, v_id);
+    v_next := v_next + 1;
+    v_added := v_added + 1;
+  end loop;
+
+  if v_idea.id is not null then
+    if v_first is null then
+      update entry_ideas set pick = null, transcript_id = null where id = v_idea.id;
+    else
+      update entry_ideas set chapter_id = v_first where id = v_idea.id;
+    end if;
+  end if;
+  perform regroup_entries(p_project_id);
+  return v_added;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+-- Set the order and the themes. p_order: [{id, theme}], every entry of the book
+-- exactly once, as the author sees it. False when the book changed underneath.
+create or replace function public.arrange_entries(p_project_id uuid, p_user_id uuid, p_order jsonb)
+returns boolean as $$
+declare v_have integer; v_match integer;
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  select count(*) into v_have from chapters where project_id = p_project_id and chapter_number > 0;
+  select count(distinct c.id) into v_match
+    from jsonb_array_elements(p_order) o
+    join chapters c on c.id = (o->>'id')::uuid and c.project_id = p_project_id and c.chapter_number > 0;
+  if v_match <> v_have or jsonb_array_length(p_order) <> v_have then return false; end if;
+
+  update chapters set chapter_number = chapter_number + 1000000
+   where project_id = p_project_id and chapter_number > 0;
+  update chapters c set chapter_number = o.n, theme = nullif(btrim(o.item->>'theme'), '')
+    from jsonb_array_elements(p_order) with ordinality as o(item, n)
+   where c.id = (o.item->>'id')::uuid;
+  perform regroup_entries(p_project_id);
+  return true;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+-- "Done": every idea picked as "Have it written" becomes an entry with no words yet.
+create or replace function public.add_picked_ideas(p_project_id uuid, p_user_id uuid, p_target_words integer)
+returns integer as $$
+declare
+  v_idea entry_ideas%rowtype;
+  v_id uuid;
+  v_next integer;
+  v_added integer := 0;
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  select greatest(coalesce(max(chapter_number), 0), 0) + 1 into v_next from chapters where project_id = p_project_id;
+  for v_idea in
+    select * from entry_ideas
+     where project_id = p_project_id and pick = 'write' and not skipped and chapter_id is null and transcript_id is null
+     order by sort_order, created_at
+  loop
+    insert into chapters (project_id, chapter_number, sort_order, title, summary, key_point_ids, target_word_count, status, theme)
+    values (p_project_id, v_next, v_next, v_idea.title, '', '[]'::jsonb, p_target_words, 'outlined', v_idea.theme)
+    returning id into v_id;
+    update entry_ideas set chapter_id = v_id where id = v_idea.id;
+    v_next := v_next + 1;
+    v_added := v_added + 1;
+  end loop;
+  perform regroup_entries(p_project_id);
+  return v_added;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+-- Take entries out. Their words are still in the recording and show as leftover.
+-- An idea that became one of them is not offered again.
+create or replace function public.remove_entries(p_project_id uuid, p_user_id uuid, p_ids uuid[])
+returns integer as $$
+declare v_removed integer;
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  update entry_ideas set skipped = true where project_id = p_project_id and chapter_id = any(p_ids);
+  delete from chapters where project_id = p_project_id and chapter_number > 0 and id = any(p_ids);
+  get diagnostics v_removed = row_count;
+  perform regroup_entries(p_project_id);
+  return v_removed;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+revoke execute on function public.lock_entry_book(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.regroup_entries(uuid) from public, anon, authenticated;
+revoke execute on function public.save_entry_cut(uuid, uuid, uuid, jsonb, integer) from public, anon, authenticated;
+revoke execute on function public.arrange_entries(uuid, uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.add_picked_ideas(uuid, uuid, integer) from public, anon, authenticated;
+revoke execute on function public.remove_entries(uuid, uuid, uuid[]) from public, anon, authenticated;
+grant execute on function public.save_entry_cut(uuid, uuid, uuid, jsonb, integer) to service_role;
+grant execute on function public.arrange_entries(uuid, uuid, jsonb) to service_role;
+grant execute on function public.add_picked_ideas(uuid, uuid, integer) to service_role;
+grant execute on function public.remove_entries(uuid, uuid, uuid[]) to service_role;
+
+notify pgrst, 'reload schema';

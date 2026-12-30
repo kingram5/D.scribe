@@ -67,6 +67,11 @@ describe("reading a verse off search results", () => {
     expect(settle(page("Isaiah 43:19 NLT", `19 ${WORDS}\n\nNMB\n\nBehold, I do a new thing, and make a way in the desert.`))).toBe(WORDS);
     expect(settle(page("Isaiah 43:19 NLT", `19 ${WORDS}\n\nBehold, I do a new thing, and make a way in the desert.`))).toBe(WORDS);
   });
+  it("skips a section heading, and knows the chapter number stands for verse 1", () => {
+    expect(settle(page("Isaiah 43:19 NLT - A New Thing", `# Isaiah 43:19 New Living Translation\n\n### A New Thing Is Coming\n\n19 ${WORDS}\n\n[Read full chapter](x)`))).toBe(WORDS);
+    const first = parseVerseRef("Isaiah 43:1")!;
+    expect(settleWording([page("Isaiah 43:1 NLT - A New Thing", `# Isaiah 43:1 New Living Translation\n\n### A New Thing Is Coming\n\n43 ${WORDS}\n\n#### Footnotes`)], first, "NLT", STORED)).toBe(WORDS);
+  });
   it("puts back a lost space and drops a stray opening mark", () => {
     expect(settle(page("Isaiah 43:19 NLT", `19 " \u2018${WORDS.replace("know it? I", "know it?I")}`))).toBe(WORDS);
   });

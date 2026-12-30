@@ -60,6 +60,8 @@ const OTHER_VERSION = /([.!?]["'\u201d\u2019]*)\s+\(?(?!(?:LORD|GOD|THE|THIS|KIN
 /** Verse numbers inside the passage go; one from outside it means we read too far. */
 function strip(text: string, ref: VerseRef): string | null {
   let out = text.trim();
+  // Bible sites print the chapter number, not a 1, on a chapter's first verse.
+  if (ref.from === 1) out = out.replace(new RegExp(`^${ref.chapter}[\\s.]*(?=\\D)`), "");
   for (let n = ref.from; n <= ref.to; n++) {
     out = n === ref.from ? out.replace(new RegExp(`^${n}[\\s.]*(?=\\D)`), "") : out.replace(new RegExp(`(^|[\\s.,;:!?"\u201d\u2019])${n}\\s*(?=[A-Za-z"'\u201c\u2018])`), "$1");
   }
@@ -85,6 +87,18 @@ function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
   const add = (text: string) => { const clean = strip(text, ref); if (clean) found.push(clean); };
   const label = NAMES.find(([c]) => c === code)![1];
 
+  const opens = new RegExp(`^(?:${ref.from === 1 ? `1|${ref.chapter}` : ref.from})(?!\\d)`);
+  /** Past section headings ("### A Better Way") to the line that carries the verse's own number, if there is one close by. */
+  const past = (i: number): number => {
+    for (let j = i, seen = 0; j < lines.length && seen < 4; j++) {
+      if (!lines[j]) continue;
+      if (opens.test(lines[j])) return j;
+      if (/[.!?]["'\u201d\u2019)]*$/.test(lines[j]) || translationsIn(lines[j]).length) return i;
+      seen++;
+    }
+    return i;
+  };
+
   /**
    * The verse from line `i` on. A gap after a finished sentence may be the end, or
    * only a new paragraph, so each stopping point is offered and the fullest fit wins.
@@ -99,7 +113,7 @@ function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
       if (stops.at(-1) === text && overlap(line, text) >= 0.35) break;
       if (STOP.test(line) || translationsIn(line).length || refsIn(line).length) break;
       const number = line.match(/^(\d{1,3})(?!\d)/);
-      if (number && (Number(number[1]) < ref.from || Number(number[1]) > ref.to)) break;
+      if (number && !(text === "" && opens.test(line)) && (Number(number[1]) < ref.from || Number(number[1]) > ref.to)) break;
       text = `${text} ${line}`.trim();
     }
     return [...new Set([...stops, text])];
@@ -122,10 +136,10 @@ function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
       const head = line.slice(0, end);
       const rest = line.slice(end).replace(/^[\s):,.\u2013\u2014-]+/, "");
       const refOk = names(head, ref) || (!refsIn(head).length && pageHasRef);
-      if (refOk && onlyNames(head, code) && words(head).length <= 14 && !translationsIn(rest).length) gather(rest, i + 1).forEach(add);
+      if (refOk && onlyNames(head, code) && words(head).length <= 14 && !translationsIn(rest).length) gather(rest, rest ? i + 1 : past(i + 1)).forEach(add);
     }
     // A page for this one verse in our translation, where the verse opens with its number.
-    if (pageIsOurs && new RegExp(`^${ref.from}(?!\\d)`).test(line)) gather(line, i + 1).forEach(add);
+    if (pageIsOurs && opens.test(line)) gather(line, i + 1).forEach(add);
   });
   return found;
 }
@@ -186,6 +200,6 @@ export async function searchVerse(reference: string, ref: VerseRef, code: Search
     new Promise<FetchedPage[]>((done) => signal.addEventListener("abort", () => done([]), { once: true })),
   ]);
   const wording = settleWording(pages, ref, code, stored);
-  logger.info("Verse search", { route: "/lib/verse-search", meta: { reference, code, settled: !!wording, read: pages.map((p) => `${hostOf(p.url)}:${readings(p, ref, code).length}`), titles: pages.map((p) => p.title.slice(0, 60)), debug: wording ? "" : pages.filter((p) => BIBLE_SITES.has(hostOf(p.url))).map((p) => p.content.slice(Math.max(0, p.content.indexOf(String(ref.from), p.content.search(/New (?:Living|International)/)) - 150)).slice(0, 700)).join(" ##### ") } });
+  logger.info("Verse search", { route: "/lib/verse-search", meta: { reference, code, settled: !!wording, read: pages.map((p) => `${hostOf(p.url)}:${readings(p, ref, code).length}`), titles: pages.map((p) => p.title.slice(0, 60)) } });
   return wording;
 }

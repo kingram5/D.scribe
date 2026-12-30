@@ -2,7 +2,9 @@ import { validDesignPatch } from "@/lib/book-design";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { requireAuth } from "@/lib/auth";
+import { heldRev, scanOf, withScan } from "@/lib/documents/scan";
 import { planOrder } from "@/lib/outline-suggestions";
+import type { SpeakerMap } from "@/lib/speakers";
 import { deleteAudioForProjects } from "@/lib/storage-cleanup";
 
 // ── Mass-assignment allowlists ───────────────────────────────────────────────
@@ -232,6 +234,23 @@ export async function PATCH(
   if (body.transcript_id) {
     const { transcript_id } = body;
     const updates = pickAllowed(body, TRANSCRIPT_FIELDS);
+    // A photographed document can gain a page while it is being edited. The
+    // edit was made to one version of it, so it only lands on that version:
+    // otherwise it would wipe out a page the writer has just paid for.
+    if (typeof body.scan_rev === "string") {
+      const { data: tx } = await supabase.from("transcripts").select("speaker_map").eq("id", transcript_id).eq("project_id", id).maybeSingle();
+      const scan = scanOf(tx?.speaker_map as SpeakerMap | null);
+      const { data: rows, error } = !scan || scan.rev !== body.scan_rev ? { data: null, error: null } : await supabase
+        .from("transcripts")
+        .update({ ...updates, speaker_map: withScan(tx!.speaker_map as SpeakerMap, { ...scan, rev: crypto.randomUUID() }) })
+        .eq("id", transcript_id)
+        .eq("project_id", id)
+        .contains("speaker_map", heldRev(body.scan_rev))
+        .select();
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (!rows?.length) return NextResponse.json({ error: "A page was added while you were editing, so this wasn't saved. Copy your change, reload the page, and paste it in." }, { status: 409 });
+      return NextResponse.json(rows[0]);
+    }
     const { data, error } = await supabase
       .from("transcripts")
       .update(updates)

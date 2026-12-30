@@ -10,6 +10,7 @@ export const STATUS_COLORS: Record<string, string> = {
   downloading: "#E05D3A",
   fetching: "#E05D3A",
   transcribing: "#7a7369",
+  reading: "#7a7369",
   done: "#7c6f5b",
   failed: "#dc2626",
 };
@@ -19,6 +20,7 @@ export const STATUS_LABELS: Record<string, string> = {
   downloading: "Downloading...",
   fetching: "Fetching transcript...",
   transcribing: "Transcribing...",
+  reading: "Reading...",
   done: "Done",
   failed: "Failed",
 };

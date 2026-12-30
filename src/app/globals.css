@@ -1734,6 +1734,8 @@ input[type=range] {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* First step: no back button, so the next one can use its room ("Transcribe · 3 Ink"). */
+  .ds-mobile-stepnav > div:first-child ~ button { max-width: 64%; flex-shrink: 0; }
   .ds-mobile-stepnav .ds-label {
     flex: 0 1 auto; min-width: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

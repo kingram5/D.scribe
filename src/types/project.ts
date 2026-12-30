@@ -44,7 +44,7 @@ export interface Transcript {
   speaker_count: number;
   created_at: string;
   /** Who each diarized speaker is (migration 031). Null = unlabeled. */
-  speaker_map?: Record<string, { role: "author" | "other" | "interviewer"; name?: string; relationship?: string }> | null;
+  speaker_map?: Record<string, { role: "author" | "other" | "interviewer"; name?: string; relationship?: string; scan?: import("@/lib/documents/scan").Scan }> | null;
   speakers_confirmed_at?: string | null;
 }
 
@@ -55,6 +55,8 @@ export interface TranscriptSegment {
   speaker: string;
   /** Word-level timings (persisted for uploads transcribed after prosody launch) */
   words?: WordTiming[];
+  /** Page of a photographed or scanned document these words came from. */
+  page?: number;
 }
 
 export interface WordTiming {

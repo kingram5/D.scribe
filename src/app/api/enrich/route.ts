@@ -179,7 +179,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const first = await askClaudeWithUsage(ENRICH_SYSTEM, promptText, { temperature: 0.4 });
-    recordInkUsage(user.id, chapter.projects.id, "enrich", "quality", first.usage).catch((err) => logger.error("recordInkUsage failed", { route: "/api/enrich", userId: user.id, error: err }));
+    const usages = [first.usage];
 
     let items = parseItems(first.text);
     if (!items) {
@@ -188,7 +188,7 @@ export async function POST(req: NextRequest) {
         promptText + `\n\nYour previous response was not valid JSON. Return ONLY a valid JSON array, nothing else — escape every double quote inside a string value as \\".`,
         { temperature: 0.2 }
       );
-      recordInkUsage(user.id, chapter.projects.id, "enrich", "quality", retry.usage).catch((err) => logger.error("recordInkUsage failed", { route: "/api/enrich", userId: user.id, error: err }));
+      usages.push(retry.usage);
       items = parseItems(retry.text);
     }
 
@@ -199,6 +199,8 @@ export async function POST(req: NextRequest) {
     const picked = pickedEnrichments(items, offered);
     // A smaller or empty verified list is preferable to an invented substitute.
     if (!picked.length) return NextResponse.json(shown);
+    // Charged only once there are quotes to show: a search that finds nothing is free.
+    for (const usage of usages) recordInkUsage(user.id, chapter.projects.id, "enrich", "quality", usage).catch((err) => logger.error("recordInkUsage failed", { route: "/api/enrich", userId: user.id, error: err }));
 
     // Replace ONLY the un-selected quotes — the user's toggled-on favorites stay put.
     await supabase.from("enrichments").delete().eq("chapter_id", chapter_id).eq("included", false);

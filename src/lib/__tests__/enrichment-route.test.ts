@@ -84,6 +84,13 @@ describe("enrichment server boundaries (mocked services)", () => {
     const back = await GET(new NextRequest("https://local.test/api/enrich?project_id=project"));
     expect((await back.json()).chapter).toHaveLength(1);
   });
+  it("charges only when there are quotes to show", async () => {
+    mocks.candidates = [];
+    await POST(request("POST", { chapter_id: "chapter" }));
+    expect(mocks.model).toHaveBeenCalled(); expect(mocks.bill).not.toHaveBeenCalled();
+    mocks.candidates = [pick(1)];
+    await POST(request("POST", { chapter_id: "chapter" })); expect(mocks.bill).toHaveBeenCalledTimes(1);
+  });
   it("uses a repeated number once and never offers a quote already shown in this book", async () => {
     mocks.candidates = [pick(1), pick(1)];
     await POST(request("POST", { chapter_id: "chapter" })); expect(mocks.inserts).toHaveLength(1);

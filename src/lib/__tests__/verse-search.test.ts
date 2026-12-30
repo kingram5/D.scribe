@@ -94,6 +94,14 @@ describe("reading a verse off search results", () => {
     expect(settle(all)).toBe(WORDS);
     expect(settleWording([all], ref, "NIV", STORED)).toBe(OTHER);
   });
+  it("takes nothing from a table of translations or from readings that differ", () => {
+    const bg = "https://www.biblegateway.com/passage/";
+    const table = page("Isaiah 43:19 NIV;NLT", `New International Version | New Living Translation\n\n19 ${OTHER} | 19 ${WORDS}`, bg);
+    expect(settle(table)).toBeNull();
+    expect(settleWording([table], ref, "NIV", STORED)).toBeNull();
+    const twice = page("Isaiah 43:19 - Bible Gateway", `# Isaiah 43:19 New Living Translation\n\n19 ${WORDS}\n\n[Read full chapter](x)\n\n# Isaiah 43:19 New Living Translation\n\n19 ${OTHER}`, bg);
+    expect(settle(twice)).toBeNull();
+  });
   it("puts back a lost space and drops a stray opening mark", () => {
     expect(settle(page("Isaiah 43:19 NLT", `19 " \u2018${WORDS.replace("know it? I", "know it?I")}`))).toBe(WORDS);
   });

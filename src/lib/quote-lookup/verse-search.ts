@@ -136,7 +136,9 @@ function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
       const head = line.slice(0, end);
       const rest = line.slice(end).replace(/^[\s):,.\u2013\u2014-]+/, "");
       const refOk = names(head, ref) || (!refsIn(head).length && pageHasRef);
-      if (refOk && onlyNames(head, code) && words(head).length <= 14 && !translationsIn(rest).length) gather(rest, rest ? i + 1 : past(i + 1)).forEach(add);
+      // Headings in a row are the top of a table, and the words below may sit in any column.
+      const beside = [lines.slice(0, i).findLast(Boolean), rest || lines.slice(i + 1).find(Boolean)].some((l) => !!l && words(l).length <= 14 && translationsIn(l).some((c) => c !== code));
+      if (refOk && !beside && onlyNames(head, code) && words(head).length <= 14 && !translationsIn(rest).length) gather(rest, rest ? i + 1 : past(i + 1)).forEach(add);
     }
     // A page for this one verse in our translation, where the verse opens with its number.
     if (pageIsOurs && opens.test(line)) gather(line, i + 1).forEach(add);
@@ -191,9 +193,13 @@ export function settleWording(pages: FetchedPage[], ref: VerseRef, code: Searche
   // Nothing extra, and nothing missing.
   const fit = (r: string) => overlap(r, stored) + overlap(stored, r);
   const found = pages.flatMap((page) => {
-    const [best] = [...new Set(readings(page, ref, code))]
+    const plausible = [...new Set(readings(page, ref, code))]
       .filter((r) => words(r).length <= size * 2 + 8 && words(r).length >= size * 0.5 && reachesEnd(r, stored) && overlap(r, stored) >= LOOSE_MATCH)
       .sort((a, b) => fit(b) - fit(a) || b.length - a.length);
+    // Where other translations share the page, the closest to our stored text may be one of theirs
+    // (NASB words came back as NLT, 12/30). Readings that differ there settle nothing.
+    const mixed = !onlyNames(page.title, code);
+    const best = mixed && plausible.some((a) => plausible.some((b) => !joined(a).includes(joined(b)) && !joined(b).includes(joined(a)))) ? undefined : plausible[0];
     return best ? [{ text: best, host: hostOf(page.url), own: BIBLE_SITES.has(hostOf(page.url)) && names(page.title, ref) && (onlyNames(page.title, code) || sideBySide(page, code)) }] : [];
   });
   const agree = (a: string, b: string) => joined(a) === joined(b);
@@ -214,6 +220,6 @@ export async function searchVerse(reference: string, ref: VerseRef, code: Search
     new Promise<FetchedPage[]>((done) => signal.addEventListener("abort", () => done([]), { once: true })),
   ]);
   const wording = settleWording(pages, ref, code, stored);
-  logger.info("Verse search", { route: "/lib/verse-search", meta: { reference, code, settled: !!wording, read: pages.map((p) => `${hostOf(p.url)}:${readings(p, ref, code).length}`), titles: pages.map((p) => p.title.slice(0, 60)) } });
+  logger.info("Verse search", { route: "/lib/verse-search", meta: { reference, code, settled: !!wording, read: pages.map((p) => `${hostOf(p.url)}:${readings(p, ref, code).length}`), titles: pages.map((p) => p.title.slice(0, 60)), debug: pages.filter((p) => !onlyNames(p.title, code)).map((p) => readings(p, ref, code).map((r) => r.slice(0, 60)).join(" // ") + " ## " + [...p.content.matchAll(new RegExp(`\\b${code}\\b|New Living Translation`, "g"))].slice(0, 6).map((m) => p.content.slice(Math.max(0, m.index - 110), m.index + 170)).join(" ~~ ")) } });
   return wording;
 }

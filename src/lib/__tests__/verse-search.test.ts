@@ -31,7 +31,7 @@ describe("reading a verse off search results", () => {
     const blog = page("Isaiah 43:19 NLT", `19 ${OTHER}`, "https://blog.example/a");
     expect(settle(blog)).toBeNull();
     expect(settle(blog, { ...blog, url: "https://blog.example/b" })).toBeNull();
-    expect(settle(manyVersions)).toBeNull();
+    expect(settle({ ...manyVersions, url: "https://blog.example/c" })).toBeNull();
     expect(settle(blog, passage)).toBe(WORDS);
   });
   it("reads an inline quote with its label", () => {
@@ -82,6 +82,17 @@ describe("reading a verse off search results", () => {
   });
   it("drops half a footnote mark, even against a closing quote", () => {
     expect(settle(page("Isaiah 43:19 NLT", `19 ${WORDS})`))).toBe(WORDS);
+  });
+  it("pairs up speech marks the verse only half contains", () => {
+    const cut = WORDS.replace(/^(\S+ \S+)/, "$1,\u201d says the Lord. \u201c");
+    const got = settle(page("Isaiah 43:19 NLT", `19 ${cut}`))!;
+    expect(got.startsWith("\u201c")).toBe(true);
+    expect(got.endsWith("\u201d")).toBe(true);
+  });
+  it("reads our line on BibleGateway's page of every translation", () => {
+    const all = page("Isaiah 43:19 - Bible Gateway", `Isaiah 43:19\n\n[NIV](/passage/?version=NIV)\n\n${OTHER}\n\n[NIVUK](/passage/?version=NIVUK)\n\n${OTHER}\n\n[NLV](/x)\n\nSee, I am doing something new for you today.\n\n[NLT](/passage/?version=NLT)\n\n${WORDS}\n\n[NMB](/x)\n\nBehold, I do a new thing, and make a way in the desert.`);
+    expect(settle(all)).toBe(WORDS);
+    expect(settleWording([all], ref, "NIV", STORED)).toBe(OTHER);
   });
   it("puts back a lost space and drops a stray opening mark", () => {
     expect(settle(page("Isaiah 43:19 NLT", `19 " \u2018${WORDS.replace("know it? I", "know it?I")}`))).toBe(WORDS);

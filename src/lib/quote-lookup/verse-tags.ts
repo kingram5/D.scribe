@@ -8,6 +8,7 @@
  */
 import type { BrainstormMessage } from "@/lib/brainstorm-session";
 import { labelledTranslations } from "@/lib/quote-notes";
+import { closeSpeech } from "./wikiquote";
 import { MAX_VERSES, parseVerseRef, passageExists, referenceOf, verseSource, type VerseSource } from "./bible";
 
 /** A verse may be offered unasked only after this many of his turns without one. */
@@ -53,11 +54,8 @@ export interface VerseFilter {
   searches(): number;
 }
 
-/** Speech inside the verse takes single marks, closed if the verse stops mid-speech, because the verse itself sits in double ones. */
-const speechInside = (text: string): string => {
-  const open = (text.match(/\u201c/g) ?? []).length - (text.match(/\u201d/g) ?? []).length;
-  return text.replace(/\u201c/g, "\u2018").replace(/\u201d/g, "\u2019") + (open > 0 ? "\u2019" : "");
-};
+/** Speech inside the verse takes single marks, because the verse itself sits in double ones. */
+const speechInside = (text: string): string => closeSpeech(text).replace(/\u201c/g, "\u2018").replace(/\u201d/g, "\u2019");
 
 export function verseFilter(translation: string | null | undefined, source: VerseSource = verseSource(translation)): VerseFilter {
   let held = "";

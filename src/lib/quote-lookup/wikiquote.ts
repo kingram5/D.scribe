@@ -172,6 +172,12 @@ export function trimOuterQuotes(text: string): string {
   return text;
 }
 
+/** Speech that began before the excerpt or runs past it gets its missing mark, as when any single verse is quoted. */
+export function closeSpeech(text: string): string {
+  const marks = text.match(/[\u201c\u201d]/g) ?? [];
+  return (marks[0] === "\u201d" ? "\u201c" : "") + text + (marks.at(-1) === "\u201c" ? "\u201d" : "");
+}
+
 const COMMON = new Set("about after again also been before being both cannot could does doing down each even ever every from have having here into itself just like made make many more most much must never only other over said same should some such than that their them then there these they thing things this those through upon very want what when where which while whom will with without would your yours".split(" "));
 /** Meaningful words, cut short so "trust", "trusted" and "trusting" meet. */
 const stems = (text: string): Set<string> => new Set(words(text).filter((w) => w.length >= 4 && !COMMON.has(w)).map((w) => w.slice(0, 5)));

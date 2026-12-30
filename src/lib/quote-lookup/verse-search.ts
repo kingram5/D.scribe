@@ -15,7 +15,7 @@ import { logger } from "@/lib/logger";
 import { searchPages, searchProvider, isResearchEnabled, type FetchedPage } from "@/lib/research-search";
 import type { SearchedTranslation } from "@/lib/quote-notes";
 import { parseVerseRef, type VerseRef } from "./bible";
-import { trimOuterQuotes, words } from "./wikiquote";
+import { closeSpeech, trimOuterQuotes, words } from "./wikiquote";
 
 /**
  * Brave returns links only, so the shared client would open the Bible site's
@@ -75,7 +75,7 @@ function strip(text: string, ref: VerseRef): string | null {
   if ((out.match(/"/g) ?? []).length % 2) out = out.replace(/^"|"$/, "");
   const count = words(out).length;
   if (count < 3 || count > MAX_WORDS || /\d|\.\.\.|\u2026|[[\]{}<>]|https?:/.test(out) || /^[^A-Za-z]*[a-z]/.test(out) || /[,:\u2014-]["'\u201d\u2019]*$/.test(out)) return null;
-  return trimOuterQuotes(out);
+  return closeSpeech(trimOuterQuotes(out));
 }
 
 /** Every reading of the verse on one page that is clearly labelled with our translation. */
@@ -167,19 +167,23 @@ export function reachesEnd(text: string, stored: string): boolean {
 
 const joined = (text: string): string => ` ${words(text).join(" ")} `;
 
-/** Where a verse is looked for. The open web answers a famous reference with commentaries. */
-const SEARCH_SITES = ["biblegateway.com", "biblehub.com", "biblestudytools.com"];
+/**
+ * Where a verse is looked for: the site the quote links to, so the words are the
+ * edition the author will see there. Others still carry older NLT printings, and
+ * the open web answers a famous reference with commentaries.
+ */
+const SEARCH_SITES = ["biblegateway.com"];
 /** Sites whose page title for a verse can be trusted to name the translation shown. */
 const BIBLE_SITES = new Set(["biblegateway.com", "bible.com", "biblehub.com", "biblestudytools.com", "blueletterbible.org", "biblia.com", "dailyverses.net", "tyndale.com", "biblica.com"]);
 const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^(?:www|m|mobile|classic|my)\./, ""); } catch { return ""; } };
 
 /**
- * BibleGateway showing several translations side by side ("Matthew 11:28 NLT;AMP").
- * Its title doesn't name ours alone, so a reading there can only have come from
- * under a heading that does.
+ * BibleGateway showing several translations side by side ("Matthew 11:28 NLT;AMP"),
+ * or all of them ("Psalm 46:1 - Bible Gateway"). Its title doesn't name ours
+ * alone, so a reading there can only have come from under a heading that does.
  */
 const sideBySide = (page: FetchedPage, code: SearchedTranslation): boolean =>
-  hostOf(page.url) === "biblegateway.com" && translationsIn(page.title).length > 1 && translationsIn(page.title).includes(code);
+  hostOf(page.url) === "biblegateway.com" && (!translationsIn(page.title).length || translationsIn(page.title).includes(code));
 
 /** The settled wording, or null. `stored` is the same passage in the BSB. */
 export function settleWording(pages: FetchedPage[], ref: VerseRef, code: SearchedTranslation, stored: string): string | null {

@@ -31,7 +31,7 @@ export function enrichPrompt(o: ChapterFacts & {
 ${chapterBlock(o)}
 ${o.saved.length ? `\nSaved sources for this book:\n${o.saved.map((s, i) => `${i + 1}. "${s.text}" (${s.attribution}, ${s.source_title})`).join("\n")}\n` : ""}${shown ? `\nAlready shown in this book, so do not suggest these again:\n${shown}\n` : ""}
 Give:
-${o.faith ? `- verses: 6 Bible passages that speak to what this chapter actually says. Reference only, 1 to 3 verses, for example "Isaiah 43:19". Do not write out the words. Check that the passage, read in its own context, really means what the chapter needs.
+${o.faith ? `- verses: 6 Bible passages that speak to what this chapter actually says. Reference only, 1 to 3 verses, for example "Isaiah 43:19". Do not write out the words. Begin at the start of a sentence (Proverbs 3:5-6, not 3:6). Check that the passage, read in its own context, really means what the chapter needs.
 ` : `- verses: []. This is not a faith book.
 `}- quotes: 8 well-known quotes from 8 different notable people whose words fit this chapter. Choose lines from a specific published book, essay, letter or speech. Give the exact words of one or two full sentences. Leave out anything often misattributed, anything known only from quote websites, song lyrics, and Bible verses.
 - voices: the full names of 7 more notable people (writers, thinkers, leaders, ${o.faith ? "pastors, theologians, " : ""}scientists) who wrote or spoke at length about this chapter's subject. Well documented people only.

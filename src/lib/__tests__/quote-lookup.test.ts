@@ -124,8 +124,10 @@ describe("lookUpQuotes", () => {
     expect(result.usage).toEqual({ input_tokens: 400, output_tokens: 120 });
   });
   it("keeps what was confirmed when the top-up fails", async () => {
-    mocks.model.mockResolvedValueOnce(answer({ ...suggestions, quotes: [{ ...suggestions.quotes[0] }] })).mockRejectedValueOnce(new Error("slow"));
-    expect((await lookUpQuotes(chapter)).items).toHaveLength(1);
+    mocks.model.mockResolvedValueOnce(answer(suggestions)).mockRejectedValueOnce(new Error("slow"));
+    // "Hard work" leaves a second cited line to choose from, so the top-up runs.
+    expect((await lookUpQuotes({ ...chapter, summary: "The result of hard work." })).items).toHaveLength(1);
+    expect(mocks.model).toHaveBeenCalledTimes(2);
   });
   it("gives a clear error when the answer can't be read", async () => {
     mocks.model.mockResolvedValue({ text: "Sorry", usage });

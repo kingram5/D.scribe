@@ -3,7 +3,8 @@
  * one large public source that files each quote under a cited work and keeps
  * separate Misattributed and Disputed lists, which is what a quote farm hides.
  *
- * Everything here is plain text matching. Page text is data: no model reads it.
+ * Everything here is plain text matching. Page text is data. A model sees it only
+ * in the top-up step, whose answer is limited to line numbers and a short note.
  */
 export interface WikiEntry { text: string; source: string; section: string }
 export interface WikiPage { title: string; url: string; good: WikiEntry[]; rejected: string[] }

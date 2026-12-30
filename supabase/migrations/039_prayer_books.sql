@@ -102,7 +102,7 @@ $$ language plpgsql security definer set search_path = public, pg_temp;
 -- in src/lib/ink.ts), or null when no model was called.
 create or replace function public.settle_entry_ink(p_project_id uuid, p_user_id uuid, p_charge jsonb) returns void as $$
 begin
-  if p_charge is null then return; end if;
+  if p_charge is null or jsonb_typeof(p_charge) = 'null' then return; end if;
   perform 1 from ink_reservations where id = (p_charge->>'reservation_id')::uuid and user_id = p_user_id;
   if not found then raise exception 'Ink reservation is unavailable'; end if;
   if (p_charge->>'v2')::boolean then
@@ -347,7 +347,7 @@ begin
     update chapters set status = 'generated' where id = v_entry.id;
     v_saved := v_saved + 1;
   end loop;
-  if v_saved > 0 and p_charge is not null then
+  if v_saved > 0 and jsonb_typeof(p_charge) = 'object' then
     v_share := least(1, v_saved::numeric / greatest(coalesce((p_charge->>'asked')::integer, v_saved), 1));
     perform settle_entry_ink(p_project_id, p_user_id, p_charge || jsonb_build_object(
       'input_tokens', round((p_charge->>'input_tokens')::numeric * v_share)::integer,

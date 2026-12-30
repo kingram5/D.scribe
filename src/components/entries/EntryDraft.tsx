@@ -94,6 +94,11 @@ export default function EntryDraft({ projectId }: { projectId: string }) {
     return () => setGenerationBusy(null);
   }, [writing]);
 
+  // On a phone the first ones open far below the list, so bring them into view.
+  const reviewing = !!view && view.samples.length > 0 && !view.feel.agreed;
+  const samplesTop = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (reviewing) samplesTop.current?.scrollIntoView({ block: "start" }); }, [reviewing]);
+
   const post = useCallback(async (body: object = {}) => {
     const v = await read(await fetch("/api/entries/write", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project_id: projectId, ...body }) }));
     if (mounted.current) setView(v);
@@ -232,7 +237,7 @@ export default function EntryDraft({ projectId }: { projectId: string }) {
         )}
 
         {review ? (
-          <div data-testid="first-ones">
+          <div ref={samplesTop} data-testid="first-ones" style={{ scrollMarginTop: 90 }}>
             <h1 style={{ fontFamily: serif, fontSize: 28, fontWeight: 500, color: "var(--text-primary)" }}>{samples.length === 1 ? "Here is the first one" : `Here are the first ${samples.length}`}</h1>
             <p style={{ fontSize: 14, color: "var(--text-secondary)", margin: "4px 0 18px" }}>{view.left > 0 ? `The other ${view.left} wait${view.left === 1 ? "s" : ""} until ${samples.length === 1 ? "this feels" : "these feel"} right.` : `That's everything there was to write.`}</p>
             {samples.map((e, i) => (

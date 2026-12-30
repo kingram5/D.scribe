@@ -147,7 +147,7 @@ export default function AnalysisPage() {
       if (!projRes.ok) throw new Error("Could not load your recordings");
       const projData = toAnalysisData(await projRes.json());
       if (!projData.transcripts.some((t) => t.full_text && (t.word_count ?? 0) > 0)) {
-        setAnalyzeError("No transcript with content found. Please upload and transcribe audio first.");
+        setAnalyzeError("No transcript with content found. Add a recording or some writing on the Upload step first.");
         setInteractionVisible(false);
         setAnalyzing(false);
         return;

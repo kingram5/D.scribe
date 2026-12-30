@@ -98,7 +98,7 @@ function Note(p: { x: number; y: number; w?: number; h?: number; fill?: string; 
 
 export function IlUploadFour() {
   return (
-    <Frame label="The four upload options: brainstorm, record live, audio files, and YouTube">
+    <Frame label="The four upload options: brainstorm, record live, your files, and YouTube">
       <Card x={10} y={12} w={126} h={60} fill={INK} stroke="rgba(193,122,71,0.5)" />
       <Tag x={20} y={26} label="01 BRAINSTORM" light />
       <circle cx={38} cy={48} r={11} fill={ACCENT} className="ds-tut-anim-pulse" />
@@ -112,7 +112,7 @@ export function IlUploadFour() {
       <circle cx={236} cy={49} r={7} fill="#C1442E" className="ds-tut-anim-pulse" />
 
       <Card x={10} y={80} w={126} h={60} dash stroke="rgba(193,122,71,0.65)" fill="rgba(193,122,71,0.05)" />
-      <Tag x={20} y={94} label="03 AUDIO FILES" />
+      <Tag x={20} y={94} label="03 YOUR FILES" />
       <g transform="translate(46, 102)">
         <rect x={0} y={4} width={22} height={26} rx={3} fill="#fff" stroke={MUTED2} />
         <rect x={12} y={0} width={22} height={26} rx={3} fill="#fff" stroke={MUTED2} />

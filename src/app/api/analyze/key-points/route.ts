@@ -13,7 +13,7 @@ import { KEY_POINTS_SYSTEM, keyPointsPrompt } from "@/lib/prompts/key-points";
 import { requireAuth } from "@/lib/auth";
 import { releaseInkReservation, reserveInk, settleInkReservation } from "@/lib/ink";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { labeledRange, extractionSpeakerBlock, keyPointSpeakerColumns, stripSpeakerTags, isLabeled } from "@/lib/speakers";
+import { labeledRange, extractionSpeakerBlock, keyPointSpeakerColumns, stripSpeakerTags, isLabeled, isDocument } from "@/lib/speakers";
 
 export const maxDuration = 60;
 
@@ -138,7 +138,8 @@ export async function POST(req: NextRequest) {
         summary: kp.summary,
         supporting_quotes: isLabeled(transcript) ? (kp.supporting_quotes || []).map(stripSpeakerTags) : kp.supporting_quotes || [],
         tags: kp.tags || [],
-        relevance_score: relevanceFromDelivery(kp.supporting_quotes || [], delivery),
+        // A document has no delivery to score, so its points get the standard weight.
+        relevance_score: isDocument(transcript) ? 0.8 : relevanceFromDelivery(kp.supporting_quotes || [], delivery),
         // Who said it, from where the quotes sit in the labeled segments.
         ...keyPointSpeakerColumns(transcript, kp.supporting_quotes || []),
       }))

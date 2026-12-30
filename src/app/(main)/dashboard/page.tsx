@@ -10,35 +10,39 @@ import Wordmark from "@/components/dashboard/Wordmark";
 import { useAuth } from "@/hooks/useAuth";
 
 // ── Rotating quotes ────────────────────────────────────────────────────────
-const WORKSPACE_QUOTES: { text: string; author: string }[] = [
-  { text: "Whatever you do, work at it with all your heart, as working for the Lord, not for human masters.", author: "Colossians 3:23" },
-  { text: "Commit to the Lord whatever you do, and he will establish your plans.", author: "Proverbs 16:3" },
-  { text: "Then the Lord replied: ‘Write down the revelation and make it plain on tablets so that a herald may run with it.’", author: "Habakkuk 2:2" },
-  { text: "Do not despise these small beginnings, for the Lord rejoices to see the work begin.", author: "Zechariah 4:10" },
-  { text: "My mouth shall speak wisdom; the meditation of my heart shall give understanding.", author: "Psalm 49:3" },
+// Bible verses are word for word from the New Living Translation (excerpts end at a
+// clause). Keep them exact, and keep the credit line Tyndale asks for with them.
+const NLT_CREDIT =
+  "Scripture quotations are taken from the Holy Bible, New Living Translation, copyright © 1996, 2004, 2015 by Tyndale House Ministries. Used by permission. All rights reserved.";
+const WORKSPACE_QUOTES: { text: string; author: string; nlt?: boolean }[] = [
+  { text: "Work willingly at whatever you do, as though you were working for the Lord rather than for people.", author: "Colossians 3:23", nlt: true },
+  { text: "Commit your actions to the Lord, and your plans will succeed.", author: "Proverbs 16:3", nlt: true },
+  { text: "Then the Lord said to me, ‘Write my answer plainly on tablets, so that a runner can carry the correct message to others.’", author: "Habakkuk 2:2", nlt: true },
+  { text: "Do not despise these small beginnings, for the Lord rejoices to see the work begin.", author: "Zechariah 4:10", nlt: true },
+  { text: "For my words are wise, and my thoughts are filled with insight.", author: "Psalm 49:3", nlt: true },
   { text: "Start writing, no matter what. The water does not flow until the faucet is turned on.", author: "Louis L’Amour" },
   { text: "There is no greater agony than bearing an untold story inside you.", author: "Maya Angelou" },
   { text: "Creativity takes courage.", author: "Henri Matisse" },
   { text: "A professional writer is an amateur who didn’t quit.", author: "Richard Bach" },
   { text: "Write what should not be forgotten.", author: "Isabel Allende" },
   { text: "We are all apprentices in a craft where no one ever becomes a master.", author: "Ernest Hemingway" },
-  { text: "Let the favor of the Lord our God be upon us, and establish the work of our hands upon us; yes, establish the work of our hands!", author: "Psalm 90:17" },
+  { text: "And may the Lord our God show us his approval and make our efforts successful. Yes, make our efforts successful!", author: "Psalm 90:17", nlt: true },
   { text: "You can always edit a bad page. You can’t edit a blank page.", author: "Jodi Picoult" },
   { text: "The scariest moment is always just before you start.", author: "Stephen King" },
   { text: "Faith is taking the first step even when you don’t see the whole staircase.", author: "Martin Luther King Jr." },
   { text: "Speak your mind, even if your voice shakes.", author: "Maggie Kuhn" },
   { text: "Your voice matters. Your story matters. Tell it.", author: "Unknown" },
-  { text: "The Lord is my strength and my shield; my heart trusts in him, and he helps me.", author: "Psalm 28:7" },
-  { text: "Be strong and courageous. Do not be afraid; do not be discouraged, for the Lord your God will be with you wherever you go.", author: "Joshua 1:9" },
+  { text: "The Lord is my strength and shield. I trust him with all my heart. He helps me, and my heart is filled with joy.", author: "Psalm 28:7", nlt: true },
+  { text: "This is my command—be strong and courageous! Do not be afraid or discouraged. For the Lord your God is with you wherever you go.", author: "Joshua 1:9", nlt: true },
   { text: "Every great story starts with someone who decided to write it down.", author: "Unknown" },
   { text: "The first draft is just you telling yourself the story.", author: "Terry Pratchett" },
-  { text: "I can do all things through Christ who strengthens me.", author: "Philippians 4:13" },
+  { text: "For I can do everything through Christ, who gives me strength.", author: "Philippians 4:13", nlt: true },
   { text: "Don’t tell me the moon is shining; show me the glint of light on broken glass.", author: "Anton Chekhov" },
   { text: "Words are, in my not-so-humble opinion, our most inexhaustible source of magic.", author: "J.K. Rowling" },
-  { text: "The Lord is my light and my salvation; whom shall I fear?", author: "Psalm 27:1" },
+  { text: "The Lord is my light and my salvation—so why should I be afraid?", author: "Psalm 27:1", nlt: true },
   { text: "Almost all good writing begins with terrible first efforts. You need to start somewhere.", author: "Anne Lamott" },
   { text: "If there’s a book you want to read, but it hasn’t been written yet, then you must write it.", author: "Toni Morrison" },
-  { text: "Trust in the Lord with all your heart and lean not on your own understanding.", author: "Proverbs 3:5" },
+  { text: "Trust in the Lord with all your heart; do not depend on your own understanding.", author: "Proverbs 3:5", nlt: true },
   { text: "Amateurs sit and wait for inspiration; the rest of us just get up and go to work.", author: "Stephen King" },
   { text: "We write to taste life twice, in the moment and in retrospect.", author: "Anaïs Nin" },
 ];
@@ -51,6 +55,7 @@ export default function Dashboard() {
   // the pick lands, the first quote holds the space invisibly (same on both sides).
   const [quoteIdx, setQuoteIdx] = useState<number | null>(null);
   useEffect(() => { setQuoteIdx(Math.floor(Math.random() * WORKSPACE_QUOTES.length)); }, []);
+  const quote = WORKSPACE_QUOTES[quoteIdx ?? 0];
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<ShelfFilter>("all");
@@ -137,13 +142,18 @@ export default function Dashboard() {
         }}
         erasingId={erasingId}
         loading={loading}
-        quote={WORKSPACE_QUOTES[quoteIdx ?? 0]}
+        quote={quote.nlt ? { ...quote, author: `${quote.author} (NLT)` } : quote}
         quoteHidden={quoteIdx === null}
         search={search}
         onSearch={setSearch}
         brand={<Wordmark variant="underline" width={390} />}
         aside={<UsageWidget />}
       />
+      {quoteIdx !== null && quote.nlt && (
+        <p style={{ margin: "28px auto 0", maxWidth: 640, padding: "0 16px", textAlign: "center", fontSize: 12, lineHeight: 1.5, color: "rgba(249,247,242,0.6)" }}>
+          {NLT_CREDIT}
+        </p>
+      )}
 
       {confirmEraseProject && (
         <EraseDialog

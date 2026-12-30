@@ -6,8 +6,8 @@
  * and the words must match a second result or sit close to the stored BSB for
  * that verse. Anything unclear is dropped.
  *
- * Only tested on made-up search results: no search key was available when this
- * was built.
+ * First real searches 2026-12-29: 9 verses, all worded right, one cut off at a
+ * paragraph break. reachesEnd and the stopping points in gather come from that.
  */
 import { searchPages, searchProvider, isResearchEnabled, type FetchedPage } from "@/lib/research-search";
 import type { SearchedTranslation } from "@/lib/quote-notes";
@@ -59,9 +59,12 @@ function strip(text: string, ref: VerseRef): string | null {
   for (let n = ref.from; n <= ref.to; n++) {
     out = n === ref.from ? out.replace(new RegExp(`^${n}[\\s.]*(?=\\D)`), "") : out.replace(new RegExp(`(^|[\\s.,;:!?"\u201d\u2019])${n}\\s*(?=[A-Za-z"'\u201c\u2018])`), "$1");
   }
-  out = out.replace(new RegExp(`\\s${ref.to + 1}\\s*(?=[A-Za-z"'\u201c\u2018]).*$`), "").replace(/\s+/g, " ").replace(/ +([,.;:!?])/g, "$1").trim();
+  out = out.replace(new RegExp(`\\s${ref.to + 1}\\s*(?=[A-Za-z"'\u201c\u2018]).*$`), "").replace(/\s+/g, " ").replace(/ +([,.;:!?])/g, "$1")
+    .replace(/([.;,!?])(?=[A-Z\u201c\u2018])/g, "$1 ").replace(/^["\u201c]\s+(?=["'\u201c\u2018])/, "").trim();
+  // An outer speech mark that never closes here belongs to a longer passage.
+  if (/^['\u2018][A-Z]/.test(out) && !/['\u2019]["\u201d]?$/.test(out)) out = out.slice(1);
   const count = words(out).length;
-  if (count < 3 || count > MAX_WORDS || /\d|\.\.\.|\u2026|[[\]{}<>]|https?:/.test(out) || /^[^A-Za-z]*[a-z]/.test(out)) return null;
+  if (count < 3 || count > MAX_WORDS || /\d|\.\.\.|\u2026|[[\]{}<>]|https?:/.test(out) || /^[^A-Za-z]*[a-z]/.test(out) || /[,:\u2014-]["'\u201d\u2019]*$/.test(out)) return null;
   return trimOuterQuotes(out);
 }
 
@@ -74,18 +77,22 @@ function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
   const add = (text: string) => { const clean = strip(text, ref); if (clean) found.push(clean); };
   const label = NAMES.find(([c]) => c === code)![1];
 
-  /** The verse from line `i` on, up to a gap after a finished sentence. */
-  const gather = (first: string, i: number): string => {
+  /**
+   * The verse from line `i` on. A gap after a finished sentence may be the end, or
+   * only a new paragraph, so each stopping point is offered and the fullest fit wins.
+   */
+  const gather = (first: string, i: number): string[] => {
     let text = first;
+    const stops: string[] = [];
     for (; i < lines.length && words(text).length <= MAX_WORDS; i++) {
       const line = lines[i];
-      if (!line) { if (/[.!?]["'\u201d\u2019)]*$/.test(text)) break; continue; }
+      if (!line) { if (/[.!?]["'\u201d\u2019)]*$/.test(text)) stops.push(text); continue; }
       if (STOP.test(line) || translationsIn(line).length || refsIn(line).length) break;
       const number = line.match(/^(\d{1,3})\b/);
       if (number && (Number(number[1]) < ref.from || Number(number[1]) > ref.to)) break;
       text = `${text} ${line}`.trim();
     }
-    return text;
+    return [...new Set([...stops, text])];
   };
 
   lines.forEach((line, i) => {
@@ -105,10 +112,10 @@ function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
       const head = line.slice(0, end);
       const rest = line.slice(end).replace(/^[\s):,.\u2013\u2014-]+/, "");
       const refOk = names(head, ref) || (!refsIn(head).length && pageHasRef);
-      if (refOk && onlyNames(head, code) && words(head).length <= 14 && !translationsIn(rest).length) add(gather(rest, i + 1));
+      if (refOk && onlyNames(head, code) && words(head).length <= 14 && !translationsIn(rest).length) gather(rest, i + 1).forEach(add);
     }
     // A page for this one verse in our translation, where the verse opens with its number.
-    if (pageIsOurs && new RegExp(`^${ref.from}\\b`).test(line)) add(gather(line, i + 1));
+    if (pageIsOurs && new RegExp(`^${ref.from}\\b`).test(line)) gather(line, i + 1).forEach(add);
   });
   return found;
 }
@@ -124,14 +131,26 @@ export function overlap(a: string, b: string): number {
 /** Set from data: see the KJV-against-BSB check in the tests. */
 export const LOOSE_MATCH = 0.3;
 
+/**
+ * Does the reading get to the end of the verse? Its last words must share one with
+ * the last words of the stored text. KJV against BSB, whole Bible: 2% wrongly dropped.
+ */
+export function reachesEnd(text: string, stored: string): boolean {
+  const tail = (t: string, n: number) => words(t).filter((w) => !COMMON.has(w)).map((w) => w.slice(0, 4)).slice(-n);
+  const end = tail(stored, 5), got = new Set(tail(text, 10));
+  return !end.length || end.some((w) => got.has(w));
+}
+
 const joined = (text: string): string => ` ${words(text).join(" ")} `;
 
 /** The settled wording, or null. `stored` is the same passage in the BSB. */
 export function settleWording(pages: FetchedPage[], ref: VerseRef, code: SearchedTranslation, stored: string): string | null {
   const size = words(stored).length;
+  // Nothing extra, and nothing missing.
+  const fit = (r: string) => overlap(r, stored) + overlap(stored, r);
   const perPage = pages.map((page) => [...new Set(readings(page, ref, code))]
-    .filter((r) => words(r).length <= size * 2 + 8 && words(r).length >= size * 0.5)
-    .sort((a, b) => overlap(b, stored) - overlap(a, stored) || b.length - a.length)[0]).filter((r) => r !== undefined);
+    .filter((r) => words(r).length <= size * 2 + 8 && words(r).length >= size * 0.5 && reachesEnd(r, stored))
+    .sort((a, b) => fit(b) - fit(a) || b.length - a.length)[0]).filter((r) => r !== undefined);
 
   // Two results with the same words settle it.
   const agreed = perPage.find((r, i) => perPage.some((other, j) => j > i && joined(other) === joined(r)));

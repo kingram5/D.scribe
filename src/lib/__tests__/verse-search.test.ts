@@ -45,6 +45,16 @@ describe("reading a verse off search results", () => {
     expect(settle(passage, wrong)).toBeNull();
     expect(settle(passage, wrong, manyVersions)).toBe(WORDS);
   });
+  it("reads on when the page starts a new paragraph inside the verse, and drops it when the end is missing", () => {
+    const [one, two] = [WORDS.slice(0, WORDS.indexOf("I will even")).trim(), WORDS.slice(WORDS.indexOf("I will even"))];
+    expect(settle(page("Isaiah 43:19 NLT", `19 ${one}\n\n${two}\n\nRead full chapter`))).toBe(WORDS);
+    expect(settle(page("Isaiah 43:19 NLT", `19 ${one}\n\n${two}\n\nOur church meets on Sundays at nine and everyone is welcome to come along.`))).toBe(WORDS);
+    const cut = page("Isaiah 43:19 NLT", `19 ${one}\n\nRead full chapter`);
+    expect(settle(cut, { ...cut, url: "https://other.example/" })).toBeNull();
+  });
+  it("puts back a lost space and drops a stray opening mark", () => {
+    expect(settle(page("Isaiah 43:19 NLT", `19 " \u2018${WORDS.replace("know it? I", "know it?I")}`))).toBe(WORDS);
+  });
   it("drops a cut-off verse", () => {
     expect(settle(page("Isaiah 43:19 NLT", "19 Behold, I will do a new thing; now it shall spring forth; shall ye..."))).toBeNull();
   });

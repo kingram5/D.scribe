@@ -9,6 +9,7 @@ import TranscribeButton from "@/components/upload/TranscribeButton";
 import IntakeGrid from "@/components/upload/IntakeGrid";
 import ResearchCorpusList from "@/components/upload/ResearchCorpusList";
 import { useUploadEngine } from "./useUploadEngine";
+import { pagePrice } from "@/lib/documents/read-pages";
 import { setUnsavedEdits } from "@/lib/generation-guard";
 import {
   formatRelativeTouched,
@@ -86,6 +87,10 @@ export default function UploadPage() {
     }
   }
 
+  const price = engine.pagesToRead ? pagePrice(engine.pagesToRead) : undefined;
+  const reading = engine.progressEntries.find(([, status]) => status === "reading")?.[0];
+  const pageNow = reading ? engine.pageCounts[reading] : undefined;
+  const readingPage = pageNow && `page ${Math.min(pageNow.total - pageNow.left + 1, pageNow.total)} of ${pageNow.total}`;
   const sendsAudio = !chatting && !engine.isRecording && !engine.uploading && engine.hasUnsent;
 
   return (
@@ -98,7 +103,7 @@ export default function UploadPage() {
         : undefined
       }
       // The big next button sends waiting audio instead of walking away from it.
-      nextLabel={sendsAudio ? "Transcribe" : undefined}
+      nextLabel={sendsAudio ? (price ? `Transcribe · ${price}` : "Transcribe") : undefined}
       nextKeepsWork={sendsAudio}
       disableNextStep={!chatting && (engine.uploading || !!engine.readingFile)}
       leaveTitle="What you added isn't in the book yet"
@@ -153,6 +158,9 @@ export default function UploadPage() {
             sentRecordings={engine.sent}
             onRemoveRecording={engine.removeRecording}
             files={engine.files}
+            pageCounts={engine.pageCounts}
+            sentFiles={engine.sent}
+            onRemoveFile={engine.removeFile}
             uploading={engine.uploading}
             uploadPercent={engine.uploadPercent}
             uploadError={engine.uploadError}
@@ -253,6 +261,8 @@ export default function UploadPage() {
               canInitialize={engine.canInitialize}
               progressEntries={engine.progressEntries}
               uploadPercent={engine.uploadPercent}
+              price={price}
+              readingPage={readingPage}
             />
           </div>
         </div>

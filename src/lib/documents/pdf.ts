@@ -1,4 +1,6 @@
 import { DocumentError } from "./errors";
+import { toJpeg } from "./picture";
+import { type DocumentPart, SCAN_LIMITS } from "./scan";
 import { DOCUMENT_LIMITS } from "./text";
 
 /**
@@ -103,12 +105,16 @@ function joinWrapped(above: string, below: string, spaced: boolean, wholeWords: 
 }
 
 export function linesToText(rawPages: PdfPage[]): string {
-  const pages = dropRunningLines(rawPages);
-  const all = pages.flatMap((p) => p.lines);
-  if (!all.length) return "";
+  return pagesToText(dropRunningLines(rawPages));
+}
+
+/** `book` is every typed page, so a short run between two pictures is still judged by the book's own margins and spacing. */
+function pagesToText(pages: PdfPage[], book = pages): string {
+  const all = book.flatMap((p) => p.lines);
+  if (!pages.some((p) => p.lines.length)) return "";
 
   const gaps: number[] = [];
-  for (const p of pages) for (let i = 1; i < p.lines.length; i++) {
+  for (const p of book) for (let i = 1; i < p.lines.length; i++) {
     const g = (p.lines[i - 1].y - p.lines[i].y) / p.lines[i - 1].size;
     if (g > 0.6) gaps.push(g);
   }
@@ -165,20 +171,33 @@ export function linesToText(rawPages: PdfPage[]): string {
 }
 
 type PdfJs = typeof import("pdfjs-dist");
+type PDFDocumentProxy = import("pdfjs-dist").PDFDocumentProxy;
 
-export async function readPdf(bytes: Uint8Array): Promise<{ text: string; skippedPages: number[] }> {
+export interface PdfText {
+  /** Every typed page. Empty when the whole file is pictures. */
+  text: string;
+  /** Pages that are pictures, in order. */
+  picturePages: number[];
+  /** The typed pages again, broken where a picture page comes between them. */
+  parts: DocumentPart[];
+}
+
+/** Open a PDF, use it, and always put everything away again. */
+async function withPdf<T>(bytes: Uint8Array, maxMs: number, use: (pdfjs: PdfJs, doc: PDFDocumentProxy) => Promise<T>): Promise<T> {
   // The "legacy" build is the one made for older phones.
   const pdfjs = (await import("pdfjs-dist/legacy/build/pdf.mjs")) as PdfJs;
   const thread = typeof window === "undefined" ? null
     : new Worker(new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url), { type: "module" });
   const worker = thread ? new pdfjs.PDFWorker({ port: thread as unknown as null }) : undefined;
-  const task = pdfjs.getDocument({ data: bytes, worker, verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, useWasm: false, enableXfa: false });
+  const task = pdfjs.getDocument({ data: bytes, worker, verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, useWasm: false, enableXfa: false,
+    // JPEG 2000 pictures (common in scans from libraries) need one more decoder, fetched only when a page has one.
+    ...(typeof window === "undefined" ? {} : { wasmUrl: `${window.location.origin}/pdfjs/` }) });
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const tooSlow = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new DocumentError("damaged")), MAX_MS); });
+  const tooSlow = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new DocumentError("damaged")), maxMs); });
   const broken = new Promise<never>((_, reject) => { thread?.addEventListener("error", () => reject(new DocumentError("damaged"))); });
   try {
-    return await Promise.race([readPages(pdfjs, task.promise), tooSlow, broken]);
+    return await Promise.race([task.promise.then((doc) => use(pdfjs, doc)), tooSlow, broken]);
   } catch (err) {
     if (err instanceof DocumentError) throw err;
     throw new DocumentError((err as Error)?.name === "PasswordException" ? "password" : "damaged");
@@ -189,13 +208,14 @@ export async function readPdf(bytes: Uint8Array): Promise<{ text: string; skippe
   }
 }
 
-async function readPages(pdfjs: PdfJs, opening: ReturnType<PdfJs["getDocument"]>["promise"]) {
-  const doc = await opening;
+export const readPdf = (bytes: Uint8Array): Promise<PdfText> => withPdf(bytes, MAX_MS, readPages);
+
+async function readPages(pdfjs: PdfJs, doc: PDFDocumentProxy): Promise<PdfText> {
   if (doc.numPages > MAX_PAGES) throw new DocumentError("too_long");
   const pictures = new Set<number>([pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject]);
   const pages: PdfPage[] = [];
   const wordless: number[] = [];
-  const skippedPages: number[] = [];
+  const picturePages: number[] = [];
   let chars = 0;
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
@@ -209,16 +229,57 @@ async function readPages(pdfjs: PdfJs, opening: ReturnType<PdfJs["getDocument"]>
   }
   const until = Date.now() + MAX_PICTURE_MS;
   for (const n of wordless) {
-    // A file with no words at all needs only one picture to be called a scan.
-    if (!chars && skippedPages.length) break;
-    if (Date.now() > until) { skippedPages.push(n); continue; }
+    // Out of time: call the rest pictures. One that turns out blank isn't charged for.
+    if (Date.now() > until) { picturePages.push(n); continue; }
     const page = await doc.getPage(n);
-    if ((await page.getOperatorList()).fnArray.some((f) => pictures.has(f))) skippedPages.push(n);
+    if ((await page.getOperatorList()).fnArray.some((f) => pictures.has(f))) picturePages.push(n);
     page.cleanup();
+    // Too many to read whatever the rest are, so stop looking.
+    if (!chars && picturePages.length > SCAN_LIMITS.maxPages) throw new DocumentError("scan_too_long");
   }
-  if (!chars) throw new DocumentError(skippedPages.length ? "scanned" : "empty");
-  const text = linesToText(pages);
+  if (!chars) {
+    if (!picturePages.length) throw new DocumentError("empty");
+    if (picturePages.length > SCAN_LIMITS.maxPages) throw new DocumentError("scan_too_long");
+    return { text: "", picturePages, parts: [] };
+  }
+  const typed = dropRunningLines(pages);
+  const text = pagesToText(typed);
   // Fonts with no letter map come out as private symbols, not words.
   if ((text.match(/[\uE000-\uF8FF\uFFFD\u0000-\u0008]/g)?.length ?? 0) > text.length * 0.2) throw new DocumentError("unreadable");
-  return { text, skippedPages };
+  return { text, picturePages, parts: splitAt(typed, picturePages) };
+}
+
+export function splitAt(typed: PdfPage[], picturePages: number[]): DocumentPart[] {
+  const parts: DocumentPart[] = [];
+  let from = 0;
+  for (const cut of [...picturePages, typed.length + 1]) {
+    const run = typed.slice(from, cut - 1); // page numbers start at 1
+    const text = pagesToText(run, typed);
+    if (text) parts.push({ page: from + 1 + run.findIndex((p) => p.lines.length), text });
+    from = cut;
+  }
+  return parts;
+}
+
+/**
+ * Draw the picture pages one at a time, and hand each to `use` before the next
+ * is drawn, so a long scan never sits in a phone's memory. `use` says whether
+ * to go on.
+ */
+export async function drawPdfPages(bytes: Uint8Array, pages: number[], use: (page: number, picture: Blob | null) => Promise<boolean>): Promise<void> {
+  await withPdf(bytes, 2 ** 31 - 1, async (_, doc) => {
+    for (const n of pages) {
+      const page = await doc.getPage(n);
+      const size = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: SCAN_LIMITS.maxSide / Math.max(size.width, size.height) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      // "print": draws straight away. The other way waits for the screen, and stops when the tab is hidden.
+      await page.render({ canvas, viewport, background: "#ffffff", intent: "print" }).promise;
+      const picture = await toJpeg(canvas);
+      page.cleanup();
+      if (!(await use(n, picture))) return;
+    }
+  });
 }

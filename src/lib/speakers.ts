@@ -10,6 +10,7 @@
  * word is the author's). Nothing here changes output for unlabeled projects.
  */
 
+import type { Scan } from "@/lib/documents/scan";
 import type { TranscriptSegment } from "@/types";
 
 /**
@@ -25,6 +26,8 @@ export interface SpeakerLabel {
   name?: string;
   /** Who they are to the author ("my pastor", "my grandmother"). */
   relationship?: string;
+  /** Photos and scans only: which pages have been read and paid for. */
+  scan?: Scan;
 }
 
 /** Keyed by the raw diarization label ("Speaker 0", "Author", "Interviewer"). */

@@ -9,6 +9,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import { SPEAKER_COLORS } from "@/lib/constants";
 import SpeakerLabelPanel from "@/components/transcript/SpeakerLabelPanel";
 import { ASSISTANT_SPEAKER, isDocument } from "@/lib/speakers";
+import { keepPages, pagesLeft, scanOf } from "@/lib/documents/scan";
 import { documentSegments, joinSegments } from "@/lib/documents/text";
 
 /* ── palette tokens ─────────────────────────────────────────────── */
@@ -138,6 +139,8 @@ export default function TranscriptPage() {
 
   const active = transcripts[activeIdx] ?? null;
   const fromDocument = isDocument(active);
+  const scan = scanOf(active?.speaker_map);
+  const unread = scan ? pagesLeft(scan).length : 0;
   // Plain computation, not useMemo: an optional-chained dependency defeats the
   // React Compiler ("existing memoization could not be preserved") and it
   // auto-memoizes this anyway.
@@ -212,10 +215,10 @@ export default function TranscriptPage() {
   /** PATCH segments + full_text + word_count together, then refresh from the server.
    *  Both text copies are always written from the SAME segment array, so the
    *  rendered view and the AI pipeline can never diverge again. */
-  async function persistSegments(nextSegments: TranscriptSegment[]) {
-    if (!active) return;
+  async function persistSegments(nextSegments: TranscriptSegment[]): Promise<boolean> {
+    if (!active) return false;
     const nextFullText = fullTextFromSegments(nextSegments);
-    await fetch(`/api/project/${projectId}`, {
+    const res = await fetch(`/api/project/${projectId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -223,10 +226,17 @@ export default function TranscriptPage() {
         segments: nextSegments,
         full_text: nextFullText,
         word_count: nextFullText.split(/\s+/).filter(Boolean).length,
+        // A photographed document may have gained a page since this was loaded; the server then refuses the edit.
+        scan_rev: scanOf(active.speaker_map)?.rev,
       }),
     });
+    if (res.status === 409) {
+      window.alert((await res.json().catch(() => null))?.error ?? "That change wasn't saved. Reload the page and try again.");
+      return false; // the editor stays open, so the writer's typing isn't lost
+    }
     const refreshed = await fetch(`/api/project/${projectId}`).then((r) => r.json());
     setTranscripts(refreshed.transcripts || []);
+    return true;
   }
 
   /** Delete a whole paragraph (its run of segments) in one click; Undo restores it. */
@@ -239,7 +249,8 @@ export default function TranscriptPage() {
     setUndoDelete({ transcriptId: active.id, segments });
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndoDelete(null), 8000);
-    await persistSegments([...segments.slice(0, para.fromIdx), ...segments.slice(para.toIdx + 1)]);
+    const deleted = await persistSegments([...segments.slice(0, para.fromIdx), ...segments.slice(para.toIdx + 1)]);
+    if (!deleted) { setUndoDelete(null); await refreshTranscripts(); }
     setSaving(false);
   }
 
@@ -273,6 +284,7 @@ export default function TranscriptPage() {
           end: para.end,
           speaker: para.speaker,
           text: trimmed,
+          ...(group[0]?.page ? { page: group[0].page } : {}),
           // Word timings describe the ORIGINAL wording. Keep them only when the
           // text came back unchanged; a stale map is worse than none.
           ...(trimmed === para.text && group.length === 1 && group[0].words
@@ -287,7 +299,7 @@ export default function TranscriptPage() {
       ...segments.slice(para.toIdx + 1),
     ];
 
-    await persistSegments(nextSegments);
+    if (!(await persistSegments(nextSegments))) { setSaving(false); return; }
     setEditingPara(null);
     setParaDraft("");
     setSaving(false);
@@ -311,7 +323,7 @@ export default function TranscriptPage() {
       ? trimmed.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
       : [];
     const last = segments[segments.length - 1];
-    const nextSegments: TranscriptSegment[] = fromDocument ? documentSegments(fullEditText) : paras.map((text, i) => {
+    const nextSegments: TranscriptSegment[] = fromDocument ? keepPages(segments, documentSegments(fullEditText)) : paras.map((text, i) => {
       const src = segments[i] ?? last;
       return {
         start: src?.start ?? i,
@@ -320,7 +332,7 @@ export default function TranscriptPage() {
         text,
       };
     });
-    await persistSegments(nextSegments);
+    if (!(await persistSegments(nextSegments))) { setSaving(false); return; }
     // A full edit re-spreads speakers by paragraph index, so labeled speakers
     // need a second look before the next analysis.
     if (!fromDocument && active.speaker_map && Object.keys(active.speaker_map).length) {
@@ -1005,6 +1017,23 @@ export default function TranscriptPage() {
                   padding: "64px 48px 160px 48px",
                 }}
               >
+              {scan && (
+                <p style={{
+                  maxWidth: 720,
+                  margin: "0 auto 24px",
+                  padding: "10px 14px",
+                  fontSize: 13,
+                  lineHeight: 1.5,
+                  fontFamily: P.sans,
+                  color: P.muted,
+                  background: "rgba(193,122,71,0.08)",
+                  border: "1px solid rgba(193,122,71,0.25)",
+                  borderRadius: 8,
+                }}>
+                  {unread > 0 && `${scan.pages.length - unread} of ${scan.pages.length} scanned pages are read. For the rest, add the same file again on the Upload step. You won't pay again for pages already read. `}
+                  These words were read from {scan.pages.length === 1 ? "a picture of a page" : "pictures of pages"}, so check them against the page. A wrong word can look right, and [?] stands for one that couldn&apos;t be made out.
+                </p>
+              )}
               {view === "full" ? (
                 /* Full text: the same paragraphs as continuous prose, no speaker rail,
                    no timestamps, no markers — for reading it straight through. */

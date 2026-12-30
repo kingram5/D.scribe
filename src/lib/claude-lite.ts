@@ -143,6 +143,54 @@ export async function askClaudeWithUsage(
   };
 }
 
+/** Ask about one picture. Unlike the text calls, it says why the answer ended, so a cut-off one can be told apart. */
+export async function askClaudeAboutPicture(
+  system: string,
+  jpegBase64: string,
+  request: string,
+  options: { model: ModelTier; maxTokens: number; timeoutMs: number }
+): Promise<{ text: string; usage: ClaudeUsage; stopReason: string | null }> {
+  const res = await fetch(API_URL, {
+    method: "POST",
+    signal: AbortSignal.timeout(options.timeoutMs),
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": process.env.ANTHROPIC_API_KEY!,
+      "anthropic-version": API_VERSION,
+    },
+    body: JSON.stringify({
+      model: MODELS[options.model],
+      max_tokens: options.maxTokens,
+      temperature: 0,
+      system,
+      messages: [{
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpegBase64 } },
+          { type: "text", text: request },
+        ],
+      }],
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    const message = `Claude API ${res.status}: ${err.slice(0, 200)}`;
+    logger.error(message, { meta: { status: res.status, model: MODELS[options.model], body: err.slice(0, 500) } });
+    throw new Error(message);
+  }
+
+  const data = await res.json();
+  const text = Array.isArray(data.content)
+    ? data.content.filter((b: { type?: string }) => b?.type === "text").map((b: { text?: string }) => b.text ?? "").join("")
+    : "";
+  return {
+    text,
+    usage: { input_tokens: data.usage?.input_tokens ?? 0, output_tokens: data.usage?.output_tokens ?? 0 },
+    stopReason: data.stop_reason ?? null,
+  };
+}
+
 // Aliases for drop-in compatibility with claude.ts imports
 export { askClaudeLite as askClaude };
 export { cleanJsonLite as cleanJson };

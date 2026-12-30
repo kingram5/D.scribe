@@ -8,11 +8,15 @@ interface Props {
   canInitialize: boolean;
   progressEntries: [string, string][];
   uploadPercent: Record<string, number>;
+  /** Photographed or scanned pages waiting to be read, and what they cost: "3 pages, 3 Ink". */
+  price?: string;
+  /** Which page is being read right now: "page 4 of 12". */
+  readingPage?: string;
   onClick: () => void;
 }
 
 export default function TranscribeButton({
-  uploading, allDone, canInitialize, progressEntries, uploadPercent, onClick,
+  uploading, allDone, canInitialize, progressEntries, uploadPercent, price, readingPage, onClick,
 }: Props) {
   // The engine sends files sequentially. Only the current transfer has a
   // measurable percentage. Transcription and YouTube imports have no ETA.
@@ -20,6 +24,7 @@ export default function TranscribeButton({
   const percent = active?.[1] === "uploading" ? uploadPercent[active[0]] : undefined;
   const status = percent !== undefined ? `Uploading · ${percent}%`
     : active?.[1] === "transcribing" ? "Transcribing…"
+    : active?.[1] === "reading" ? `Reading ${readingPage ?? "…"}`
     : active?.[1] === "fetching" ? "Importing…"
     : "Preparing…";
 
@@ -40,7 +45,7 @@ export default function TranscribeButton({
           />
         )}
       </span>
-      <span className={styles.label} aria-hidden={uploading}>{allDone ? "View Transcripts →" : "Transcribe →"}</span>
+      <span className={styles.label} aria-hidden={uploading}>{allDone ? "View Transcripts →" : price ? `Transcribe · ${price} →` : "Transcribe →"}</span>
       {uploading && <span className={styles.status}>{status}</span>}
     </button>
   );

@@ -26,6 +26,11 @@ describe("transcription action", () => {
     expect(done).toContain("View Transcripts");
   });
 
+  it("shows what pages cost before the press, and which one is being read after it", () => {
+    expect(render({ canInitialize: true, price: "3 pages, 3 Ink" })).toContain("Transcribe · 3 pages, 3 Ink →");
+    expect(render({ canInitialize: true, uploading: true, progressEntries: [["a", "reading"]], readingPage: "page 4 of 12" })).toContain("Reading page 4 of 12");
+  });
+
   it("reports only the current file's transfer and prevents duplicate submissions", () => {
     const html = render({
       uploading: true,

@@ -36,7 +36,7 @@ export const pageState = (row: StoredScan | null, page: number): "read" | "blank
  */
 export async function savePage(
   db: SupabaseClient,
-  at: { projectId: string; id: string; fileName: string; pages: number[]; page: number; alsoBlank?: number[] },
+  at: { projectId: string; id: string; fileName: string; pages: number[]; page: number; alsoBlank?: number[]; since: string },
   added: TranscriptSegment[],
 ): Promise<"saved" | "already"> {
   const as = added.length ? "read" : "blank";
@@ -66,7 +66,7 @@ export async function savePage(
     });
     if (uploadError && uploadError.code !== ALREADY_THERE) throw new Error(`document page: save failed: ${uploadError.message}`);
     const { error } = await db.from("transcripts").insert({
-      id: at.id, audio_upload_id: at.id, project_id: at.projectId, ...words, speaker_count: 1, speakers_confirmed_at: new Date().toISOString(),
+      id: at.id, audio_upload_id: at.id, project_id: at.projectId, ...words, speaker_count: 1, created_at: at.since, speakers_confirmed_at: new Date().toISOString(),
     });
     if (!error) return "saved";
     // Never remove the upload row here: another request may just have hung a paid page on it.

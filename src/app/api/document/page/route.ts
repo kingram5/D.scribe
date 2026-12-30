@@ -44,10 +44,10 @@ export async function GET(req: NextRequest) {
   if (!UUID.test(projectId) || !FILE_HASH.test(documentId)) return fail("project_id and document_id are required", 400);
   if (!(await ownsProject(projectId, user.id))) return fail("Project not found", 404);
   const scan = scanOf((await loadScan(createServerClient(), projectId, documentRowId(projectId, documentId)))?.speaker_map);
-  return NextResponse.json({ read: scan?.read ?? [], blank: scan?.blank ?? [] });
+  return NextResponse.json({ read: scan?.read ?? [], blank: scan?.blank ?? [], pages: scan?.pages ?? null });
 }
 
-// POST /api/document/page { project_id, document_id, file_name, page, pages, picture, blank? }
+// POST /api/document/page { project_id, document_id, file_name, page, pages, picture, blank?, waited_ms? }
 // Reads the words on one photographed or scanned page and saves them in the
 // file's transcript. 1 Ink, taken only after the words are saved. The picture
 // is not kept.
@@ -71,6 +71,9 @@ export async function POST(req: NextRequest) {
     return fail("project_id, document_id, file_name, page and pages are required", 400);
   }
   const alsoBlank = Array.isArray(body.blank) ? pages.filter((p) => p !== page && body.blank.includes(p)) : [];
+  // A photo that failed first time still takes its place among the others picked with it.
+  const waited = Number.isFinite(body.waited_ms) ? Math.min(Math.max(body.waited_ms, 0), 86_400_000) : 0;
+  const since = new Date(Date.now() - waited).toISOString();
   const picture = body.picture === null ? null : jpegOf(body.picture);
   if (picture === null && body.picture !== null) return fail("This picture can't be read. Try a JPEG or PNG.", 400);
   if (!(await ownsProject(project_id, user.id))) return fail("Project not found", 404);
@@ -81,7 +84,7 @@ export async function POST(req: NextRequest) {
   const done = pageState(before, page);
   if (done) return NextResponse.json({ status: done, already: true });
   if (before && !scanOf(before.speaker_map)) return fail("This file is already in your book as text.", 409);
-  const at = { projectId: project_id, id, fileName: tidyFileName(file_name), pages, page, alsoBlank };
+  const at = { projectId: project_id, id, fileName: tidyFileName(file_name), pages, page, alsoBlank, since };
 
   // The browser found nothing at all on this page (one flat color), so there is no picture to read. Just note it.
   if (!picture) {

@@ -10,6 +10,7 @@ import { SPEAKER_COLORS } from "@/lib/constants";
 import SpeakerLabelPanel from "@/components/transcript/SpeakerLabelPanel";
 import { ASSISTANT_SPEAKER, isDocument } from "@/lib/speakers";
 import { keepPages, pagesLeft, scanOf } from "@/lib/documents/scan";
+import { isPhotoName } from "@/lib/documents/read";
 import { documentSegments, joinSegments } from "@/lib/documents/text";
 
 /* ── palette tokens ─────────────────────────────────────────────── */
@@ -119,6 +120,7 @@ export default function TranscriptPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const router = useRouter();
   const [transcripts, setTranscripts] = useState<Transcript[]>([]);
+  const [photoIds, setPhotoIds] = useState<string[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -140,6 +142,10 @@ export default function TranscriptPage() {
   const active = transcripts[activeIdx] ?? null;
   const fromDocument = isDocument(active);
   const scan = scanOf(active?.speaker_map);
+  /** Photographed pages are Page 1, 2, 3 in the order they were added. */
+  const isPhoto = (t: Transcript) => photoIds.includes(t.audio_upload_id);
+  const transcriptName = (i: number) =>
+    isPhoto(transcripts[i]) ? `Page ${transcripts.slice(0, i + 1).filter(isPhoto).length}` : `Transcript ${i + 1}`;
   const unread = scan ? pagesLeft(scan).length : 0;
   // Plain computation, not useMemo: an optional-chained dependency defeats the
   // React Compiler ("existing memoization could not be preserved") and it
@@ -163,6 +169,7 @@ export default function TranscriptPage() {
       .then((data) => {
         setTranscripts(data.transcripts || []);
         const uploads = data.audio_uploads || [];
+        setPhotoIds(uploads.filter((u: { file_name: string }) => isPhotoName(u.file_name)).map((u: { id: string }) => u.id));
         setIsTranscribing(uploads.some((u: { status: string }) => u.status === "transcribing"));
         setLoading(false);
       })
@@ -581,7 +588,7 @@ export default function TranscriptPage() {
               margin: 0,
               lineHeight: 1.3,
             }}>
-              {active ? `Transcript ${activeIdx + 1}` : "Untitled"}
+              {active ? transcriptName(activeIdx) : "Untitled"}
             </h2>
           </div>
 
@@ -767,7 +774,7 @@ export default function TranscriptPage() {
                         transition: "all 0.15s",
                       }}
                     >
-                      Transcript {i + 1}
+                      {transcriptName(i)}
                     </button>
                   ))}
                 </div>
@@ -1031,7 +1038,7 @@ export default function TranscriptPage() {
                   borderRadius: 8,
                 }}>
                   {unread > 0 && `${scan.pages.length - unread} of ${scan.pages.length} scanned pages are read. For the rest, add the same file again on the Upload step. You won't pay again for pages already read. `}
-                  These words were read from {scan.pages.length === 1 ? "a picture of a page" : "pictures of pages"}, so check them against the page. A wrong word can look right, and [?] stands for one that couldn&apos;t be made out.
+                  T.H.E.O. read {scan.pages.length === 1 ? "this from a picture of your page. Check it against your page" : "this from pictures of your pages. Check it against your pages"}: T.H.E.O. can misread handwriting, and a wrong word can look right.{active?.full_text?.includes("[?]") && " Where you see [?], there is a word T.H.E.O. couldn't make out."}
                 </p>
               )}
               {view === "full" ? (

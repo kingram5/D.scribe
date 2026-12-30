@@ -159,6 +159,8 @@ export default function UploadPage() {
             onRemoveRecording={engine.removeRecording}
             files={engine.files}
             pageCounts={engine.pageCounts}
+            textPages={engine.textPages}
+            onSwitchTextPages={engine.switchTextPages}
             sentFiles={engine.sent}
             onRemoveFile={engine.removeFile}
             uploading={engine.uploading}

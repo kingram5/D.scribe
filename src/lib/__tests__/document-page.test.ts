@@ -23,7 +23,7 @@ const FILE = "a".repeat(64);
 const h = vi.hoisted(() => ({
   pg: null as unknown as import("@electric-sql/pglite").PGlite,
   failRpc: "",
-  ask: null as unknown as ReturnType<typeof import("vitest").vi.fn>,
+  ask: null as unknown as import("vitest").Mock<(...args: unknown[]) => Promise<unknown>>,
 }));
 
 type Result = { data: unknown; error: { code?: string; message: string } | null };
@@ -235,6 +235,14 @@ describe("one page, one Ink", () => {
     expect(await charges()).toBe(1);
   });
 
+  it("a photo that failed first time keeps its place among the others", async () => {
+    await post({ document_id: "b".repeat(64), pages: [1] });
+    await post({ document_id: "c".repeat(64), pages: [1], waited_ms: 60_000 });
+    await post({ document_id: "d".repeat(64), pages: [1], waited_ms: -5 });
+    const order = await rows<{ age: number }>(`select round(extract(epoch from now() - created_at)) as age from transcripts order by created_at`);
+    expect(order.map((r) => Math.round(Number(r.age) / 60))).toEqual([1, 0, 0]);
+  });
+
   it("the same page of a different file is a different page", async () => {
     await post();
     await post({ document_id: "b".repeat(64) });
@@ -302,7 +310,7 @@ describe("what it will and won't take", () => {
   it("says which pages are already read", async () => {
     await post({ page: 2 });
     const ask = async (project: string) => GET(new NextRequest(`https://local.test/api/document/page?project_id=${project}&document_id=${FILE}`));
-    expect(await (await ask(BOOK)).json()).toEqual({ read: [2], blank: [] });
+    expect(await (await ask(BOOK)).json()).toEqual({ read: [2], blank: [], pages: [1, 2, 3] });
     expect((await ask(NOT_MINE)).status).toBe(404);
   });
 });

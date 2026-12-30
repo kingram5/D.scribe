@@ -9,7 +9,7 @@ vi.mock("@/lib/documents/pdf", () => ({
   },
 }));
 
-import { pagePrice, pageWork, readPages, shortOfInk, type PageWork } from "@/lib/documents/read-pages";
+import { pagePrice, pageRanges, pageWork, photosInOrder, textPagesMessage, readPages, shortOfInk, type PageWork } from "@/lib/documents/read-pages";
 
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const fetched = vi.fn();
@@ -65,6 +65,29 @@ describe("reading pages", () => {
   });
 });
 
+describe("photos picked together", () => {
+  const names = (tapped: boolean, ...list: string[]) => photosInOrder(list.map((name) => ({ name })), (f) => /jpg$/i.test(f.name), tapped).map((f) => f.name);
+  it("keep the order they were tapped on a phone", () => {
+    expect(names(true, "IMG_3.jpg", "IMG_1.jpg")).toEqual(["IMG_3.jpg", "IMG_1.jpg"]);
+  });
+  it("go by name on a computer, and other files stay where they are", () => {
+    expect(names(false, "IMG_10.jpg", "notes.docx", "IMG_9.JPG", "IMG_1.jpg")).toEqual(["IMG_1.jpg", "notes.docx", "IMG_9.JPG", "IMG_10.jpg"]);
+  });
+});
+
+describe("pages that are mostly a picture but carry text", () => {
+  it("names the pages, says the text is used, and prices the other way", () => {
+    expect(pageRanges([2, 5, 6, 7, 9, 12, 13])).toBe("2, 5 to 7, 9, 12, 13");
+    expect(textPagesMessage({ pages: [2], canRead: true, reading: false })).toEqual({
+      text: "Page 2 is mostly a picture with some text already there. We use that text, free. Any handwriting on it is left out.",
+      button: "Read this page instead, 1 Ink",
+    });
+    expect(textPagesMessage({ pages: [2, 3], canRead: true, reading: true })).toEqual({ text: "T.H.E.O. will read pages 2, 3 from the pictures, in place of the text already there.", button: "Use the text already there, free" });
+    expect(textPagesMessage({ pages: Array.from({ length: 60 }, (_, i) => i + 1), canRead: false, reading: false })).toEqual({ text: expect.stringContaining("up to 50 picture pages"), button: "" });
+    expect(textPagesMessage({ pages: [], uncheckedFrom: 90, canRead: false, reading: false }).text).toContain("from 90 on");
+  });
+});
+
 describe("before anything is spent", () => {
   it("names the pages and the price", () => {
     expect([pagePrice(1), pagePrice(3)]).toEqual(["1 page, 1 Ink", "3 pages, 3 Ink"]);
@@ -79,7 +102,10 @@ describe("before anything is spent", () => {
   });
 
   it("prices only the pages not read before", async () => {
-    fetched.mockImplementation(async () => reply(200, { read: [1, 2], blank: [4] }));
-    expect((await pageWork("p1", scan(5))).left).toEqual([3, 5]);
+    fetched.mockImplementation(async () => reply(200, { read: [1, 2], blank: [4], pages: null }));
+    expect(await pageWork("p1", scan(5))).toMatchObject({ left: [3, 5], kept: false });
+    // Already in the book: the pages settled then are the ones that count.
+    fetched.mockImplementation(async () => reply(200, { read: [2], blank: [], pages: [2, 3] }));
+    expect(await pageWork("p1", scan(5))).toMatchObject({ pages: [2, 3], left: [3], kept: true });
   });
 });

@@ -1,6 +1,6 @@
 import { problemMessage, short } from "./errors";
 import type { ScannedPages } from "./read";
-import { INK_PER_PAGE, pagesLeft } from "./scan";
+import { INK_PER_PAGE, pagesLeft, SCAN_LIMITS } from "./scan";
 
 /** The browser's side of reading photos and scans: what is left to read, what it costs, and sending it. */
 
@@ -12,16 +12,61 @@ export interface PageWork {
   left: number[];
   /** A photo, already upright and small. A PDF's pages are drawn when they are needed. */
   photo?: Blob | null;
+  /** When the first of its pages was first sent, so a photo that failed still lands where it was on the list. */
+  since?: number;
 }
 
 export const pagePrice = (pages: number) => `${pages} ${pages === 1 ? "page" : "pages"}, ${pages * INK_PER_PAGE} Ink`;
 
-/** What this file still needs. Asks the server, so pages paid for before a reload aren't priced again. */
-export async function pageWork(projectId: string, scan: Pick<ScannedPages, "id" | "pages">, photo?: Blob | null): Promise<PageWork> {
+/** 2, 5 to 9, 12 */
+export function pageRanges(pages: number[]): string {
+  const runs: [number, number][] = [];
+  for (const p of pages) {
+    const last = runs[runs.length - 1];
+    if (last && p === last[1] + 1) last[1] = p;
+    else runs.push([p, p]);
+  }
+  return runs.map(([a, b]) => (a === b ? `${a}` : b === a + 1 ? `${a}, ${b}` : `${a} to ${b}`)).join(", ");
+}
+
+const thePages = (pages: number[]) => `${pages.length === 1 ? "page" : "pages"} ${pageRanges(pages)}`;
+
+/** What the writer is told about PDF pages that are mostly a picture but carry text. `button` changes it. */
+export function textPagesMessage(at: { pages: number[]; uncheckedFrom?: number; canRead: boolean; reading: boolean }): { text: string; button: string } {
+  const { pages, uncheckedFrom, canRead, reading } = at;
+  const n = pages.length;
+  const one = n === 1;
+  const unchecked = uncheckedFrom ? ` We didn't have time to check the pages from ${uncheckedFrom} on for pictures. Their text is used.` : "";
+  if (!n) return { text: unchecked.trim(), button: "" };
+  const Pages = thePages(pages).replace("p", "P");
+  if (reading) return { text: `T.H.E.O. will read ${thePages(pages)} from the picture${one ? "" : "s"}, in place of the text already there.${unchecked}`, button: canRead ? "Use the text already there, free" : "" };
+  const used = `${Pages} ${one ? "is mostly a picture" : "are mostly pictures"} with some text already there. We use that text, free. Any handwriting ${one ? "on it" : "on them"} is left out.`;
+  if (!canRead && n > SCAN_LIMITS.maxPages) return { text: `${used} We can read up to ${SCAN_LIMITS.maxPages} picture pages from one file. To have these read, split the PDF into smaller ones.${unchecked}`, button: "" };
+  return { text: used + unchecked, button: canRead ? `Read ${one ? "this page" : `these ${n} pages`} instead, ${n * INK_PER_PAGE} Ink` : "" };
+}
+
+/**
+ * Photos picked together, as pages. A phone hands them over in the order they
+ * were tapped. A computer's file window keeps no such order, so there they go
+ * by name (IMG_9 before IMG_10). Other files stay where they are.
+ */
+export function photosInOrder<T extends { name: string }>(files: T[], isPhoto: (file: T) => boolean, tapped: boolean): T[] {
+  if (tapped) return files;
+  const photos = files.filter(isPhoto).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  return files.map((f) => (isPhoto(f) ? photos.shift()! : f));
+}
+
+/**
+ * What this file still needs. Asks the server, so pages paid for before a
+ * reload aren't priced again. `kept`: the file is in the book already, so which
+ * of its pages are read as pictures was settled then.
+ */
+export async function pageWork(projectId: string, scan: Pick<ScannedPages, "id" | "pages">, photo?: Blob | null): Promise<PageWork & { kept: boolean }> {
   const res = await fetch(`/api/document/page?project_id=${encodeURIComponent(projectId)}&document_id=${scan.id}`);
   if (!res.ok) throw new Error(`Could not check the pages of a file (${res.status})`);
-  const { read, blank } = (await res.json()) as { read: number[]; blank: number[] };
-  return { id: scan.id, pages: scan.pages, left: pagesLeft({ pages: scan.pages, read, blank }), photo };
+  const { read, blank, pages: saved } = (await res.json()) as { read: number[]; blank: number[]; pages: number[] | null };
+  const pages = saved ?? scan.pages;
+  return { id: scan.id, pages, left: pagesLeft({ pages, read, blank }), photo, kept: !!saved };
 }
 
 export const alreadyMessage = (fileName: string) => `${short(fileName)} is already in your transcripts, so there's nothing to add or pay for.`;
@@ -49,7 +94,8 @@ async function sendPage(projectId: string, fileName: string, work: PageWork, pag
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     base64 = btoa(binary);
   }
-  const body = JSON.stringify({ project_id: projectId, document_id: work.id, file_name: fileName, page, pages: work.pages, picture: base64, blank });
+  work.since ??= Date.now();
+  const body = JSON.stringify({ project_id: projectId, document_id: work.id, file_name: fileName, page, pages: work.pages, picture: base64, blank, waited_ms: Date.now() - work.since });
 
   let failed: PageResult = { message: "The connection dropped.", stop: true };
   // Safe to send twice: the server charges for a page once however often it is asked.

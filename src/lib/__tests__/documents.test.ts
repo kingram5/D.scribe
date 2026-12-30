@@ -105,7 +105,7 @@ describe("PDF files", () => {
     scan.addPage();
     scan.text("The typed half.", 20, 20);
     expect(await readDocument(file(scan.output("arraybuffer"), "s.pdf"), "pdf"))
-      .toEqual({ text: "The typed half.", skippedPages: [], scan: { id: expect.any(String), pages: [1], parts: [{ page: 2, text: "The typed half." }] } });
+      .toMatchObject({ text: "The typed half.", skippedPages: [], textPictures: undefined, scan: { id: expect.any(String), pages: [1], parts: [{ page: 2, text: "The typed half." }] } });
     // Past the limit: a pure scan is turned away, a typed book keeps its words and says what was left out.
     const long = new jsPDF();
     for (let i = 0; i < 52; i++) { long.addImage(png, "PNG", 10, 10, 180, 250); long.addPage(); }
@@ -114,6 +114,37 @@ describe("PDF files", () => {
     const over = await readDocument(file(long.output("arraybuffer"), "l.pdf"), "pdf");
     expect([over.text, over.scan?.pages.length, over.skippedPages, over.scan?.parts]).toEqual(["The end.", 50, [51, 52], [{ page: 53, text: "The end." }]]);
     expect(skippedMessage([51], "s.pdf")).toBe("Page 51 of “s.pdf” is a picture past the 50 we read from one file, so any words on it were left out.");
+  }, 30_000);
+
+  it("a scan that already carries text is never taken as typed in silence", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const doc = new jsPDF({ unit: "pt", format: "letter" });
+    doc.text("Page one is typed.", 72, 72);
+    doc.addImage(png, "PNG", 400, 600, 100, 80); // a small picture is only a picture
+    doc.addPage();
+    doc.addImage(png, "PNG", 0, 0, 612, 792);
+    doc.text("a scanner app guess", 72, 72, { renderingMode: "invisible" });
+    doc.addPage();
+    for (let i = 0; i < 4; i++) doc.addImage(png, "PNG", 40, 40 + i * 170, 530, 170); // cut into strips
+    doc.text("Scanned with an app", 72, 780);
+    doc.addPage();
+    doc.text("Page four is typed.", 72, 72);
+    const r = await readDocument(file(doc.output("arraybuffer"), "s.pdf"), "pdf");
+    expect(r.scan).toBeUndefined();
+    expect(r.text).toContain("a scanner app guess"); // the default: its text, free
+    expect(r.textPictures).toEqual({
+      pages: [2, 3], uncheckedFrom: undefined,
+      scan: { id: expect.stringMatching(/^[0-9a-f]{64}$/), pages: [2, 3], parts: [{ page: 1, text: "Page one is typed." }, { page: 4, text: "Page four is typed." }] },
+    });
+  }, 30_000);
+
+  it("a page written in strokes, with no picture and no letters, is a page to read", async () => {
+    const doc = new jsPDF({ unit: "pt", format: "letter" });
+    for (let i = 0; i < 60; i++) doc.line(72 + i * 5, 100, 74 + i * 5, 112);
+    expect((await readDocument(file(doc.output("arraybuffer"), "s.pdf"), "pdf")).scan?.pages).toEqual([1]);
+    const ruled = new jsPDF({ unit: "pt", format: "letter" });
+    for (let i = 0; i < 25; i++) ruled.line(72, 100 + i * 24, 540, 100 + i * 24);
+    expect(await problem(readDocument(file(ruled.output("arraybuffer"), "r.pdf"), "pdf"))).toBe("empty");
   }, 30_000);
 
   it("a word split over two lines: joined only when the book also prints it whole", () => {

@@ -26,8 +26,12 @@ export interface PdfPage {
 
 const MAX_PAGES = 3000;
 const MAX_MS = 120_000;
-/** Finding out which wordless pages are pictures means decoding them, so only for so long. */
+/** Finding out what is drawn on a page means opening its pictures, so only for so long. */
 const MAX_PICTURE_MS = 15_000;
+/** A page with words is still called a picture when one covers this much of it. */
+const MOSTLY = 0.5;
+/** Handwriting drawn as strokes, or words turned into shapes: more lines than a border or a ruled page has. */
+const MANY_STROKES = 40;
 
 type Item = { str: string; transform: number[]; width: number; height: number; hasEOL: boolean };
 
@@ -178,8 +182,54 @@ export interface PdfText {
   text: string;
   /** Pages that are pictures, in order. */
   picturePages: number[];
-  /** The typed pages again, broken where a picture page comes between them. */
-  parts: DocumentPart[];
+  /** Pages that are mostly a picture but carry some text too: a scanner app's guess at the words, or a typed footer. */
+  textPictures: number[];
+  /** Pages with text from this one on were not looked at, for lack of time. */
+  uncheckedFrom?: number;
+  /** The typed pages, broken where one of these picture pages comes between them. */
+  partsAround: (picturePages: number[]) => DocumentPart[];
+}
+
+type Matrix = ArrayLike<number>;
+const times = (m: Matrix, n: Matrix): number[] => [
+  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+];
+
+/** What is drawn on a page besides its letters: how much of it pictures cover (0 to 1), and how many lines and shapes. */
+export function drawnOn(ops: { fnArray: number[]; argsArray: unknown[] }, OPS: PdfJs["OPS"], view: number[]): { cover: number; strokes: number } {
+  let at: number[] = [1, 0, 0, 1, 0, 0];
+  const saved: number[][] = [];
+  let area = 0;
+  let strokes = 0;
+  // A picture fills the square from 0,0 to 1,1, wherever the page has moved it to.
+  const picture = (m: Matrix) => {
+    const xs = [m[4], m[4] + m[0], m[4] + m[2], m[4] + m[0] + m[2]];
+    const ys = [m[5], m[5] + m[1], m[5] + m[3], m[5] + m[1] + m[3]];
+    const w = Math.min(Math.max(...xs), view[2]) - Math.max(Math.min(...xs), view[0]);
+    const h = Math.min(Math.max(...ys), view[3]) - Math.max(Math.min(...ys), view[1]);
+    if (w > 0 && h > 0) area += w * h;
+  };
+  ops.fnArray.forEach((fn, i) => {
+    const args = ops.argsArray[i] as never[];
+    if (fn === OPS.save) saved.push(at);
+    else if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd) at = saved.pop() ?? at;
+    else if (fn === OPS.transform) at = times(at, args as unknown as Matrix);
+    else if (fn === OPS.paintFormXObjectBegin) { saved.push(at); if (args?.[0]) at = times(at, args[0]); }
+    else if (fn === OPS.constructPath) strokes++;
+    else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageMaskXObject || fn === OPS.paintSolidColorImageMask) picture(at);
+    // Pictures cut into strips or tiles are handed over in one go.
+    else if (fn === OPS.paintInlineImageXObjectGroup) for (const t of args[1] as { transform: Matrix }[]) picture(times(at, t.transform));
+    else if (fn === OPS.paintImageMaskXObjectGroup) for (const t of args[0] as { transform: Matrix }[]) picture(times(at, t.transform));
+    else if (fn === OPS.paintImageXObjectRepeat || fn === OPS.paintImageMaskXObjectRepeat) {
+      const mask = fn === OPS.paintImageMaskXObjectRepeat;
+      const [a, b, c, d] = mask ? args.slice(1, 5) : [args[1], 0, 0, args[2]];
+      const spots = args[mask ? 5 : 3] as ArrayLike<number>;
+      for (let s = 0; s + 1 < spots.length; s += 2) picture(times(at, [a, b, c, d, spots[s], spots[s + 1]]));
+    }
+  });
+  return { cover: Math.min(1, area / Math.max(1, (view[2] - view[0]) * (view[3] - view[1]))), strokes };
 }
 
 /** Open a PDF, use it, and always put everything away again. */
@@ -212,7 +262,12 @@ export const readPdf = (bytes: Uint8Array): Promise<PdfText> => withPdf(bytes, M
 
 async function readPages(pdfjs: PdfJs, doc: PDFDocumentProxy): Promise<PdfText> {
   if (doc.numPages > MAX_PAGES) throw new DocumentError("too_long");
-  const pictures = new Set<number>([pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject]);
+  const drawn = async (n: number) => {
+    const page = await doc.getPage(n);
+    const found = drawnOn(await page.getOperatorList(), pdfjs.OPS, page.view);
+    page.cleanup();
+    return found;
+  };
   const pages: PdfPage[] = [];
   const wordless: number[] = [];
   const picturePages: number[] = [];
@@ -231,22 +286,31 @@ async function readPages(pdfjs: PdfJs, doc: PDFDocumentProxy): Promise<PdfText> 
   for (const n of wordless) {
     // Out of time: call the rest pictures. One that turns out blank isn't charged for.
     if (Date.now() > until) { picturePages.push(n); continue; }
-    const page = await doc.getPage(n);
-    if ((await page.getOperatorList()).fnArray.some((f) => pictures.has(f))) picturePages.push(n);
-    page.cleanup();
+    const { cover, strokes } = await drawn(n);
+    if (cover > 0 || strokes >= MANY_STROKES) picturePages.push(n);
     // Too many to read whatever the rest are, so stop looking.
     if (!chars && picturePages.length > SCAN_LIMITS.maxPages) throw new DocumentError("scan_too_long");
   }
   if (!chars) {
     if (!picturePages.length) throw new DocumentError("empty");
     if (picturePages.length > SCAN_LIMITS.maxPages) throw new DocumentError("scan_too_long");
-    return { text: "", picturePages, parts: [] };
+    return { text: "", picturePages, textPictures: [], partsAround: () => [] };
   }
   const typed = dropRunningLines(pages);
   const text = pagesToText(typed);
   // Fonts with no letter map come out as private symbols, not words.
   if ((text.match(/[\uE000-\uF8FF\uFFFD\u0000-\u0008]/g)?.length ?? 0) > text.length * 0.2) throw new DocumentError("unreadable");
-  return { text, picturePages, parts: splitAt(typed, picturePages) };
+
+  // The words on a page are not always the words you see on it.
+  const textPictures: number[] = [];
+  let uncheckedFrom: number | undefined;
+  const checkUntil = Date.now() + MAX_PICTURE_MS;
+  for (let n = 1; n <= doc.numPages; n++) {
+    if (!pages[n - 1].lines.length) continue;
+    if (Date.now() > checkUntil) { uncheckedFrom = n; break; }
+    if ((await drawn(n)).cover >= MOSTLY) textPictures.push(n);
+  }
+  return { text, picturePages, textPictures, uncheckedFrom, partsAround: (around) => splitAt(typed, around) };
 }
 
 export function splitAt(typed: PdfPage[], picturePages: number[]): DocumentPart[] {

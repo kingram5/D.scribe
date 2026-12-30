@@ -8,7 +8,8 @@
 import TheoOrb from "@/components/ui/TheoOrb";
 import CassetteTape from "./CassetteTape";
 import { STATUS_COLORS, STATUS_LABELS } from "@/lib/constants";
-import { pagePrice } from "@/lib/documents/read-pages";
+import { isPhotoName } from "@/lib/documents/read";
+import { pagePrice, textPagesMessage } from "@/lib/documents/read-pages";
 import { INK_PER_PAGE, SCAN_LIMITS } from "@/lib/documents/scan";
 
 interface IntakeGridProps {
@@ -28,6 +29,9 @@ interface IntakeGridProps {
   onRemoveFile: (file: File) => void;
   /** Photos and scans, by file name: pages still to read, of how many. */
   pageCounts: Record<string, { left: number; total: number }>;
+  /** PDFs with pages that are mostly a picture but carry text, by file name. */
+  textPages: Record<string, { pages: number[]; uncheckedFrom?: number; canRead: boolean; reading: boolean }>;
+  onSwitchTextPages: (file: File) => void;
   uploading: boolean;
   uploadPercent?: Record<string, number>;
   uploadError?: Record<string, string>;
@@ -113,6 +117,8 @@ export default function IntakeGrid(p: IntakeGridProps) {
     ...p.files.filter((f) => !p.progressEntries.some(([name]) => name === f.name)).map((f): [string, string] => [f.name, "staged"]),
   ];
   const failed = p.progressEntries.filter(([, s]) => s === "failed").length;
+  const photos = p.files.filter((f) => isPhotoName(f.name)).map((f) => f.name);
+  const rowName = (name: string) => (photos.includes(name) ? `Page ${photos.indexOf(name) + 1} · ${name}` : name);
   const sourceState = p.readingFile
     ? "OPENING"
     : p.allDone
@@ -449,11 +455,12 @@ export default function IntakeGrid(p: IntakeGridProps) {
 
         {/* Source ledger: every staged file / import with its live state */}
         {(p.progressEntries.length > 0 || p.files.length > 0) && (
-          <div style={{ marginTop: 16, borderTop: "1px solid rgba(44,36,25,0.1)", maxHeight: 168, overflowY: "auto" }}>
+          <div style={{ marginTop: 16, borderTop: "1px solid rgba(44,36,25,0.1)", maxHeight: 300, overflowY: "auto" }}>
             {ledger.map(([name, status]) => {
               const pages = p.pageCounts[name];
               const file = p.files.find((f) => f.name === name);
               const removable = !!file && !p.uploading && !p.sentFiles.includes(file);
+              const textPages = p.textPages[name] && textPagesMessage(p.textPages[name]);
               const pct = status === "uploading" ? p.uploadPercent?.[name] : undefined;
               const color = STATUS_COLORS[status] || "var(--text-tertiary)";
               return (
@@ -467,7 +474,7 @@ export default function IntakeGrid(p: IntakeGridProps) {
                     letterSpacing: "0.04em",
                   }}>
                     <span style={{ color: "var(--ds-ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {name}
+                      {rowName(name)}
                     </span>
                     <b style={{ color: status === "staged" ? "var(--text-tertiary)" : color, fontWeight: 700, whiteSpace: "nowrap" }}>
                       {status === "staged"
@@ -502,6 +509,23 @@ export default function IntakeGrid(p: IntakeGridProps) {
                   )}
                   {pages && status === "staged" && pages.left < pages.total && (
                     <p style={{ marginTop: 4, fontSize: 10, color: "var(--text-secondary)" }}>{pages.total - pages.left} of {pages.total} pages are already read and paid for.</p>
+                  )}
+                  {textPages && (
+                    <p role="status" style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.5, color: "var(--ds-ink)" }}>{textPages.text}</p>
+                  )}
+                  {textPages?.button && removable && (
+                    <button
+                      type="button"
+                      onClick={() => p.onSwitchTextPages(file)}
+                      style={{
+                        display: "block", minHeight: 44, padding: 0, textAlign: "left",
+                        background: "none", border: "none", cursor: "pointer",
+                        color: "#A05526", fontSize: 12.5, fontWeight: 700, textDecoration: "underline",
+                        fontFamily: "var(--font-manrope), sans-serif",
+                      }}
+                    >
+                      {textPages.button}
+                    </button>
                   )}
                   {removable && (
                     <button

@@ -37,6 +37,9 @@ export function fileKind(file: Pick<File, "name" | "type">, dropped = false): Fi
   return dropped ? { problem: "unsupported" } : { audio: true };
 }
 
+/** Written pages photographed one by one are shown as Page 1, 2, 3. */
+export const isPhotoName = (name: string) => PHOTO_EXT.test(/\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? "");
+
 const starts = (b: Uint8Array, ...sig: number[]) => sig.every((v, i) => b[i] === v);
 
 function hasBytes(b: Uint8Array, text: string): boolean {
@@ -71,6 +74,16 @@ export interface ReadDocument {
   skippedPages: number[];
   /** Set when some pages are pictures: they are read one at a time, for Ink, when the writer presses Transcribe. */
   scan?: ScannedPages;
+  /** Pages that are mostly a picture but carry text too. Their text is used, free, unless the writer asks for the pictures to be read. */
+  textPictures?: TextPictures;
+}
+
+export interface TextPictures {
+  pages: number[];
+  /** What to read, and what stays typed, if the writer asks. Missing when that is more pages than we read from one file. */
+  scan?: ScannedPages;
+  /** Pages from this one on weren't looked at. */
+  uncheckedFrom?: number;
 }
 
 export interface ScannedPages {
@@ -106,6 +119,7 @@ export async function readDocument(file: File, kind: DocumentKind): Promise<Read
   let raw = "";
   let skippedPages: number[] = [];
   let scan: ScannedPages | undefined;
+  let textPictures: TextPictures | undefined;
   if (kind === "docx") {
     // Word wraps a locked .docx in the old .doc container; so is a renamed .doc.
     if (starts(bytes, 0xd0, 0xcf, 0x11, 0xe0)) throw new DocumentError(hasBytes(bytes, "EncryptedPackage") ? "password" : "old_word");
@@ -116,7 +130,13 @@ export async function readDocument(file: File, kind: DocumentKind): Promise<Read
     const pages = pdf.picturePages.slice(0, SCAN_LIMITS.maxPages);
     skippedPages = pdf.picturePages.slice(SCAN_LIMITS.maxPages);
     // The reader above took the bytes with it, so the hash reads the file again.
-    if (pages.length) scan = { id: await fileHash(file), pages, parts: joinPast(pdf.parts, skippedPages[0]) };
+    const id = pages.length || pdf.textPictures.length ? await fileHash(file) : "";
+    if (pages.length) scan = { id, pages, parts: joinPast(pdf.partsAround(pdf.picturePages), skippedPages[0]) };
+    if (pdf.textPictures.length || pdf.uncheckedFrom) {
+      const all = [...pdf.picturePages, ...pdf.textPictures].sort((a, b) => a - b);
+      const fits = pdf.textPictures.length > 0 && all.length <= SCAN_LIMITS.maxPages;
+      textPictures = { pages: pdf.textPictures, uncheckedFrom: pdf.uncheckedFrom, scan: fits ? { id, pages: all, parts: pdf.partsAround(all) } : undefined };
+    }
   } else {
     raw = readPlainText(bytes);
   }
@@ -124,5 +144,5 @@ export async function readDocument(file: File, kind: DocumentKind): Promise<Read
   const text = tidyDocumentText(raw);
   if (!scan && documentSegments(text).length === 0) throw new DocumentError("empty");
   if (byteLength(text) > DOCUMENT_LIMITS.maxTextBytes) throw new DocumentError("too_long");
-  return { text, skippedPages, scan };
+  return { text, skippedPages, scan, textPictures };
 }

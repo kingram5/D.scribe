@@ -4,8 +4,8 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { DocumentError, problemMessage, short, skippedMessage } from "@/lib/documents/errors";
 import { preparePhoto } from "@/lib/documents/picture";
 import { type DocumentPart } from "@/lib/documents/scan";
-import { fileHash, fileKind, readDocument } from "@/lib/documents/read";
-import { alreadyMessage, blankMessage, nothingMessage, type PageWork, pageWork, readPages, shortOfInk } from "@/lib/documents/read-pages";
+import { fileHash, fileKind, type ReadDocument, readDocument } from "@/lib/documents/read";
+import { alreadyMessage, blankMessage, nothingMessage, type PageWork, pageWork, photosInOrder, readPages, shortOfInk } from "@/lib/documents/read-pages";
 import { dropTake, keepTake, loadTakes, takeState, type UploadRow } from "@/lib/recording-vault";
 
 type InputMode = "file" | "youtube";
@@ -62,6 +62,15 @@ async function readServerError(res: Response, fallback: string): Promise<string>
   }
 }
 
+export interface TextPagesNote {
+  pages: number[];
+  uncheckedFrom?: number;
+  /** The writer can still have them read as pictures, or go back to their text. */
+  canRead: boolean;
+  /** They will be read as pictures. */
+  reading: boolean;
+}
+
 /** The same file under a name nothing else on the list has. */
 function uniquelyNamed(file: File, taken: Set<string>): File {
   if (!taken.has(file.name)) return file;
@@ -94,6 +103,11 @@ export function useUploadEngine(projectId: string) {
   // Photos and scanned pages: opened at the same moment, but only read (1 Ink a
   // page) once the writer has seen the price and pressed Transcribe.
   const scans = useRef(new Map<File, PageWork & { parts: DocumentPart[] }>());
+  // PDF pages that are mostly a picture but carry text: the text is used, free,
+  // unless the writer asks for the pictures. `other` is the road not taken.
+  type Way = { typed: { id: string; text: string } } | { work: PageWork & { parts: DocumentPart[] } };
+  const otherWay = useRef(new Map<File, Way>());
+  const [textPages, setTextPages] = useState<Record<string, TextPagesNote>>({});
   const [pageCounts, setPageCounts] = useState<Record<string, { left: number; total: number }>>({});
   const busy = useRef(false);
   const usedNames = useRef(new Set<string>());
@@ -292,7 +306,8 @@ export function useUploadEngine(projectId: string) {
   const addFiles = useCallback(async (picked: File[], dropped = false) => {
     if (picked.length === 0) return;
     setFileNotes([]);
-    for (const file of picked) {
+    const isPhoto = (f: File) => "photo" in fileKind(f, dropped);
+    for (const file of photosInOrder(picked, isPhoto, window.matchMedia("(pointer: coarse)").matches)) {
       const kind = fileKind(file, dropped);
       if ("audio" in kind) {
         setFiles((prev) => [...prev, file]);
@@ -302,22 +317,32 @@ export function useUploadEngine(projectId: string) {
         if ("problem" in kind) throw new DocumentError(kind.problem);
         setReadingFile(file.name);
         const photo = "photo" in kind ? await preparePhoto(file) : undefined;
-        const { text, skippedPages, scan } = "photo" in kind
+        const { text, skippedPages, scan, textPictures }: ReadDocument = "photo" in kind
           ? { text: "", skippedPages: [], scan: { id: await fileHash(file), pages: [1], parts: [] } }
           : await readDocument(file, kind.document);
         // iPhones call every photo from the camera "image.jpg", and the list goes by name.
         const named = uniquelyNamed(file, usedNames.current);
-        if (scan) {
-          const twice = [...scans.current.values()].some((w) => w.id === scan.id);
-          const work = twice ? null : await pageWork(projectId, scan, photo).catch(() => { throw new DocumentError("not_checked"); });
+        // Text pages that could be read as pictures count too: the writer may have asked for that before.
+        const pictures = scan ?? textPictures?.scan;
+        let work: Awaited<ReturnType<typeof pageWork>> | null = null;
+        if (pictures) {
+          const twice = [...scans.current.values()].some((w) => w.id === pictures.id);
+          work = twice ? null : await pageWork(projectId, pictures, photo).catch(() => { throw new DocumentError("not_checked"); });
           if (!work?.left.length) {
             setFileNotes((prev) => [...prev, twice ? `${short(file.name)} is already on your list.` : alreadyMessage(file.name)]);
             continue;
           }
-          scans.current.set(named, { ...work, parts: scan.parts });
-          setPageCounts((prev) => ({ ...prev, [named.name]: { left: work.left.length, total: work.pages.length } }));
+        }
+        if (work && (scan || work.kept)) {
+          scans.current.set(named, { ...work, parts: (scan ?? pictures)!.parts });
+          setPageCounts((prev) => ({ ...prev, [named.name]: { left: work!.left.length, total: work!.pages.length } }));
         } else {
           documents.current.set(named, { id: crypto.randomUUID(), text });
+        }
+        if (textPictures && !work?.kept) {
+          const { scan: read, pages, uncheckedFrom } = textPictures;
+          if (read) otherWay.current.set(named, { work: { id: read.id, pages: read.pages, left: read.pages, parts: read.parts } });
+          setTextPages((prev) => ({ ...prev, [named.name]: { pages, uncheckedFrom, canRead: !!read, reading: false } }));
         }
         usedNames.current.add(named.name);
         setFiles((prev) => [...prev, named]);
@@ -330,13 +355,35 @@ export function useUploadEngine(projectId: string) {
     setReadingFile(null);
   }, [projectId]);
 
+  /** Read a file's text-carrying pictures as pictures, or go back to their text. */
+  const switchTextPages = useCallback((file: File) => {
+    const other = otherWay.current.get(file);
+    if (!other) return;
+    const work = scans.current.get(file);
+    otherWay.current.set(file, work ? { work } : { typed: documents.current.get(file)! });
+    scans.current.delete(file);
+    documents.current.delete(file);
+    if ("work" in other) scans.current.set(file, other.work);
+    else documents.current.set(file, other.typed);
+    setPageCounts((prev) => {
+      const next = { ...prev };
+      delete next[file.name];
+      if ("work" in other) next[file.name] = { left: other.work.left.length, total: other.work.pages.length };
+      return next;
+    });
+    setTextPages((prev) => ({ ...prev, [file.name]: { ...prev[file.name], reading: !prev[file.name].reading } }));
+    setProgress((prev) => { const next = { ...prev }; delete next[file.name]; return next; });
+  }, []);
+
   const removeFile = useCallback((file: File) => {
     setFiles((prev) => prev.filter((f) => f !== file));
     documents.current.delete(file);
     scans.current.delete(file);
+    otherWay.current.delete(file);
     usedNames.current.delete(file.name);
     const without = <T,>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== file.name));
     setPageCounts(without);
+    setTextPages(without);
     setProgress(without);
     setUploadError(without);
   }, []);
@@ -392,6 +439,8 @@ export function useUploadEngine(projectId: string) {
         if (work) {
           const setLeft = (done: number, total: number) => setPageCounts((p) => ({ ...p, [file.name]: { left: total - done, total } }));
           let message = "";
+          // Once any of it is in the book, which pages are pictures is settled.
+          const settle = () => setTextPages((p) => (p[file.name] ? { ...p, [file.name]: { ...p[file.name], canRead: false } } : p));
           // The typed pages of a part-scanned PDF go first. They are free, so they are saved even without the Ink for the rest.
           if (work.parts.length) {
             setProgress((p) => ({ ...p, [file.name]: "uploading" }));
@@ -401,6 +450,7 @@ export function useUploadEngine(projectId: string) {
               body: JSON.stringify({ project_id: projectId, document_id: work.id, file_name: file.name, parts: work.parts, picture_pages: work.pages }),
             });
             if (!res.ok) message = await readServerError(res, "We couldn't save this file. Try again.");
+            else settle();
           }
           if (!message && shortage) message = work.parts.length ? `The typed pages are saved. ${shortage}` : shortage;
           if (!message) {
@@ -413,6 +463,7 @@ export function useUploadEngine(projectId: string) {
               message = nothingMessage(work.pages.length);
             }
             setLeft(work.pages.length - work.left.length, work.pages.length);
+            if (work.left.length < work.pages.length) settle();
             if (blank.length && work.pages.length > 1 && !work.left.includes(blank[0])) setFileNotes((prev) => [...prev, blankMessage(blank, file.name)]);
           }
           if (message) setUploadError((p) => ({ ...p, [file.name]: message }));
@@ -589,6 +640,8 @@ export function useUploadEngine(projectId: string) {
     removeRecording,
     removeFile,
     pageCounts,
+    textPages,
+    switchTextPages,
     pagesToRead,
     uploading,
     progress,

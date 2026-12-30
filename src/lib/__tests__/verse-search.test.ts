@@ -72,13 +72,25 @@ describe("reading a verse off search results", () => {
     const first = parseVerseRef("Isaiah 43:1")!;
     expect(settleWording([page("Isaiah 43:1 NLT - A New Thing", `# Isaiah 43:1 New Living Translation\n\n### A New Thing Is Coming\n\n43 ${WORDS}\n\n#### Footnotes`)], first, "NLT", STORED)).toBe(WORDS);
   });
-  it("reads our column when BibleGateway shows translations side by side, and only there", () => {
-    const both = (url: string) => page("Isaiah 43:19 NLT;NIV - Behold", `# Isaiah 43:19 New International Version\n\n19 ${OTHER}\n\n[Read full chapter](x)\n\n# Isaiah 43:19 New Living Translation\n\n19 ${WORDS}\n\n[Read full chapter](x)`, url);
-    expect(settle(both("https://www.biblegateway.com/passage/"))).toBe(WORDS);
-    expect(settleWording([both("https://www.biblegateway.com/passage/")], ref, "NIV", STORED)).toBe(OTHER);
-    expect(settle(both("https://blog.example/"))).toBeNull();
-    const unlabelled = page("Isaiah 43:19 NLT;NIV", `19 ${OTHER}`, "https://www.biblegateway.com/passage/");
-    expect(settle(unlabelled)).toBeNull();
+  it("takes the first-named translation of a shared page, and never the other one's words", () => {
+    const bg = "https://www.biblegateway.com/passage/";
+    const body = (first: string, second: string) => `# Isaiah 43:19 New Living Translation\n\n19 ${first}\n\n[Read full chapter](x)\n\n# Isaiah 43:19 New American Standard Bible 1995\n\n19 ${second}`;
+    const start = WORDS.split(" ").slice(0, 7).join(" "), other = OTHER.split(" ").slice(0, 7).join(" ");
+    expect(settle(page(`Isaiah 43:19 NLT;AMP - ${start} - Bible Gateway`, body(WORDS, OTHER), bg))).toBe(WORDS);
+    // 12/30: our label over the other translation's words.
+    expect(settle(page(`Isaiah 43:19 NASB1995;NLT - ${other} - Bible Gateway`, body(OTHER, WORDS), bg))).toBeNull();
+    expect(settle(page(`Isaiah 43:19 NLT;AMP - ${start} - Bible Gateway`, body(OTHER, WORDS), bg))).toBeNull();
+  });
+  it("keeps a loose translation when the title quotes how it opens", () => {
+    const romans = parseVerseRef("Romans 12:2")!;
+    const nlt = "Don\u2019t copy the behavior and customs of this world, but let God transform you into a new person by changing the way you think. Then you will learn to know God\u2019s will for you, which is good and pleasing and perfect.";
+    const nasb = "And do not be conformed to this world, but be transformed by the renewing of your mind, so that you may prove what the will of God is, that which is good and acceptable and perfect.";
+    const bsb = "Do not be conformed to this world, but be transformed by the renewing of your mind. Then you will be able to test and approve what is the good, pleasing, and perfect will of God.";
+    const bg = "https://www.biblegateway.com/passage/";
+    const own = page("Romans 12:2 NLT - Don\u2019t copy the behavior and customs - Bible Gateway", `# Romans 12:2 New Living Translation\n\n2 ${nlt}\n\n[Read full chapter](x)`, bg);
+    const mixed = page("Romans 12:2 NASB1995;NLT - And do not be conformed to this w - Bible Gateway", `New Living Translation\n\n2 ${nasb}\n\n[Read full chapter](x)`, bg);
+    expect(settleWording([own, own, mixed], romans, "NLT", bsb)).toBe(nlt);
+    expect(settleWording([mixed], romans, "NLT", bsb)).toBeNull();
   });
   it("drops half a footnote mark, even against a closing quote", () => {
     expect(settle(page("Isaiah 43:19 NLT", `19 ${WORDS})`))).toBe(WORDS);

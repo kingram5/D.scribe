@@ -25,9 +25,9 @@ export const verseSearchReady = (): boolean => isResearchEnabled() && searchProv
 
 const NAMES: [code: string, name: RegExp][] = [
   ["NLT", /\bNLT\b|New Living Translation/], ["NIV", /\bNIV\b|New International Version/], ["NIRV", /\bNIRV\b|\bNIrV\b|New International Reader/],
-  ["ESV", /\bESV\b|English Standard/], ["NKJV", /\bNKJV\b|New King James/], ["KJV", /\bKJV\b|(?<!New )King James/], ["NASB", /\bNASB\b|New American Standard/],
+  ["ESV", /\bESV\w*|English Standard/], ["NKJV", /\bNKJV\b|New King James/], ["KJV", /\bKJV\b|(?<!New )King James/], ["NASB", /\bNASB\w*|New American Standard/],
   ["CSB", /\bH?CSB\b|Christian Standard/], ["BSB", /\bBSB\b|Berean/], ["AMP", /\bAMP\b|Amplified/], ["MSG", /\bMSG\b|The Message/], ["NET", /\bNET Bible\b/],
-  ["RSV", /\bN?RSV\b|Revised Standard/], ["ASV", /\bASV\b|(?<!New )American Standard/], ["CEV", /\bCEV\b|Contemporary English/], ["GNT", /\bGNT\b|Good News/],
+  ["RSV", /\bN?RSV\w*|Revised Standard/], ["ASV", /\bASV\b|(?<!New )American Standard/], ["CEV", /\bCEV\b|Contemporary English/], ["GNT", /\bGNT\b|Good News/],
   ["NCV", /\bNCV\b|New Century/], ["WEB", /World English/], ["YLT", /\bYLT\b|Young's Literal/],
 ];
 const translationsIn = (text: string): string[] => NAMES.filter(([, re]) => re.test(text)).map(([code]) => code);
@@ -180,12 +180,32 @@ const BIBLE_SITES = new Set(["biblegateway.com", "bible.com", "biblehub.com", "b
 const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^(?:www|m|mobile|classic|my)\./, ""); } catch { return ""; } };
 
 /**
- * BibleGateway showing several translations side by side ("Matthew 11:28 NLT;AMP"),
- * or all of them ("Psalm 46:1 - Bible Gateway"). Its title doesn't name ours
- * alone, so a reading there can only have come from under a heading that does.
+ * What a BibleGateway title says: "Romans 12:2 NLT;NIV - Don't copy the behavior".
+ * The versions come in page order, and the words after the dash (sometimes behind a
+ * section heading) are how the verse opens in the first of them.
  */
-const sideBySide = (page: FetchedPage, code: SearchedTranslation): boolean =>
-  hostOf(page.url) === "biblegateway.com" && (!translationsIn(page.title).length || translationsIn(page.title).includes(code));
+function titleOf(title: string): { codes: string[]; openings: string[][] } {
+  const codes = title.match(/\d((?:[ ;,]+[A-Z][A-Z0-9-]{1,11})+)\s*(?:-|$)/)?.[1].split(/[ ;,]+/).filter(Boolean) ?? [];
+  // The last word may be cut short.
+  const openings = title.split(/\s-\s/).slice(1).map((part) => words(part).slice(0, -1)).filter((w) => w.length >= 3);
+  return { codes, openings };
+}
+
+/**
+ * Can this page be taken at its word that the reading is in our translation?
+ * "opens": the title itself quotes these words as ours, so nothing else is needed.
+ * NASB words once came back as NLT from a page titled "NASB1995;NLT" (12/30).
+ */
+function trusted(page: FetchedPage, ref: VerseRef, code: SearchedTranslation, reading: string): "opens" | "named" | null {
+  if (!BIBLE_SITES.has(hostOf(page.url)) || !names(page.title, ref)) return null;
+  const { codes, openings } = titleOf(page.title);
+  if (hostOf(page.url) !== "biblegateway.com") return onlyNames(page.title, code) ? "named" : null;
+  const said = words(reading);
+  if (codes[0] === code && openings.some((o) => o.every((w, n) => said[n] === w))) return "opens";
+  if (codes.length) return codes.length === 1 && codes[0] === code ? "named" : null;
+  // No version in the title: the page of every version, each under its own label.
+  return translationsIn(page.title).length ? null : "named";
+}
 
 /** The settled wording, or null. `stored` is the same passage in the BSB. */
 export function settleWording(pages: FetchedPage[], ref: VerseRef, code: SearchedTranslation, stored: string): string | null {
@@ -193,14 +213,15 @@ export function settleWording(pages: FetchedPage[], ref: VerseRef, code: Searche
   // Nothing extra, and nothing missing.
   const fit = (r: string) => overlap(r, stored) + overlap(stored, r);
   const found = pages.flatMap((page) => {
-    const plausible = [...new Set(readings(page, ref, code))]
-      .filter((r) => words(r).length <= size * 2 + 8 && words(r).length >= size * 0.5 && reachesEnd(r, stored) && overlap(r, stored) >= LOOSE_MATCH)
-      .sort((a, b) => fit(b) - fit(a) || b.length - a.length);
-    // Where other translations share the page, the closest to our stored text may be one of theirs
-    // (NASB words came back as NLT, 12/30). Readings that differ there settle nothing.
-    const mixed = !onlyNames(page.title, code);
-    const best = mixed && plausible.some((a) => plausible.some((b) => !joined(a).includes(joined(b)) && !joined(b).includes(joined(a)))) ? undefined : plausible[0];
-    return best ? [{ text: best, host: hostOf(page.url), own: BIBLE_SITES.has(hostOf(page.url)) && names(page.title, ref) && (onlyNames(page.title, code) || sideBySide(page, code)) }] : [];
+    const whole = [...new Set(readings(page, ref, code))]
+      .filter((r) => words(r).length <= size * 2 + 8 && words(r).length >= size * 0.5 && reachesEnd(r, stored));
+    const opens = whole.filter((r) => trusted(page, ref, code, r) === "opens");
+    // The NLT can sit far from the stored text, so that test is only for words the title doesn't vouch for.
+    const plausible = (opens.length ? opens : whole.filter((r) => overlap(r, stored) >= LOOSE_MATCH)).sort((a, b) => fit(b) - fit(a) || b.length - a.length);
+    // Where other translations share the page, readings that differ settle nothing.
+    const differ = plausible.some((a) => plausible.some((b) => !joined(a).includes(joined(b)) && !joined(b).includes(joined(a))));
+    const best = !opens.length && !onlyNames(page.title, code) && differ ? undefined : plausible[0];
+    return best ? [{ text: best, host: hostOf(page.url), own: !!trusted(page, ref, code, best) }] : [];
   });
   const agree = (a: string, b: string) => joined(a) === joined(b);
 
@@ -220,6 +241,6 @@ export async function searchVerse(reference: string, ref: VerseRef, code: Search
     new Promise<FetchedPage[]>((done) => signal.addEventListener("abort", () => done([]), { once: true })),
   ]);
   const wording = settleWording(pages, ref, code, stored);
-  logger.info("Verse search", { route: "/lib/verse-search", meta: { reference, code, settled: !!wording, read: pages.map((p) => `${hostOf(p.url)}:${readings(p, ref, code).length}`), titles: pages.map((p) => p.title.slice(0, 60)), debug: pages.filter((p) => !onlyNames(p.title, code)).map((p) => readings(p, ref, code).map((r) => r.slice(0, 60)).join(" // ") + " ## " + [...p.content.matchAll(new RegExp(`\\b${code}\\b|New Living Translation`, "g"))].slice(0, 6).map((m) => p.content.slice(Math.max(0, m.index - 110), m.index + 170)).join(" ~~ ")) } });
+  logger.info("Verse search", { route: "/lib/verse-search", meta: { reference, code, settled: !!wording, read: pages.map((p) => `${hostOf(p.url)}:${readings(p, ref, code).length}`), titles: pages.map((p) => p.title.slice(0, 60)) } });
   return wording;
 }

@@ -152,9 +152,13 @@ export function usedUnits(t: SourceTranscript, all: Unit[], spans: SourceSpan[])
   const used = new Set<number>();
   for (const s of spans) {
     if (s.transcript_id !== t.id) continue;
-    const same = textAt(t, s.seg).slice(s.start, s.end) === s.text;
+    const reads = (seg: number) => textAt(t, seg).slice(s.start, s.end) === s.text;
+    // A photographed page read after the cut goes in before the later pages and moves their paragraphs down.
+    const moved = !reads(s.seg) && t.segments?.some((x) => x?.page) ? t.segments.findIndex((_, i) => i > s.seg && reads(i)) : -1;
+    const seg = moved < 0 ? s.seg : moved;
+    const same = reads(seg);
     all.forEach((u, i) => {
-      if (u.seg !== s.seg) return;
+      if (u.seg !== seg) return;
       // The transcript was edited after the cut: a sentence that still reads the
       // same is in the prayer; a changed one shows as leftover, never vanishes.
       if (same ? u.start < s.end && u.end > s.start : s.text.includes(u.text)) used.add(i);

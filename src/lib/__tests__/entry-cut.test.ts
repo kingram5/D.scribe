@@ -217,6 +217,15 @@ describe("a written document", () => {
     const spoken = leftovers([{ ...book, entries_cut_at: "x" }], [])[0];
     expect(takeHeading([book], spoken)).toEqual({ title: "", spans: spoken });
   });
+  it("a photographed page read after the cut comes back as leftover words, and nothing sorted comes back with it", () => {
+    const page = (text: string, n: number) => documentSegments(text).map((s) => ({ ...s, page: n }));
+    const [one, three] = [page("Lord, slow me down. Amen.", 1), page("Father, send some rain. Amen.", 3)];
+    const before = { ...DRIVE, segments: [...one, ...three], entries_cut_at: "x" };
+    const sorted = leftovers([before], []).flat();
+    expect(leftovers([before], sorted)).toEqual([]);
+    const after = { ...before, segments: [...one, ...page("God, bless the bread. Amen.", 2), ...three] };
+    expect(leftovers([after], sorted).map(spansText)).toEqual(["God, bless the bread. Amen."]);
+  });
   it("what an AI assistant wrote down is read as a document too", async () => {
     let prompt = "";
     await cutTranscript({ id: "g", full_text: "", segments: [seg(ASSISTANT_SPEAKER, "Lord, stay. Amen.")] }, async (p) => { prompt = p; return '{"prayers":[]}'; });

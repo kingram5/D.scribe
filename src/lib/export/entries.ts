@@ -37,7 +37,6 @@ export function printOrder<T extends Printed>(design: BookDesign | undefined, ch
  * ones, and control characters no file format can hold are left out.
  */
 export function keptParagraphs(content: string): string[][] {
-  // eslint-disable-next-line no-control-regex
   const text = content.replace(/\r\n?|[\u000b\u000c\u2028]/g, "\n").replace(/[\u0000-\u0008\u000e-\u001f\ufffe\uffff]/g, "");
   return text.split("\n\n").map((p) => p.split("\n"));
 }

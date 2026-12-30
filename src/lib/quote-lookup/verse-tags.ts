@@ -53,6 +53,12 @@ export interface VerseFilter {
   searches(): number;
 }
 
+/** Speech inside the verse takes single marks, closed if the verse stops mid-speech, because the verse itself sits in double ones. */
+const speechInside = (text: string): string => {
+  const open = (text.match(/\u201c/g) ?? []).length - (text.match(/\u201d/g) ?? []).length;
+  return text.replace(/\u201c/g, "\u2018").replace(/\u201d/g, "\u2019") + (open > 0 ? "\u2019" : "");
+};
+
 export function verseFilter(translation: string | null | undefined, source: VerseSource = verseSource(translation)): VerseFilter {
   let held = "";
   let used = 0;
@@ -62,7 +68,7 @@ export function verseFilter(translation: string | null | undefined, source: Vers
     if (!ref) return "";
     if (!(await passageExists(ref))) return "";
     const verse = used < MAX_PER_TURN && source.ready ? (used++, await source.find(ref, AbortSignal.timeout(VERSE_MS))) : null;
-    return verse ? `\u201c${verse.quote_text}\u201d (${referenceOf(ref)}, ${source.label}).` : `${referenceOf(ref)}.`;
+    return verse ? `\u201c${speechInside(verse.quote_text)}\u201d (${referenceOf(ref)}, ${source.label}).` : `${referenceOf(ref)}.`;
   };
 
   return {

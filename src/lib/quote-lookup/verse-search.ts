@@ -71,7 +71,7 @@ function strip(text: string, ref: VerseRef): string | null {
   if (/^['\u2018][A-Z]/.test(out) && !/['\u2019]["\u201d]?$/.test(out)) out = out.slice(1);
   // "...all night. NMB And it came to pass": another translation starts there, whatever its letters.
   out = out.replace(OTHER_VERSION, "$1");
-  if (!out.includes("(")) out = out.replace(/\)(?=\s)/g, ""); // half of a footnote mark
+  if (!out.includes("(")) out = out.replace(/\)/g, ""); // half of a footnote mark
   if ((out.match(/"/g) ?? []).length % 2) out = out.replace(/^"|"$/, "");
   const count = words(out).length;
   if (count < 3 || count > MAX_WORDS || /\d|\.\.\.|\u2026|[[\]{}<>]|https?:/.test(out) || /^[^A-Za-z]*[a-z]/.test(out) || /[,:\u2014-]["'\u201d\u2019]*$/.test(out)) return null;
@@ -167,6 +167,8 @@ export function reachesEnd(text: string, stored: string): boolean {
 
 const joined = (text: string): string => ` ${words(text).join(" ")} `;
 
+/** Where a verse is looked for. The open web answers a famous reference with commentaries. */
+const SEARCH_SITES = ["biblegateway.com", "biblehub.com", "biblestudytools.com"];
 /** Sites whose page title for a verse can be trusted to name the translation shown. */
 const BIBLE_SITES = new Set(["biblegateway.com", "bible.com", "biblehub.com", "biblestudytools.com", "blueletterbible.org", "biblia.com", "dailyverses.net", "tyndale.com", "biblica.com"]);
 const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^(?:www|m|mobile|classic|my)\./, ""); } catch { return ""; } };
@@ -204,7 +206,7 @@ export function settleWording(pages: FetchedPage[], ref: VerseRef, code: Searche
 export async function searchVerse(reference: string, ref: VerseRef, code: SearchedTranslation, stored: string, signal: AbortSignal): Promise<string | null> {
   if (signal.aborted) return null;
   const pages = await Promise.race([
-    searchPages(`${reference} ${code}`),
+    searchPages(`${reference} ${code}`, SEARCH_SITES),
     new Promise<FetchedPage[]>((done) => signal.addEventListener("abort", () => done([]), { once: true })),
   ]);
   const wording = settleWording(pages, ref, code, stored);

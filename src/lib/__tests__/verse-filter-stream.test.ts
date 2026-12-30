@@ -1,6 +1,6 @@
 import { expect, it, vi, afterEach } from "vitest";
 import { placeVerses } from "../quote-lookup/chapter-verses";
-import { verseFilter } from "../quote-lookup/verse-tags";
+import { verseFilter, withVerseTags } from "../quote-lookup/verse-tags";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -36,4 +36,13 @@ it("says only the reference when the search hangs or fails", async () => {
 it("leaves a chapter with no chosen scripture exactly as written", () => {
   const chapter = 'He said "go" (John, 3) and  left.\n\n[VERSE] "Quoted" (Isaiah 43:19, NLT).';
   expect(placeVerses(chapter, [])).toBe(chapter);
+});
+
+it("nests speech inside a verse, so he still sees his own tag next turn", async () => {
+  const quote_text = "Then Jesus said, \u201cCome to me, and I will give you rest.";
+  const source = { label: "NLT", name: "New Living Translation", searched: true, ready: true, find: async () => ({ quote_text, source_author: "", source_title: "", source_url: "" }) };
+  const tag = '<verse ref="Matthew 11:28"/>';
+  const said = await verseFilter("NLT", source).push(tag);
+  expect(said).toBe("\u201cThen Jesus said, \u2018Come to me, and I will give you rest.\u2019\u201d (Matthew 11:28, NLT).");
+  expect(withVerseTags(said)).toBe(tag);
 });

@@ -80,6 +80,9 @@ describe("reading a verse off search results", () => {
     const unlabelled = page("Isaiah 43:19 NLT;NIV", `19 ${OTHER}`, "https://www.biblegateway.com/passage/");
     expect(settle(unlabelled)).toBeNull();
   });
+  it("drops half a footnote mark, even against a closing quote", () => {
+    expect(settle(page("Isaiah 43:19 NLT", `19 ${WORDS})`))).toBe(WORDS);
+  });
   it("puts back a lost space and drops a stray opening mark", () => {
     expect(settle(page("Isaiah 43:19 NLT", `19 " \u2018${WORDS.replace("know it? I", "know it?I")}`))).toBe(WORDS);
   });

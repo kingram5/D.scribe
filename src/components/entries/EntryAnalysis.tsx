@@ -222,13 +222,15 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
     <PageShell projectId={projectId} currentStep="analysis">
       <div className="ds-entry-wrap" style={{ padding: "8px 40px 0", paddingBottom: ideas.length ? 200 : 96 }}>
         <style>{`
+          /* On a computer PageShell clips its content, so this is what scrolls. A phone scrolls the page. */
+          .ds-entry-wrap { flex: 1; min-height: 0; overflow-y: auto; }
           .ds-entry-board button:disabled { opacity: 0.4; cursor: default; }
           .ds-ideas-bar { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 60; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box;
             display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 20px; padding: 12px 16px; background: #fffdf8; border: 2px dashed #A05526; border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,0.14); }
           .ds-ideas-bar button:disabled { opacity: 0.45; cursor: default; }
           .ds-ib-buttons { display: flex; gap: 8px; }
           @media (max-width: 768px) {
-            .ds-entry-wrap { padding-left: 16px !important; padding-right: 16px !important; padding-bottom: ${ideas.length ? 260 : 120}px !important; }
+            .ds-entry-wrap { flex: none; overflow: visible; padding-left: 16px !important; padding-right: 16px !important; padding-bottom: ${ideas.length ? 260 : 120}px !important; }
             .ds-ideas-bar { bottom: calc(64px + env(safe-area-inset-bottom) + 8px); width: calc(100vw - 24px); gap: 8px; padding: 10px 12px; justify-content: flex-start; }
             .ds-ib-buttons { width: 100%; }
             .ds-ib-buttons button { flex: 1 1 auto; padding: 8px 10px !important; }

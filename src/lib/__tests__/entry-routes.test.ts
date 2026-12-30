@@ -76,10 +76,10 @@ describe("the chapter steps", () => {
     ["outline", "@/app/api/outline/route", { project_id: "p1" }],
     ["outline expand", "@/app/api/outline/expand/route", { project_id: "p1" }],
     ["chapter writing", "@/app/api/generate/route", { chapter_id: "c1", project_id: "p1" }],
-    ["quote search", "@/app/api/enrich/route", { chapter_id: "c1" }],
+    ["quote search (switch off)", "@/app/api/enrich/route", { chapter_id: "c1" }],
     ["smoothing pass", "@/app/api/coherence/route", { project_id: "p1" }],
     ["old one-shot analysis", "@/app/api/analyze/route", { project_id: "p1", transcript_id: "t1" }],
-    ["foreword", "@/app/api/generate/route", { project_id: "p1", type: "foreword", chapter_id: "c1" }],
+    ["foreword (switch off)", "@/app/api/generate/route", { project_id: "p1", type: "foreword", chapter_id: "c1" }],
   ];
   it.each(steps)("%s refuses a book of prayers and touches nothing", async (_n, path, body) => {
     const writes = use(PRAYERS, { transcripts: () => ({ id: "t1", project_id: "p1", full_text: "words", segments: [] }), chapters: (q) => (q.single ? chapter : [chapter]) });
@@ -98,6 +98,31 @@ describe("the chapter steps", () => {
       const text = res ? await res.text().catch(() => "") : "";
       expect(text).not.toContain("book of prayers");
     }
+  });
+  it("no verse is looked for on a prayer kept as is, whether the book or the prayer says so", async () => {
+    vi.stubEnv("ENTRY_BOOKS", "true");
+    const { POST } = await import("@/app/api/enrich/route");
+    for (const [mode, own] of [["keep", null], ["improve", "keep"]]) {
+      const writes = use(PRAYERS, { chapters: () => ({ ...chapter, source_spans: [], entry_mode: own, projects: { ...PRAYERS, entry_mode: mode } }) });
+      const res = await POST(req("/x", { chapter_id: "c1" }));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toContain("kept exactly as is");
+      expect(writes).toHaveLength(0);
+    }
+    expect(h.askClaude).not.toHaveBeenCalled();
+  });
+  it("a prayer that is written gets verses only: no famous names are asked for or looked up", async () => {
+    vi.stubEnv("ENTRY_BOOKS", "true");
+    use(PRAYERS, { chapters: (q) => (q.single ? { ...chapter, source_spans: null, theme: "Grief", projects: { ...PRAYERS, entry_mode: "keep" } } : [chapter]) });
+    h.askClaude.mockResolvedValue({ text: JSON.stringify({ verses: [], quotes: [{ quote: "Be brave and be kind.", author: "Ann Lee" }], voices: ["Ann Lee"], saved: [] }), usage: { input_tokens: 1, output_tokens: 1 } });
+    const net = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network"));
+    const { POST } = await import("@/app/api/enrich/route");
+    const res = await POST(req("/x", { chapter_id: "c1" }));
+    expect([res.status, await res.json()]).toEqual([200, []]);
+    expect(net).not.toHaveBeenCalled();
+    expect(h.askClaude.mock.calls[0][1]).toContain("Only scripture goes in this book");
+    expect(h.askClaude.mock.calls[0][1]).not.toContain("8 well-known quotes");
+    net.mockRestore();
   });
   it("the prayers routes refuse a chapters book", async () => {
     vi.stubEnv("ENTRY_BOOKS", "true");

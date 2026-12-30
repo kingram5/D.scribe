@@ -1,7 +1,8 @@
 import { verifiedEnrichments } from "@/lib/enrichment-policy";
 import { placeVerses } from "@/lib/quote-lookup/chapter-verses";
 import { loadAnalysisGuidance } from "@/lib/analysis-moments-server";
-import { ENTRY_NOT_YET, isEntryBook } from "@/lib/book-format";
+import { ENTRY_NOT_YET, entryBooksOn, isEntryBook } from "@/lib/book-format";
+import { forewordAsk, forewordOutline } from "@/lib/entries/foreword";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import {
@@ -62,7 +63,9 @@ export async function POST(req: NextRequest) {
     const { data: project } = await supabase
       .from("projects").select("*").eq("id", body.project_id).eq("user_id", user.id).single();
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
-    if (isEntryBook(project)) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
+    // A book of prayers gets a foreword about its themes. Its prayers are written in /api/entries/write.
+    const prayers = isEntryBook(project);
+    if (prayers && !entryBooksOn()) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
 
     // #15 — never overwrite an existing foreword unless the user explicitly regenerates.
     if (!body.regenerate) {
@@ -77,6 +80,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const themes = prayers ? await forewordOutline(supabase, project.id) : "";
     const chaptersInfo = (body.chapters || [])
       .map((ch: { title: string; summary: string }, i: number) => `Chapter ${i + 1}: ${ch.title}\n${ch.summary}`)
       .join("\n\n");
@@ -95,7 +99,7 @@ export async function POST(req: NextRequest) {
     const fwInterviewer = fwSources.some(hasInterviewer);
     const { text: written, usage } = await askClaudeWithUsage(
       `You are a skilled book ghostwriter. Write a compelling foreword/introduction chapter in FIRST PERSON as the author (never refer to "the author" or "the speaker" in third person). ${voiceNote}\n${HUMANIZER_RULES}`,
-      `Write a foreword for a book titled "${project.title}" aimed at a ${project.audience || "General"} audience.\n\nThe book contains these chapters:\n${chaptersInfo}\n\nThe foreword should:\n- Welcome the reader and set the tone\n- Preview what's ahead without spoiling key moments\n- Establish why these topics matter\n- Create anticipation for what's to come\n- Be warm, inviting, and written in my own authentic voice (first person)\n\nKeep it tight: 500-700 words total. Write the full foreword now.${authorGuidance}`
+      (prayers ? forewordAsk(project, themes) + authorGuidance : `Write a foreword for a book titled "${project.title}" aimed at a ${project.audience || "General"} audience.\n\nThe book contains these chapters:\n${chaptersInfo}\n\nThe foreword should:\n- Welcome the reader and set the tone\n- Preview what's ahead without spoiling key moments\n- Establish why these topics matter\n- Create anticipation for what's to come\n- Be warm, inviting, and written in my own authentic voice (first person)\n\nKeep it tight: 500-700 words total. Write the full foreword now.${authorGuidance}`)
         + (fwInterviewer ? `\n\n${NO_INTERVIEW_MENTIONS_RULE}` : ""),
       { temperature, maxTokens: 8192 }
     );

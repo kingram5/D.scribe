@@ -7,7 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { setGenerationBusy } from "@/lib/generation-guard";
 import { Chapter, Enrichment } from "@/types";
-import { ENTRY, isEntryBook } from "@/lib/book-format";
+import { isEntryBook } from "@/lib/book-format";
+import EntryDraft from "@/components/entries/EntryDraft";
 import BookDesignStudio from "@/components/book-design/BookDesignStudio";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
@@ -532,13 +533,7 @@ export default function GeneratePage() {
   const nextChapter = activeIdx >= 0 && activeIdx < chapters.length - 1 ? chapters[activeIdx + 1] : null;
 
   // This step writes chapters. A book of short entries gets its own version next.
-  if (entryBook) {
-    return (
-      <PageShell projectId={projectId} currentStep="generate" disabledStepKeys={["review", "interview", "editor"]}>
-        <EmptyState message={`First Draft isn't ready for a book of ${ENTRY.many} yet. Your outline is saved.`} actionLabel="Back to your outline" actionHref={`/project/${projectId}/analysis`} />
-      </PageShell>
-    );
-  }
+  if (entryBook) return <EntryDraft projectId={projectId} />;
 
   return (
     <PageShell

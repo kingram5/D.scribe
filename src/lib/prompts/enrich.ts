@@ -22,6 +22,8 @@ Audience: ${o.audience}`;
  */
 export function enrichPrompt(o: ChapterFacts & {
   faith: boolean;
+  /** Verses and nothing else, for a book of prayers. */
+  versesOnly?: boolean;
   saved: EnrichmentSource[];
   shown: { quote_text: string; source_title?: string | null }[];
 }): string {
@@ -33,10 +35,11 @@ ${o.saved.length ? `\nSaved sources for this book:\n${o.saved.map((s, i) => `${i
 Give:
 ${o.faith ? `- verses: 6 Bible passages that speak to what this chapter actually says. Reference only, 1 to 3 verses, for example "Isaiah 43:19". Do not write out the words. Begin at the start of a sentence (Proverbs 3:5-6, not 3:6). Check that the passage, read in its own context, really means what the chapter needs.
 ` : `- verses: []. This is not a faith book.
-`}- quotes: 8 well-known quotes from 8 different notable people whose words fit this chapter. Choose lines from a specific published book, essay, letter or speech. Give the exact words of one or two full sentences. Leave out anything often misattributed, anything known only from quote websites, song lyrics, and Bible verses.
+`}${o.versesOnly ? `- quotes: [], voices: [] and saved: []. Only scripture goes in this book.
+` : `- quotes: 8 well-known quotes from 8 different notable people whose words fit this chapter. Choose lines from a specific published book, essay, letter or speech. Give the exact words of one or two full sentences. Leave out anything often misattributed, anything known only from quote websites, song lyrics, and Bible verses.
 - voices: the full names of 7 more notable people (writers, thinkers, leaders, ${o.faith ? "pastors, theologians, " : ""}scientists) who wrote or spoke at length about this chapter's subject. Well documented people only.
 - saved: up to 3 saved sources, by number, that support or sharpen something this chapter says. Use [] when none fit.
-
+`}
 Best fit first in each list. relevance_note says in under 20 words why it connects to this chapter.
 
 Return ONLY a valid JSON object in this form, with no markdown fencing:

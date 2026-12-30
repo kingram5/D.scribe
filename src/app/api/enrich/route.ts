@@ -1,4 +1,6 @@
-import { ENTRY_NOT_YET, isEntryBook } from "@/lib/book-format";
+import { ENTRY_NOT_YET, entryBooksOn, isEntryBook } from "@/lib/book-format";
+import { spansText } from "@/lib/entries/spans";
+import { isSearchedTranslation } from "@/lib/quote-notes";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { logger } from "@/lib/logger";
@@ -110,7 +112,14 @@ export async function POST(req: NextRequest) {
   if (chapter.projects?.user_id !== user.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (isEntryBook(chapter.projects)) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
+  // A book of prayers: scripture only, and never for a prayer kept exactly as it was said.
+  const prayer = isEntryBook(chapter.projects);
+  if (prayer) {
+    if (!entryBooksOn() || chapter.chapter_number < 1) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
+    if (chapter.source_spans && (chapter.entry_mode ?? chapter.projects.entry_mode) !== "improve") {
+      return NextResponse.json({ error: "This prayer is kept exactly as is, so no verse goes in it. Switch it to Improve first." }, { status: 409 });
+    }
+  }
 
   // Pre-flight Ink check
   const inkCheck = await checkInk(user.id, "enrich");
@@ -169,11 +178,13 @@ export async function POST(req: NextRequest) {
   try {
     const { items, usage, searches, dropped } = await lookUpQuotes({
       title: chapter.title,
-      summary: chapter.summary ?? "",
+      summary: prayer ? [chapter.theme && `Theme: ${chapter.theme}.`, chapter.source_spans && spansText(chapter.source_spans).slice(0, 1200)].filter(Boolean).join(" ") : chapter.summary ?? "",
+      ...(prayer ? { versesOnly: true } : {}),
       keyPoints: (keyPoints || []).map((kp) => kp.title),
       audience: chapter.projects.audience ?? "General",
       bookTitle: chapter.projects.title,
-      translation: chapter.projects.scripture_translation,
+      // Prayers use the NLT or the NIV; the KJV when that is the author's own choice.
+      translation: prayer && !isSearchedTranslation(chapter.projects.scripture_translation) && chapter.projects.scripture_translation !== "KJV" ? "NLT" : chapter.projects.scripture_translation,
       saved: sources.filter((s) => !isLookupRow(s) && !seen.has(s.text)),
       shown,
     });

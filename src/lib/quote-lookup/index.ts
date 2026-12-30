@@ -24,6 +24,8 @@ export interface FoundQuote extends PickedEnrichment { source_url: string; saved
 export interface LookupInput {
   title: string; summary: string; keyPoints: string[]; audience: string; bookTitle?: string | null; translation?: string | null;
   saved: EnrichmentSource[];
+  /** A book of prayers: scripture and nothing else, whatever the audience says. */
+  versesOnly?: boolean;
   /** Everything this book has already been shown. */
   shown: { quote_text: string; source_title?: string | null }[];
 }
@@ -62,8 +64,8 @@ const typeOf = (source: string): string =>
  */
 export async function lookUpQuotes(input: LookupInput): Promise<LookupResult> {
   const started = Date.now();
-  const faith = wantsScripture(input);
-  const saved = input.saved.filter((s) => words(s.text).length >= MIN_SAVED_WORDS).slice(0, 20);
+  const faith = input.versesOnly || wantsScripture(input);
+  const saved = (input.versesOnly ? [] : input.saved).filter((s) => words(s.text).length >= MIN_SAVED_WORDS).slice(0, 20);
   const prompt = enrichPrompt({ ...input, faith, saved });
 
   let answer = await askClaudeWithUsage(ENRICH_SYSTEM, prompt, { temperature: 0.4, maxTokens: 3000, timeoutMs: MODEL_MS });
@@ -79,7 +81,7 @@ export async function lookUpQuotes(input: LookupInput): Promise<LookupResult> {
   let searches = 0;
   const [verses, quotes] = await Promise.all([
     faith ? findVerses(list(picks.verses).slice(0, 8), input, dropped, (count) => { searches = count; }) : [],
-    findFamous(list(picks.quotes).slice(0, 12), picks.voices, faith ? 4 : 6, input, dropped, usage),
+    input.versesOnly ? [] : findFamous(list(picks.quotes).slice(0, 12), picks.voices, faith ? 4 : 6, input, dropped, usage),
   ]);
   const fromSaved: FoundQuote[] = pickedEnrichments(list(picks.saved), saved).slice(0, MAX_SAVED)
     .map((q) => ({ ...q, source_url: saved.find((s) => s.text === q.quote_text)?.source_url ?? "", saved: true }));

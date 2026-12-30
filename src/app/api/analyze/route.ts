@@ -1,3 +1,4 @@
+import { ENTRY_NOT_YET, isEntryBook } from "@/lib/book-format";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJson, type ClaudeUsage } from "@/lib/claude-lite";
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
   // Verify the project belongs to this user
   const { data: projectOwner } = await supabase
     .from("projects")
-    .select("id")
+    .select("*")
     .eq("id", project_id)
     .eq("user_id", user.id)
     .single();
@@ -60,6 +61,7 @@ export async function POST(req: NextRequest) {
   if (!projectOwner) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
+  if (isEntryBook(projectOwner)) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
 
   // Get transcript
   const { data: transcript, error: txErr } = await supabase

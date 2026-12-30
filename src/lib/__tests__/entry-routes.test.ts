@@ -68,12 +68,15 @@ describe("making a book", () => {
 });
 
 describe("the chapter steps", () => {
-  const chapter = { id: "c1", project_id: "p1", chapter_number: 1, title: "t", key_point_ids: [], summary: "", project: PRAYERS };
+  const chapter = { id: "c1", project_id: "p1", chapter_number: 1, title: "t", key_point_ids: [], summary: "", project: PRAYERS, projects: PRAYERS };
   const steps: [string, string, unknown][] = [
     ["key points", "@/app/api/analyze/key-points/route", { project_id: "p1", transcript_id: "t1", chunk_index: 0 }],
     ["outline", "@/app/api/outline/route", { project_id: "p1" }],
     ["outline expand", "@/app/api/outline/expand/route", { project_id: "p1" }],
     ["chapter writing", "@/app/api/generate/route", { chapter_id: "c1", project_id: "p1" }],
+    ["quote search", "@/app/api/enrich/route", { chapter_id: "c1" }],
+    ["smoothing pass", "@/app/api/coherence/route", { project_id: "p1" }],
+    ["old one-shot analysis", "@/app/api/analyze/route", { project_id: "p1", transcript_id: "t1" }],
     ["foreword", "@/app/api/generate/route", { project_id: "p1", type: "foreword", chapter_id: "c1" }],
   ];
   it.each(steps)("%s refuses a book of prayers and touches nothing", async (_n, path, body) => {
@@ -87,7 +90,7 @@ describe("the chapter steps", () => {
   });
   it.each(steps)("%s still lets a chapters book through, before and after migration 039", async (_n, path, body) => {
     for (const project of [CHAPTERS, OLD]) {
-      use(project, { chapters: (q) => (q.single ? { ...chapter, project } : [{ ...chapter, project }]) });
+      use(project, { chapters: (q) => (q.single ? { ...chapter, project, projects: project } : [{ ...chapter, project, projects: project }]) });
       const { POST } = await import(path);
       const res = await POST(req("/x", body)).catch(() => null);
       const text = res ? await res.text().catch(() => "") : "";

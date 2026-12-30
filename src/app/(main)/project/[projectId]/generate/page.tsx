@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { setGenerationBusy } from "@/lib/generation-guard";
 import { Chapter, Enrichment } from "@/types";
+import { ENTRY, isEntryBook } from "@/lib/book-format";
 import BookDesignStudio from "@/components/book-design/BookDesignStudio";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
@@ -34,6 +35,7 @@ export default function GeneratePage() {
   // honest), but partial prose is never surfaced: D.Scribe only ever shows finished
   // chapters, in whole (Kyle 2026-08-09). Nothing accumulates the text client-side.
   const [loading, setLoading] = useState(true);
+  const [entryBook, setEntryBook] = useState(false);
   const { showUpgrade, setShowUpgrade, guardedFetch } = useInkGuard();
   const [creativeFreedom, setCreativeFreedom] = useState(50);
   const [activeChapter, setActiveChapter] = useState<string | null>(null);
@@ -134,6 +136,7 @@ export default function GeneratePage() {
       .then((data) => {
         const chs = data.chapters || [];
         setChapters(chs);
+        setEntryBook(isEntryBook(data));
         if (chs.length > 0) setActiveChapter(chs[0].id);
         // #14 — restore the persisted Creative Freedom for this project (cross-device)
         if (typeof data.creative_freedom === "number") setCreativeFreedom(data.creative_freedom);
@@ -525,6 +528,15 @@ export default function GeneratePage() {
 
   const activeIdx = chapters.findIndex(ch => ch.id === activeChapter);
   const nextChapter = activeIdx >= 0 && activeIdx < chapters.length - 1 ? chapters[activeIdx + 1] : null;
+
+  // This step writes chapters. A book of short entries gets its own version next.
+  if (entryBook) {
+    return (
+      <PageShell projectId={projectId} currentStep="generate" disabledStepKeys={["review", "interview", "editor"]}>
+        <EmptyState message={`First Draft isn't ready for a book of ${ENTRY.many} yet. Your outline is saved.`} actionLabel="Back to your outline" actionHref={`/project/${projectId}/analysis`} />
+      </PageShell>
+    );
+  }
 
   return (
     <PageShell

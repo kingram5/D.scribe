@@ -1,3 +1,4 @@
+import { ENTRY_NOT_YET, isEntryBook } from "@/lib/book-format";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { askClaudeWithUsage, cleanJson } from "@/lib/claude-lite";
@@ -97,6 +98,7 @@ export async function POST(req: NextRequest) {
   if (chapter.projects?.user_id !== user.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (isEntryBook(chapter.projects)) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 409 });
 
   // Pre-flight Ink check
   const inkCheck = await checkInk(user.id, "enrich");

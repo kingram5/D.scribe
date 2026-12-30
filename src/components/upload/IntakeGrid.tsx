@@ -8,6 +8,9 @@
 import TheoOrb from "@/components/ui/TheoOrb";
 import CassetteTape from "./CassetteTape";
 import { STATUS_COLORS, STATUS_LABELS } from "@/lib/constants";
+import { isPhotoName } from "@/lib/documents/read";
+import { pagePrice, textPagesMessage } from "@/lib/documents/read-pages";
+import { INK_PER_PAGE, SCAN_LIMITS } from "@/lib/documents/scan";
 
 interface IntakeGridProps {
   // record
@@ -22,6 +25,16 @@ interface IntakeGridProps {
   onRemoveRecording: (file: File) => void;
   // files
   files: File[];
+  sentFiles: File[];
+  onRemoveFile: (file: File) => void;
+  /** Photos and scans, by file name: pages still to read, of how many. */
+  pageCounts: Record<string, { left: number; total: number }>;
+  /** PDFs with pages that are mostly a picture but carry text, by file name. */
+  textPages: Record<string, { pages: number[]; uncheckedFrom?: number; canRead: boolean; reading: boolean }>;
+  onSwitchTextPages: (file: File) => void;
+  /** A small look at each photo, by file name, turned the way the writer turned it. */
+  photoViews: Record<string, { url: string; turn: number }>;
+  onTurnPhoto: (file: File) => void;
   uploading: boolean;
   uploadPercent?: Record<string, number>;
   uploadError?: Record<string, string>;
@@ -99,11 +112,25 @@ const serifH3: React.CSSProperties = {
   textWrap: "balance" as never,
 };
 
+const linkButton: React.CSSProperties = {
+  minHeight: 44, padding: "0 6px 0 0",
+  background: "none", border: "none", cursor: "pointer",
+  color: "#A05526", fontSize: 12, fontWeight: 600,
+  fontFamily: "var(--font-manrope), sans-serif",
+};
+
 export default function IntakeGrid(p: IntakeGridProps) {
-  const transcribing = p.progressEntries.filter(([, s]) => s === "transcribing").length;
+  const transcribing = p.progressEntries.filter(([, s]) => s === "transcribing" || s === "reading").length;
+  // Files added after a batch was sent have no progress yet; they still belong on the list.
+  const ledger: [string, string][] = [
+    ...p.progressEntries,
+    ...p.files.filter((f) => !p.progressEntries.some(([name]) => name === f.name)).map((f): [string, string] => [f.name, "staged"]),
+  ];
   const failed = p.progressEntries.filter(([, s]) => s === "failed").length;
+  const photos = p.files.filter((f) => isPhotoName(f.name)).map((f) => f.name);
+  const rowName = (name: string) => (photos.includes(name) ? `Page ${photos.indexOf(name) + 1} · ${name}` : name);
   const sourceState = p.readingFile
-    ? "READING"
+    ? "OPENING"
     : p.allDone
     ? "✓ SOURCES READY"
     : failed > 0
@@ -403,7 +430,7 @@ export default function IntakeGrid(p: IntakeGridProps) {
         <CardTop l="03 / YOUR FILES" r={sourceState} hot={p.allDone || transcribing > 0 || failed > 0} />
         <h3 style={serifH3}>Drop in what you already have.</h3>
         <p style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-          {p.dragging ? "Drop to add them to this book." : "Recordings (MP3, WAV, M4A, MP4, up to 500 MB each) and your own writing (Word, PDF or text files). Combine as many as the book needs."}
+          {p.dragging ? "Drop to add them to this book." : `Recordings (MP3, WAV, M4A, MP4, up to 500 MB each) and your own writing: Word, PDF or text files, or photos of handwritten or printed pages. Photos and scanned PDFs take ${INK_PER_PAGE} Ink a page, up to ${SCAN_LIMITS.maxPages} pages a file. Everything typed is free.`}
         </p>
         <div style={{ marginTop: 14 }}>
           <button type="button" className="transcribe-btn" style={{ padding: "10px 18px" }}
@@ -419,7 +446,7 @@ export default function IntakeGrid(p: IntakeGridProps) {
         <input
           id="file-input-new"
           type="file"
-          accept="audio/*,video/webm,video/mp4,.mp3,.wav,.m4a,.mp4,.webm,.ogg,.docx,.pdf,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown"
+          accept="audio/*,video/webm,video/mp4,.mp3,.wav,.m4a,.mp4,.webm,.ogg,.docx,.pdf,.txt,.md,.jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown"
           multiple
           onChange={p.handleFileInput}
           style={{ display: "none" }}
@@ -427,7 +454,7 @@ export default function IntakeGrid(p: IntakeGridProps) {
 
         {p.readingFile && (
           <p role="status" style={{ marginTop: 12, fontSize: 12.5, color: "var(--text-secondary)", overflowWrap: "anywhere" }}>
-            Reading {p.readingFile}…
+            Opening {p.readingFile}…
           </p>
         )}
         {p.fileNotes.map((note, i) => (
@@ -438,11 +465,12 @@ export default function IntakeGrid(p: IntakeGridProps) {
 
         {/* Source ledger: every staged file / import with its live state */}
         {(p.progressEntries.length > 0 || p.files.length > 0) && (
-          <div style={{ marginTop: 16, borderTop: "1px solid rgba(44,36,25,0.1)", maxHeight: 168, overflowY: "auto" }}>
-            {(p.progressEntries.length > 0
-              ? p.progressEntries
-              : p.files.map((f) => [f.name, "staged"] as [string, string])
-            ).map(([name, status]) => {
+          <div style={{ marginTop: 16, borderTop: "1px solid rgba(44,36,25,0.1)", maxHeight: 300, overflowY: "auto" }}>
+            {ledger.map(([name, status]) => {
+              const pages = p.pageCounts[name];
+              const file = p.files.find((f) => f.name === name);
+              const removable = !!file && !p.uploading && !p.sentFiles.includes(file);
+              const textPages = p.textPages[name] && textPagesMessage(p.textPages[name]);
               const pct = status === "uploading" ? p.uploadPercent?.[name] : undefined;
               const color = STATUS_COLORS[status] || "var(--text-tertiary)";
               return (
@@ -456,11 +484,13 @@ export default function IntakeGrid(p: IntakeGridProps) {
                     letterSpacing: "0.04em",
                   }}>
                     <span style={{ color: "var(--ds-ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {name}
+                      {rowName(name)}
                     </span>
                     <b style={{ color: status === "staged" ? "var(--text-tertiary)" : color, fontWeight: 700, whiteSpace: "nowrap" }}>
                       {status === "staged"
-                        ? "STAGED"
+                        ? (pages ? pagePrice(pages.left).toUpperCase() : "STAGED")
+                        : status === "reading" && pages
+                          ? `PAGE ${Math.min(pages.total - pages.left + 1, pages.total)} OF ${pages.total}`
                         : `${(STATUS_LABELS[status] || status).toUpperCase()}${pct != null ? ` · ${pct}%` : ""}`}
                     </b>
                   </div>
@@ -476,6 +506,7 @@ export default function IntakeGrid(p: IntakeGridProps) {
                           status === "completed" ? 1
                           : status === "uploading" ? (pct ?? 0) / 100
                           : status === "transcribing" ? 1
+                          : status === "reading" ? (pages ? Math.max(0.04, (pages.total - pages.left) / pages.total) : 1)
                           : status === "failed" ? 1
                           : 0
                         })`,
@@ -486,6 +517,46 @@ export default function IntakeGrid(p: IntakeGridProps) {
                   {status === "failed" && p.uploadError?.[name] && (
                     <p style={{ marginTop: 4, fontSize: 10, color: "#b3462e" }}>{p.uploadError[name]}</p>
                   )}
+                  {pages && status === "staged" && pages.left < pages.total && (
+                    <p style={{ marginTop: 4, fontSize: 10, color: "var(--text-secondary)" }}>{pages.total - pages.left} of {pages.total} pages are already read and paid for.</p>
+                  )}
+                  {textPages && (
+                    <p role="status" style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.5, color: "var(--ds-ink)" }}>{textPages.text}</p>
+                  )}
+                  {textPages?.button && removable && (
+                    <button
+                      type="button"
+                      onClick={() => p.onSwitchTextPages(file)}
+                      style={{
+                        display: "block", minHeight: 44, padding: 0, textAlign: "left",
+                        background: "none", border: "none", cursor: "pointer",
+                        color: "#A05526", fontSize: 12.5, fontWeight: 700, textDecoration: "underline",
+                        fontFamily: "var(--font-manrope), sans-serif",
+                      }}
+                    >
+                      {textPages.button}
+                    </button>
+                  )}
+                  <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                    {p.photoViews[name] && (
+                      // eslint-disable-next-line @next/next/no-img-element -- a picture still on the writer's own device
+                      <img src={p.photoViews[name].url} alt="" style={{
+                        width: 72, height: 72, margin: "8px 0 4px", objectFit: "contain", flexShrink: 0,
+                        background: "rgba(44,36,25,0.05)", borderRadius: 4,
+                        transform: `rotate(${p.photoViews[name].turn}deg)`,
+                      }} />
+                    )}
+                    {removable && p.photoViews[name] && (
+                      <button type="button" aria-label={`Turn ${name}`} onClick={() => p.onTurnPhoto(file)} style={linkButton}>
+                        Turn
+                      </button>
+                    )}
+                    {removable && (
+                      <button type="button" aria-label={`Remove ${name}`} onClick={() => p.onRemoveFile(file)} style={linkButton}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}

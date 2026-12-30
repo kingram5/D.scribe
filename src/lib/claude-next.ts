@@ -16,11 +16,16 @@ const API_VERSION = "2023-06-01";
 /** Server-side refusal fallback, routed by refusal category (Fable / Opus). */
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
-/** Keys double as the `ink_rates.model` rows added in migration 029. */
-export type NextModelKey = "sonnet5" | "opus55" | "fable51";
+/**
+ * Keys double as the `ink_rates.model` rows added in migration 029. sonnet56
+ * (page reading) has no row yet: it is charged a flat 1 Ink, so the table is
+ * not consulted. Add the row before charging it by the token.
+ */
+export type NextModelKey = "sonnet5" | "sonnet56" | "opus55" | "fable51";
 
 export const NEXT_MODELS: Record<NextModelKey, string> = {
   sonnet5: "claude-sonnet-5",
+  sonnet56: "claude-sonnet-5-6",
   opus55: "claude-opus-5-5",
   fable51: "claude-fable-5-1",
 };
@@ -28,6 +33,7 @@ export const NEXT_MODELS: Record<NextModelKey, string> = {
 /** Vendor list prices, $ per million tokens. Mirrors ink_rates (029) for estimates. */
 export const NEXT_RATES: Record<NextModelKey, { in: number; out: number; cacheRead: number; cacheWrite: number }> = {
   sonnet5: { in: 2, out: 10, cacheRead: 0.2, cacheWrite: 4 },
+  sonnet56: { in: 2, out: 10, cacheRead: 0.2, cacheWrite: 4 },
   opus55: { in: 4, out: 20, cacheRead: 0.2, cacheWrite: 8 },
   fable51: { in: 10, out: 50, cacheRead: 0.25, cacheWrite: 20 },
 };
@@ -50,6 +56,56 @@ export interface NextCallResult {
   usage: ClaudeUsage;
   /** The model that actually served the turn (differs after a refusal fallback). */
   servedBy: string;
+}
+
+export interface PictureAnswer {
+  text: string;
+  usage: ClaudeUsage;
+  stopReason: string | null;
+}
+
+/**
+ * One question about one JPEG. The stop reason comes back too, because a
+ * refusal or a cut-off answer must not be mistaken for the words on the page.
+ * No temperature (a 400 on these models), and thinking counts toward maxTokens.
+ */
+export async function askAboutPicture(
+  jpegBase64: string,
+  request: string,
+  opts: { model: string; maxTokens: number; timeoutMs: number; system?: string },
+): Promise<PictureAnswer> {
+  const res = await fetch(API_URL, {
+    method: "POST",
+    signal: AbortSignal.timeout(opts.timeoutMs),
+    headers: { "Content-Type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": API_VERSION },
+    body: JSON.stringify({
+      model: opts.model,
+      max_tokens: opts.maxTokens,
+      output_config: { effort: "low" },
+      ...(opts.system ? { system: opts.system } : {}),
+      messages: [{
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpegBase64 } },
+          { type: "text", text: request },
+        ],
+      }],
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.text();
+    const message = `Claude API ${res.status}: ${err.slice(0, 200)}`;
+    logger.error(message, { meta: { status: res.status, model: opts.model, body: err.slice(0, 500) } });
+    throw new Error(message);
+  }
+  const data = await res.json();
+  const blocks: { type?: string; text?: string }[] = Array.isArray(data.content) ? data.content : [];
+  return {
+    // A thinking block can come first.
+    text: blocks.filter((b) => b?.type === "text").map((b) => b.text ?? "").join(""),
+    usage: { input_tokens: data.usage?.input_tokens ?? 0, output_tokens: data.usage?.output_tokens ?? 0 },
+    stopReason: data.stop_reason ?? null,
+  };
 }
 
 export class RefusalError extends Error {

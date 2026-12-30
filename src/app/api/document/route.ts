@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { stableUuid } from "@/lib/chatgpt-app/material";
+import { type DocumentPart, isPageList, isParts, withScan } from "@/lib/documents/scan";
+import { documentRowId, tidyFileName } from "@/lib/documents/store";
 import { byteLength, countWords, DOCUMENT_LIMITS, documentSegments, joinSegments, tidyDocumentText, TOO_LONG } from "@/lib/documents/text";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -14,6 +15,10 @@ const ALREADY_THERE = "23505";
 // Saves the words of a file the author's browser already opened, stored the way
 // a recording's are: an audio_uploads row with no file, plus a transcripts row.
 // No model reads it and it costs no Ink.
+//
+// A PDF that is part typed, part pictures sends { parts, picture_pages } in
+// place of text: the typed pages are saved here, free, each paragraph with its
+// page, and /api/document/page adds the picture pages in between, one at a time.
 export async function POST(req: NextRequest) {
   const { user, error: authError } = await requireAuth();
   if (authError) return authError;
@@ -23,16 +28,19 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => null);
   const { project_id, document_id, file_name, text } = body ?? {};
-  if ([project_id, document_id, file_name, text].some((v) => typeof v !== "string" || !v)) {
+  const mixed = body?.parts !== undefined;
+  if ([project_id, document_id, file_name, mixed ? "-" : text].some((v) => typeof v !== "string" || !v)) {
     return fail("project_id, document_id, file_name and text are required", 400);
   }
-  if (byteLength(text) > DOCUMENT_LIMITS.maxTextBytes) return fail(`This file ${TOO_LONG}`, 413);
+  if (mixed && !(isParts(body.parts) && isPageList(body.picture_pages))) return fail("parts or picture_pages are not in the right shape", 400);
+  const parts: DocumentPart[] = mixed ? body.parts : [{ page: 0, text }];
+  if (parts.reduce((n, p) => n + byteLength(p.text), 0) > DOCUMENT_LIMITS.maxTextBytes) return fail(`This file ${TOO_LONG}`, 413);
 
-  const segments = documentSegments(tidyDocumentText(text));
+  const segments = parts.flatMap((p) => documentSegments(tidyDocumentText(p.text)).map((s) => (p.page ? { ...s, page: p.page } : s)));
   if (!segments.length) return fail("This file has no words in it.", 400);
   const fullText = joinSegments(segments);
   const words = countWords(fullText);
-  const name = file_name.replace(/[\u0000-\u001F\u007F\u2028\u2029]+/g, " ").trim().slice(0, 200) || "Your document";
+  const name = tidyFileName(file_name);
 
   const db = createServerClient();
   const { data: project } = await db.from("projects").select("id").eq("id", project_id).eq("user_id", user.id).single();
@@ -44,7 +52,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Same pick, same id: a retry after a dropped connection can't add it twice.
-  const id = stableUuid("dscribe:document:v1", `${project_id}\n${document_id}`);
+  const id = documentRowId(project_id, document_id);
   const { error: uploadError } = await db.from("audio_uploads").insert({
     id, project_id, file_path: "", file_name: name, file_size_bytes: 0, status: "transcribed",
   });
@@ -56,7 +64,7 @@ export async function POST(req: NextRequest) {
     segments,
     word_count: words,
     speaker_count: 1,
-    speaker_map: DOCUMENT_SPEAKER_MAP,
+    speaker_map: mixed ? withScan(DOCUMENT_SPEAKER_MAP, { rev: crypto.randomUUID(), pages: body.picture_pages, read: [], blank: [] }) : DOCUMENT_SPEAKER_MAP,
     speakers_confirmed_at: new Date().toISOString(),
   });
   if (error && error.code !== ALREADY_THERE) {

@@ -53,6 +53,39 @@ export function isVerifiedEnrichment(candidate: EnrichmentCandidate, sources: En
   });
 }
 
+export interface PickedEnrichment {
+  quote_text: string;
+  source_author: string;
+  source_title: string;
+  source_type: string;
+  relevance_note: string;
+}
+
+/**
+ * Turn the model's picks (numbers into the list it was shown, starting at 1)
+ * into quotes, copying every word from the saved source. Unknown or repeated
+ * numbers are dropped, and the result still goes through the same check.
+ */
+export function pickedEnrichments(picks: Record<string, unknown>[], sources: EnrichmentSource[]): PickedEnrichment[] {
+  const used = new Set<number>();
+  const out: PickedEnrichment[] = [];
+  for (const pick of picks) {
+    if (!pick || typeof pick !== "object") continue;
+    const n = Number(pick.source);
+    const source = Number.isInteger(n) ? sources[n - 1] : undefined;
+    if (!source || used.has(n)) continue;
+    used.add(n);
+    out.push({
+      quote_text: source.text,
+      source_author: source.attribution ?? "",
+      source_title: source.source_title,
+      source_type: TYPES.has(pick.source_type as string) ? (pick.source_type as string) : "article",
+      relevance_note: typeof pick.relevance_note === "string" ? pick.relevance_note : "",
+    });
+  }
+  return verifiedEnrichments(out, sources);
+}
+
 export function verifiedEnrichments<T extends EnrichmentCandidate>(items: T[], sources: EnrichmentSource[]): T[] {
   return items.filter((item) => item && typeof item === "object" && isVerifiedEnrichment(item, sources));
 }

@@ -82,8 +82,9 @@ $$ language plpgsql security definer set search_path = public, pg_temp;
 
 -- Save what one recording was cut into, all or nothing. p_entries: [{title, spans}].
 -- Returns how many were added, or -1 when that recording was already cut (a second
--- tab, a retry): nothing is ever cut twice. A talked-through idea gives its entries
--- its theme; if nothing came of the talk the idea is open again.
+-- tab, a retry): nothing is ever cut twice. A talked-through idea gives its theme to
+-- the first entry; any others are grouped like all the rest. If nothing came of the
+-- talk the idea is open again.
 create or replace function public.save_entry_cut(p_project_id uuid, p_user_id uuid, p_transcript_id uuid, p_entries jsonb, p_target_words integer)
 returns integer as $$
 declare
@@ -106,7 +107,7 @@ begin
 
   for v_item in select * from jsonb_array_elements(p_entries) loop
     insert into chapters (project_id, chapter_number, sort_order, title, summary, key_point_ids, target_word_count, status, theme, source_spans)
-    values (p_project_id, v_next, v_next, v_item->>'title', '', '[]'::jsonb, p_target_words, 'outlined', v_idea.theme, v_item->'spans')
+    values (p_project_id, v_next, v_next, v_item->>'title', '', '[]'::jsonb, p_target_words, 'outlined', case when v_first is null then v_idea.theme end, v_item->'spans')
     returning id into v_id;
     v_first := coalesce(v_first, v_id);
     v_next := v_next + 1;

@@ -27,13 +27,14 @@ const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 /** Sentences are numbered from 1 through the whole recording, so numbers mean the same in every window. */
 export function cutPrompt(lines: Line[], fromUnit: number, toUnit: number): string {
+  const all = lines.filter((l) => "unit" in l).length;
   let n = 0;
   const out: string[] = [];
   for (const l of lines) {
     if ("unit" in l) {
       n++;
       if (n > fromUnit && n <= toUnit) out.push(`[${n}] ${l.unit.text.replace(/\s+/g, " ")}`);
-    } else if (n >= fromUnit && n < toUnit) out.push(`${l.who}: ${l.said.replace(/\s+/g, " ")}`);
+    } else if (n >= fromUnit && (n < toUnit || toUnit === all)) out.push(`${l.who}: ${l.said.replace(/\s+/g, " ")}`);
   }
   return `<recording>\n${out.join("\n")}\n</recording>`;
 }

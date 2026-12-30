@@ -8,11 +8,13 @@ import { recordingLabel } from "@/lib/recording-label";
 import { loadProgress, postPatiently, saveProgress, setVoiceOwed, unreadRecordings, voiceOwed } from "@/lib/analysis-queue";
 import dynamic from "next/dynamic";
 import GlassCard from "@/components/ui/GlassCard";
-import PanelTitle from "@/components/ui/PanelTitle";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
 import AnalysisMoments from "@/components/analysis/AnalysisMoments";
+import EntryAnalysis from "@/components/entries/EntryAnalysis";
+import VoiceProfilePanel, { asText } from "@/components/analysis/VoiceProfilePanel";
+import { isEntryBook } from "@/lib/book-format";
 import InkUpgradeModal from "@/components/ui/InkUpgradeModal";
 import type { SortProposal } from "@/lib/point-sorting";
 
@@ -48,25 +50,6 @@ function toAnalysisData(project: Partial<AnalysisData>): AnalysisData {
   };
 }
 
-// The model returns voice-profile fields as either a string or a string[], and stored rows carry
-// both shapes, so the declared VoiceProfile type does not describe the data. Read every field
-// through these two helpers. Kyle 2026-09-21: opening Voice Profile crashed the whole page with
-// "signature_phrases.map is not a function" on a profile whose fields came back as prose.
-// Follow-up worth doing separately: normalise on write in /api/analyze/voice-profile.
-function asList(value: unknown): string[] {
-  if (Array.isArray(value)) return value.filter(Boolean).map(String);
-  // Split on semicolons, pipes and newlines only. Items routinely contain commas
-  // ("like I said" (appears 2 times, signals circling back)), so commas are not separators.
-  if (typeof value === "string") return value.split(/\s*[;|]\s*|\s*\n\s*/).map((s) => s.trim()).filter(Boolean);
-  return [];
-}
-
-function asText(value: unknown): string {
-  if (Array.isArray(value)) return value.filter(Boolean).map(String).join(", ");
-  if (value == null) return "";
-  return String(value);
-}
-
 // Map a real voice profile to the 3 display traits shown during analysis.
 function deriveTraits(vp: VoiceProfile | null): string[] {
   if (!vp) return [];
@@ -82,6 +65,7 @@ export default function AnalysisPage() {
   const router = useRouter();
   const [data, setData] = useState<AnalysisData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [entryBook, setEntryBook] = useState(false);
   const [tab, setTab] = useState<"outline" | "voice">("outline");
   const [audience, setAudience] = useState<Audience>("General");
   const [analyzing, setAnalyzing] = useState(false);
@@ -130,6 +114,7 @@ export default function AnalysisPage() {
       .then((r) => r.json())
       .then((project) => {
         setData(toAnalysisData(project));
+        setEntryBook(isEntryBook(project));
         if (project.audience) setAudience(project.audience);
         if (project.num_chapters) setNumChapters(project.num_chapters);
         if (project.target_words_per_chapter) setTargetWords(project.target_words_per_chapter);
@@ -354,6 +339,9 @@ export default function AnalysisPage() {
       </PageShell>
     );
   }
+
+  // A book of prayers has its own Analysis: nothing below this line is for it.
+  if (entryBook) return <EntryAnalysis projectId={projectId} />;
 
   // Analysis running: full-area Neural loading screen, driven by real pipeline data
   if (analyzing || interactionVisible) {
@@ -653,94 +641,7 @@ export default function AnalysisPage() {
 
         {/* Voice Profile tab */}
         {tab === "voice" && (
-          <GlassCard style={{ padding: 32 }}>
-            <PanelTitle>Voice Profile</PanelTitle>
-            {data?.voice_profile?.verdict && (
-              <p style={{
-                marginTop: 20,
-                fontFamily: "var(--font-lora), serif",
-                fontStyle: "italic",
-                fontSize: 26,
-                lineHeight: 1.3,
-                color: "#2C2419",
-                maxWidth: 640,
-              }}>
-                {asText(data.voice_profile.verdict)}
-              </p>
-            )}
-            {data?.voice_profile ? (
-              <div className="ds-voice-grid" style={{ marginTop: 16, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-                <div>
-                  <label style={{ fontSize: 11, textTransform: "uppercase", fontWeight: 600, color: "#a0978a", letterSpacing: "0.08em" }}>
-                    Tone
-                  </label>
-                  <p style={{ fontSize: 14, color: "#191816", marginTop: 4 }}>
-                    {asText(data.voice_profile.tone)}
-                  </p>
-                </div>
-                <div>
-                  <label style={{ fontSize: 11, textTransform: "uppercase", fontWeight: 600, color: "#a0978a", letterSpacing: "0.08em" }}>
-                    Vocabulary Level
-                  </label>
-                  <p style={{ fontSize: 14, color: "#191816", marginTop: 4 }}>
-                    {asText(data.voice_profile.vocabulary_level)}
-                  </p>
-                </div>
-                <div>
-                  <label style={{ fontSize: 11, textTransform: "uppercase", fontWeight: 600, color: "#a0978a", letterSpacing: "0.08em" }}>
-                    Formality
-                  </label>
-                  <p style={{ fontSize: 14, color: "#191816", marginTop: 4 }}>
-                    {asText(data.voice_profile.formality_score)}/5
-                  </p>
-                </div>
-                {asList(data.voice_profile.signature_phrases).length > 0 && (
-                  <div>
-                    <label style={{ fontSize: 11, textTransform: "uppercase", fontWeight: 600, color: "#a0978a", letterSpacing: "0.08em" }}>
-                      Signature Phrases
-                    </label>
-                    <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 4 }}>
-                      {asList(data.voice_profile.signature_phrases).map((p, i) => (
-                        <span key={i} style={{
-                          fontSize: 12,
-                          padding: "2px 8px",
-                          background: "rgba(180,83,9,0.08)",
-                          borderRadius: 12,
-                          color: "#7a7369",
-                        }}>
-                          {p}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {asList(data.voice_profile.avoid).length > 0 && (
-                  <div style={{ gridColumn: "1 / -1" }}>
-                    <label style={{ fontSize: 11, textTransform: "uppercase", fontWeight: 600, color: "#B3352C", letterSpacing: "0.08em" }}>
-                      Never in this voice
-                    </label>
-                    <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 4 }}>
-                      {asList(data.voice_profile.avoid).map((a, i) => (
-                        <span key={i} style={{
-                          fontSize: 12,
-                          padding: "2px 8px",
-                          background: "rgba(179,53,44,0.07)",
-                          borderRadius: 12,
-                          color: "#8a4a44",
-                          textDecoration: "line-through",
-                          textDecorationColor: "rgba(179,53,44,0.4)",
-                        }}>
-                          {a}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p style={{ color: "#a0978a", marginTop: 16 }}>No voice profile yet.</p>
-            )}
-          </GlassCard>
+          <VoiceProfilePanel voice={data?.voice_profile} />
         )}
       </div>
       {showUpgrade && <InkUpgradeModal onClose={() => setShowUpgrade(false)} />}

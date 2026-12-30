@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
+import { ENTRY, ENTRY_LIMITS, isEntryBook } from "@/lib/book-format";
 import { AUDIENCES, SCRIPTURE_AUDIENCES, TRANSLATIONS } from "@/lib/audience-profiles";
 
 function ChevronUp() {
@@ -31,10 +32,35 @@ function ArrowRight() {
   );
 }
 
+/** Fifty is too far to tap, so a book of prayers can type the number. */
+function CountInput({ value, max, label, onChange }: { value: number; max: number; label: string; onChange: (n: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      aria-label={label}
+      inputMode="numeric"
+      value={draft ?? String(value)}
+      onFocus={(e) => { setDraft(String(value)); e.target.select(); }}
+      onChange={(e) => {
+        const text = e.target.value.replace(/\D/g, "").slice(0, 3);
+        setDraft(text);
+        const n = Number(text);
+        if (n >= 1) onChange(Math.min(max, n));
+      }}
+      onBlur={() => setDraft(null)}
+      style={{
+        fontFamily: "var(--font-manrope), sans-serif", fontWeight: 300, fontSize: 44, lineHeight: 1.2, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.04em",
+        width: 88, padding: 0, textAlign: "right", color: "var(--text-primary)", background: "transparent", border: "none", borderBottom: "1px dashed rgba(193,122,71,0.6)",
+      }}
+    />
+  );
+}
+
 export default function StructurePage() {
   const { projectId } = useParams<{ projectId: string }>();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [entryBook, setEntryBook] = useState(false);
   const [numChapters, setNumChapters] = useState(8);
   const [wordsPerChapter, setWordsPerChapter] = useState(2500);
   const [audience, setAudience] = useState("General");
@@ -57,6 +83,7 @@ export default function StructurePage() {
     fetch(`/api/project/${projectId}`)
       .then((r) => r.json())
       .then((p) => {
+        setEntryBook(isEntryBook(p));
         if (p.num_chapters) setNumChapters(p.num_chapters);
         if (p.target_words_per_chapter) setWordsPerChapter(p.target_words_per_chapter);
         if (p.audience) setAudience(p.audience);
@@ -119,6 +146,9 @@ export default function StructurePage() {
       return;
     }
 
+    // A book of prayers keeps one target for the whole book, on the project.
+    if (entryBook) { router.push(`/project/${projectId}/analysis`); return; }
+
     // After saving project settings, update existing chapters' target_word_count
     const projectData = await fetch(`/api/project/${projectId}`).then(r => r.json()).catch(() => null);
     const existingChapters = projectData?.chapters || [];
@@ -144,6 +174,8 @@ export default function StructurePage() {
     );
   }
 
+  const unit = entryBook ? { one: ENTRY.one, One: ENTRY.One, Many: ENTRY.Many } : { one: "chapter", One: "Chapter", Many: "Chapters" };
+  const limits = entryBook ? ENTRY_LIMITS : { minCount: 1, maxCount: 30, minWords: 500, maxWords: 10000, wordStep: 250 };
   const totalWords = numChapters * wordsPerChapter;
   const bookSize =
     totalWords < 20000 ? "pamphlet" :
@@ -248,10 +280,12 @@ export default function StructurePage() {
                 fontWeight: 400,
                 color: "var(--text-primary)",
                 margin: 0,
-              }}>Target Chapters</h2>
+              }}>Target {unit.Many}</h2>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-              <span style={{
+              {entryBook ? (
+                <CountInput value={numChapters} max={limits.maxCount} label={`How many ${ENTRY.many}`} onChange={(n) => { touch(); setNumChapters(n); }} />
+              ) : <span style={{
                 fontFamily: "var(--font-manrope), sans-serif",
                 fontWeight: 300,
                 fontSize: 48,
@@ -260,12 +294,12 @@ export default function StructurePage() {
                 width: 64,
                 textAlign: "right",
                 color: "var(--text-primary)",
-              }}>{numChapters}</span>
+              }}>{numChapters}</span>}
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <button
                   className="ds-stepper-btn"
-                  aria-label="One more chapter"
-                  onClick={() => { touch(); setNumChapters(Math.min(30, numChapters + 1)); }}
+                  aria-label={`One more ${unit.one}`}
+                  onClick={() => { touch(); setNumChapters(Math.min(limits.maxCount, numChapters + 1)); }}
                   style={{
                     width: 40, height: 32,
                     display: "flex", alignItems: "center", justifyContent: "center",
@@ -281,8 +315,8 @@ export default function StructurePage() {
                 ><ChevronUp /></button>
                 <button
                   className="ds-stepper-btn"
-                  aria-label="One fewer chapter"
-                  onClick={() => { touch(); setNumChapters(Math.max(1, numChapters - 1)); }}
+                  aria-label={`One fewer ${unit.one}`}
+                  onClick={() => { touch(); setNumChapters(Math.max(limits.minCount, numChapters - 1)); }}
                   style={{
                     width: 40, height: 32,
                     display: "flex", alignItems: "center", justifyContent: "center",
@@ -332,7 +366,7 @@ export default function StructurePage() {
                 fontWeight: 400,
                 color: "var(--text-primary)",
                 margin: 0,
-              }}>Words per Chapter</h2>
+              }}>Words per {unit.One}</h2>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
               <span style={{
@@ -348,8 +382,8 @@ export default function StructurePage() {
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <button
                   className="ds-stepper-btn"
-                  aria-label="250 more words per chapter"
-                  onClick={() => { touch(); setWordsPerChapter(Math.min(10000, wordsPerChapter + 250)); }}
+                  aria-label={`${limits.wordStep} more words per ${unit.one}`}
+                  onClick={() => { touch(); setWordsPerChapter(Math.min(limits.maxWords, wordsPerChapter + limits.wordStep)); }}
                   style={{
                     width: 40, height: 32,
                     display: "flex", alignItems: "center", justifyContent: "center",
@@ -365,8 +399,8 @@ export default function StructurePage() {
                 ><ChevronUp /></button>
                 <button
                   className="ds-stepper-btn"
-                  aria-label="250 fewer words per chapter"
-                  onClick={() => { touch(); setWordsPerChapter(Math.max(500, wordsPerChapter - 250)); }}
+                  aria-label={`${limits.wordStep} fewer words per ${unit.one}`}
+                  onClick={() => { touch(); setWordsPerChapter(Math.max(limits.minWords, wordsPerChapter - limits.wordStep)); }}
                   style={{
                     width: 40, height: 32,
                     display: "flex", alignItems: "center", justifyContent: "center",
@@ -579,7 +613,7 @@ export default function StructurePage() {
             onMouseEnter={(e) => { if (!saving) e.currentTarget.style.background = "#D98B58"; }}
             onMouseLeave={(e) => { if (!saving) e.currentTarget.style.background = "#C17A47"; }}
           >
-            <span style={{ flex: 1 }}>{saving ? "Saving..." : "Set Chapters / Words"}</span>
+            <span style={{ flex: 1 }}>{saving ? "Saving..." : `Set ${unit.Many} / Words`}</span>
             <div style={{
               width: 40,
               height: 40,

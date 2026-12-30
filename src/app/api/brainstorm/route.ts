@@ -8,6 +8,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { formatResearchedSourcesBlock, rankResearchItems, type ResearchItem } from "@/lib/research-corpus";
 import { loadBriefingData } from "@/lib/brainstorm-briefing";
 import { assembleTheoTurn, topicAnchor } from "@/lib/theo/assemble";
+import { entryCues, loadIdeaForTalk } from "@/lib/theo/entry-cues";
 import { INIT_PING, authorTurns, personalNormFrom, readNotes, stripPrivateTags } from "@/lib/theo/notes";
 import { sanitizeBrainstormMessages, type BrainstormMessage } from "@/lib/brainstorm-session";
 
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { messages, project_id, primer } = await req.json();
+  const { messages, project_id, primer, idea_id } = await req.json();
   // Optional "anything you want me to read first?" text. First turn only, capped.
   const primerText = typeof primer === "string" ? stripPrivateTags(primer).replace(/\s+/g, " ").trim().slice(0, 4000) : "";
 
@@ -60,11 +61,12 @@ export async function POST(req: NextRequest) {
   let projectTitle = "";
   let projectAudience = "";
   let projectTopic = "";
+  let entryBlock = "";
   if (project_id) {
     const supabase = createServerClient();
     const { data: project } = await supabase
       .from("projects")
-      .select("id, title, audience, scripture_translation, brainstorm_topic")
+      .select("*")
       .eq("id", project_id)
       .eq("user_id", user.id)
       .single();
@@ -74,6 +76,7 @@ export async function POST(req: NextRequest) {
       projectAudience = project.audience || "";
       projectTopic = String((project as { brainstorm_topic?: string | null }).brainstorm_topic || "").trim();
       audienceBlock = brainstormProfileBlock(project.audience, project.scripture_translation);
+      entryBlock = entryCues(project, await loadIdeaForTalk(supabase, project, idea_id));
     }
   }
 
@@ -135,7 +138,7 @@ export async function POST(req: NextRequest) {
     session,
     audienceBlock,
     projectAudience,
-    anchorBlock: topicAnchor(projectTopic, knownTitle, returning, firstRealUserMsg?.content ?? ""),
+    anchorBlock: topicAnchor(projectTopic, knownTitle, returning, firstRealUserMsg?.content ?? "") + entryBlock,
     greeting: {
       firstName: rawName ? (rawName.split(/\s+/)[0] ?? "") : "",
       knownTitle,

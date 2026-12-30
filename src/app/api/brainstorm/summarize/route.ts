@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "out_of_ink", message: inkCheck.reason }, { status: 402 });
   }
 
-  const { messages: rawMessages, project_id } = await req.json();
+  const { messages: rawMessages, project_id, idea_id } = await req.json();
   const messages = sanitizeBrainstormMessages(rawMessages)?.map((m) =>
     m.role === "user" ? { ...m, content: stripPrivateTags(m.content) } : m,
   );
@@ -100,6 +100,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: txError.message }, { status: 500 });
   }
 
+  // Talked through from Analysis: the prayer this becomes goes where its idea stood.
+  if (typeof idea_id === "string") {
+    const { error: linkError } = await supabase.from("entry_ideas").update({ transcript_id: transcript.id, pick: "talk" })
+      .eq("id", idea_id).eq("project_id", project_id).is("chapter_id", null).is("transcript_id", null);
+    if (linkError) logger.error("Linking a talk to its idea failed", { route: "/api/brainstorm/summarize", userId: user.id, error: linkError });
+  }
+
   // THE REAL ENDING. Until 2026-09 this route saved the transcript and the studio
   // showed a spinner that said "distilling" and then nothing. Now the author gets
   // a card: how much they said, what the book gained, their line of the day, and
@@ -135,7 +142,8 @@ export async function POST(req: NextRequest) {
     }
     // Anchor the book's subject once, in the author's terms. Never overwritten
     // here: a later session about one chapter must not rename the book.
-    if (topic && !String((project as { brainstorm_topic?: string | null }).brainstorm_topic || "").trim()) {
+    // Nor may a talk about one prayer.
+    if (topic && !idea_id && !String((project as { brainstorm_topic?: string | null }).brainstorm_topic || "").trim()) {
       await supabase.from("projects").update({ brainstorm_topic: topic }).eq("id", project_id).eq("user_id", user.id);
     }
   } catch (err) {

@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 //   done                          the ideas picked for writing become prayers
 //   arrange { order: [{ id, theme }] }   every prayer, in reading order
 //   retitle { id, title }
-//   remove  { ids }               their words go back to the leftovers
+//   remove  { ids, theme? }       their words go back to the leftovers; with a theme, its open ideas go too
 //   keep    { spans, theme }      leftover words become a prayer
 export async function PATCH(req: NextRequest) {
   const opened = await openBook(req, { key: "entries", max: 120 });
@@ -74,8 +74,10 @@ export async function PATCH(req: NextRequest) {
     }
     case "remove": {
       const gone = Array.isArray(body.ids) ? body.ids.filter((i): i is string => typeof i === "string" && ids.has(i)) : [];
-      if (!gone.length) return refuse(MOVED, 409);
-      failed = (await db.rpc("remove_entries", { ...own, p_ids: gone })).error;
+      const ideas = book.ideas.filter((i) => isOpen(i) && typeof body.theme === "string" && i.theme === body.theme).map((i) => i.id);
+      if (!gone.length && !ideas.length) return refuse(MOVED, 409);
+      if (gone.length) failed = (await db.rpc("remove_entries", { ...own, p_ids: gone })).error;
+      if (!failed && ideas.length) failed = (await db.from("entry_ideas").update({ skipped: true }).in("id", ideas).eq("project_id", project.id)).error;
       break;
     }
     case "keep": {

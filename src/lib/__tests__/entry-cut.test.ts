@@ -42,6 +42,12 @@ describe("numbering the author's sentences", () => {
     expect(p).toContain("[1] Okay so this one's for the drive.");
   });
 
+  it("shows the line that closes the last prayer by name", () => {
+    const closed = talk(["Author", "Lord, stay. Amen."], ["Interviewer", "Got it, that's your prayer for the drive home."]);
+    const units = readLines(closed).filter((l) => "unit" in l).length;
+    expect(cutPrompt(readLines(closed), 0, units)).toContain("your prayer for the drive home");
+  });
+
   it("numbers another person's words for nobody, and an unlabeled recording as the author's", () => {
     const two: SourceTranscript = { id: "x", full_text: "", segments: [seg("Speaker 0", "Mine."), seg("Speaker 1", "Hers.")], speaker_map: { "Speaker 0": { role: "author" }, "Speaker 1": { role: "other", name: "Ruth" } } };
     expect(unitsOf(readLines(two)).map((u) => u.text)).toEqual(["Mine."]);

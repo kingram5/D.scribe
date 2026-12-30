@@ -94,10 +94,10 @@ describe("migration 039 in a real Postgres", () => {
     await arrange([{ id: a.id, theme: "Grief" }, { id: b.id, theme: "Work" }]);
     const talk = (await one<{ id: string }>(`insert into transcripts (project_id) values ($1) returning id`, [book])).id;
     const id = await idea("For the empty chair", { pick: "talk", transcript_id: talk });
-    expect(await cut([{ title: "chair" }], talk)).toBe(1);
+    expect(await cut([{ title: "chair" }, { title: "also" }], talk)).toBe(2);
     const rows = await list();
-    expect(rows.map((r) => [r.title, r.theme])).toEqual([["a", "Grief"], ["chair", "Grief"], ["b", "Work"]]);
-    expect((await one<{ chapter_id: string }>(`select chapter_id from entry_ideas where id=$1`, [id])).chapter_id).toBe(rows[1].id);
+    expect(rows.map((r) => [r.title, r.theme])).toEqual([["also", null], ["a", "Grief"], ["chair", "Grief"], ["b", "Work"]]);
+    expect((await one<{ chapter_id: string }>(`select chapter_id from entry_ideas where id=$1`, [id])).chapter_id).toBe(rows[2].id);
   });
 
   it("opens the idea again when nothing came of the talk", async () => {

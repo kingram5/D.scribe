@@ -167,6 +167,8 @@ interface BrainstormChatProps {
    * session save, notes, research or summarize. "I'm done" calls onDone.
    */
   review?: ReviewMode;
+  /** Opened from Analysis to talk one suggested prayer through (entry_ideas.id). */
+  ideaId?: string;
 }
 
 export interface ReviewMode {
@@ -421,7 +423,7 @@ function putServerSession(projectId: string, messages: BrainstormMessage[]) {
   }).catch(() => { /* localStorage still holds the draft */ });
 }
 
-export default function BrainstormChat({ projectId, onComplete, onBack, triggerFinish, onFinishTriggered, autoStart, skipResumePrompt, review }: BrainstormChatProps) {
+export default function BrainstormChat({ projectId, onComplete, onBack, triggerFinish, onFinishTriggered, autoStart, skipResumePrompt, review, ideaId }: BrainstormChatProps) {
   // Review mode is fixed for the life of the studio; a ref keeps it readable
   // from the long-lived callbacks below without widening their dependencies.
   const reviewRef = useRef(review);
@@ -1549,7 +1551,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(rv
           ? { run_id: rv.runId, action: command ?? "start" }
-          : { messages: initMessages, project_id: projectId, primer: primer.trim() || undefined }),
+          : { messages: initMessages, project_id: projectId, primer: primer.trim() || undefined, idea_id: ideaId }),
       });
 
       if (!res.ok) {
@@ -1639,7 +1641,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
       }, 400);
     }
     inputRef.current?.focus();
-  }, [projectId, speakSentence, primer]);
+  }, [projectId, speakSentence, primer, ideaId]);
 
   const kickResearch = useCallback((turns: number, msgs: Message[], force = false) => {
     if (reviewRef.current || researchDisabledRef.current) return;
@@ -1734,7 +1736,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
         // Review mode: what the author said answers the question on the table.
         body: JSON.stringify(rv
           ? { run_id: rv.runId, action: "answer", text, follow_up_of: reviewFollowUpRef.current }
-          : { messages: apiMessages, project_id: projectId }),
+          : { messages: apiMessages, project_id: projectId, idea_id: ideaId }),
       });
 
       if (!res.ok) {
@@ -2046,7 +2048,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
     }
     // Need at least 2 user messages to have meaningful content
     const userMessages = messages.filter(m => m.role === "user");
-    if (userMessages.length < 2) return;
+    if (userMessages.length < (ideaId ? 1 : 2)) return;
 
     setSummarizing(true);
     setSendError(null);
@@ -2056,7 +2058,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
       const res = await fetch("/api/brainstorm/summarize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages, project_id: projectId }),
+        body: JSON.stringify({ messages, project_id: projectId, idea_id: ideaId }),
       });
 
       if (res.ok) {
@@ -2096,7 +2098,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
       setSendError("Couldn't add this session to your sources. Your answers are still here — try again.");
       setRetryAction("finish");
     }
-  }, [messages, projectId, onComplete, teardownMic, stopAudio]);
+  }, [messages, projectId, ideaId, onComplete, teardownMic, stopAudio]);
 
   const undoLast = useCallback(() => {
     if (streaming || messages.length < 2) return;
@@ -2125,8 +2127,10 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
   }, [triggerFinish]);
 
   const userMessageCount = messages.filter(m => m.role === "user").length;
+  // One prayer can be said in one go.
+  const minAnswers = ideaId ? 1 : 2;
   const canUndo = userMessageCount > 0 && !streaming && !summarizing && messages.length >= 2;
-  const canFinish = (isReview ? started : userMessageCount >= 2) && !streaming && !summarizing;
+  const canFinish = (isReview ? started : userMessageCount >= minAnswers) && !streaming && !summarizing;
   const canTakeABreak = userMessageCount >= 1 && !streaming && !summarizing && !holdingThought;
 
   const takeABreak = useCallback(async () => {
@@ -2242,7 +2246,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
           </button>
         </div>
         <button onClick={onBack} style={{ background: "none", border: "none", fontSize: 13, color: "var(--text-tertiary)", cursor: "pointer", fontFamily: "var(--font-manrope), sans-serif" }}>
-          ← Back to upload options
+          {ideaId ? "← Back to your outline" : "← Back to upload options"}
         </button>
         </div>
       </StudioShell>
@@ -2482,7 +2486,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
             fontFamily: "var(--font-manrope), sans-serif",
           }}
         >
-          ← Back to upload options
+          {ideaId ? "← Back to your outline" : "← Back to upload options"}
         </button>
       </div>
     );
@@ -3142,9 +3146,9 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
           }}>
             {isReview
               ? `${userMessageCount} answer${userMessageCount === 1 ? "" : "s"} for your editor · tap I'm done whenever you like`
-              : userMessageCount < 2
+              : userMessageCount < minAnswers
               ? "Keep going — a couple more answers before this becomes source material"
-              : `${userMessageCount} answers gathered · finish when you're ready`}
+              : `${userMessageCount} answer${userMessageCount === 1 ? "" : "s"} gathered · finish when you're ready`}
           </p>
         )}
         {researchEnabled && (

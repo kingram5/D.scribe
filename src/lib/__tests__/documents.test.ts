@@ -98,12 +98,53 @@ describe("PDF files", () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     const scan = new jsPDF();
     scan.addImage(png, "PNG", 10, 10, 180, 250);
-    expect(await problem(readDocument(file(scan.output("arraybuffer"), "s.pdf"), "pdf"))).toBe("scanned");
-    // Part typed, part picture: read what is there and say which page was not.
+    // Nothing typed: every page waits to be read as a picture, and nothing is spent yet.
+    const all = await readDocument(file(scan.output("arraybuffer"), "s.pdf"), "pdf");
+    expect(all).toEqual({ text: "", skippedPages: [], scan: { id: expect.stringMatching(/^[0-9a-f]{64}$/), pages: [1], parts: [] } });
+    // Part typed, part picture: the typed page is free text, the other waits.
     scan.addPage();
     scan.text("The typed half.", 20, 20);
-    expect(await readDocument(file(scan.output("arraybuffer"), "s.pdf"), "pdf")).toEqual({ text: "The typed half.", skippedPages: [1] });
-    expect(skippedMessage([1], "s.pdf")).toBe("Page 1 of “s.pdf” is a picture, so any words on it were left out.");
+    expect(await readDocument(file(scan.output("arraybuffer"), "s.pdf"), "pdf"))
+      .toMatchObject({ text: "The typed half.", skippedPages: [], textPictures: undefined, scan: { id: expect.any(String), pages: [1], parts: [{ page: 2, text: "The typed half." }] } });
+    // Past the limit: a pure scan is turned away, a typed book keeps its words and says what was left out.
+    const long = new jsPDF();
+    for (let i = 0; i < 52; i++) { long.addImage(png, "PNG", 10, 10, 180, 250); long.addPage(); }
+    expect(await problem(readDocument(file(long.output("arraybuffer"), "l.pdf"), "pdf"))).toBe("scan_too_long");
+    long.text("The end.", 20, 20);
+    const over = await readDocument(file(long.output("arraybuffer"), "l.pdf"), "pdf");
+    expect([over.text, over.scan?.pages.length, over.skippedPages, over.scan?.parts]).toEqual(["The end.", 50, [51, 52], [{ page: 53, text: "The end." }]]);
+    expect(skippedMessage([51], "s.pdf")).toBe("Page 51 of “s.pdf” is a picture past the 50 we read from one file, so any words on it were left out.");
+  }, 30_000);
+
+  it("a scan that already carries text is never taken as typed in silence", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const doc = new jsPDF({ unit: "pt", format: "letter" });
+    doc.text("Page one is typed.", 72, 72);
+    doc.addImage(png, "PNG", 400, 600, 100, 80); // a small picture is only a picture
+    doc.addPage();
+    doc.addImage(png, "PNG", 0, 0, 612, 792);
+    doc.text("a scanner app guess", 72, 72, { renderingMode: "invisible" });
+    doc.addPage();
+    for (let i = 0; i < 4; i++) doc.addImage(png, "PNG", 40, 40 + i * 170, 530, 170); // cut into strips
+    doc.text("Scanned with an app", 72, 780);
+    doc.addPage();
+    doc.text("Page four is typed.", 72, 72);
+    const r = await readDocument(file(doc.output("arraybuffer"), "s.pdf"), "pdf");
+    expect(r.scan).toBeUndefined();
+    expect(r.text).toContain("a scanner app guess"); // the default: its text, free
+    expect(r.textPictures).toEqual({
+      pages: [2, 3], uncheckedFrom: undefined,
+      scan: { id: expect.stringMatching(/^[0-9a-f]{64}$/), pages: [2, 3], parts: [{ page: 1, text: "Page one is typed." }, { page: 4, text: "Page four is typed." }] },
+    });
+  }, 30_000);
+
+  it("a page written in strokes, with no picture and no letters, is a page to read", async () => {
+    const doc = new jsPDF({ unit: "pt", format: "letter" });
+    for (let i = 0; i < 60; i++) doc.line(72 + i * 5, 100, 74 + i * 5, 112);
+    expect((await readDocument(file(doc.output("arraybuffer"), "s.pdf"), "pdf")).scan?.pages).toEqual([1]);
+    const ruled = new jsPDF({ unit: "pt", format: "letter" });
+    for (let i = 0; i < 25; i++) ruled.line(72, 100 + i * 24, 540, 100 + i * 24);
+    expect(await problem(readDocument(file(ruled.output("arraybuffer"), "r.pdf"), "pdf"))).toBe("empty");
   }, 30_000);
 
   it("a word split over two lines: joined only when the book also prints it whole", () => {
@@ -139,6 +180,14 @@ describe("PDF files", () => {
     const col = (n: string, x: number) => Array.from({ length: 6 }, (_, i) => ({ text: `${n}${i} some words here`, x, right: x + 200, y: 700 - i * 14, size: 10 }));
     expect(linesToText([{ width: 612, lines: [...col("a", 72), ...col("b", 330)] }])).toBe([..."012345"].map((i) => `a${i} some words here`).concat([..."012345"].map((i) => `b${i} some words here`)).join(" "));
   });
+
+  it("a 600-page book is put together in seconds, not minutes", () => {
+    const lines = Array.from({ length: 40 }, (_, i) => at("the bread and the river and the long road home that we walked in the dark of that wint", i));
+    const start = performance.now();
+    const text = linesToText(Array.from({ length: 600 }, () => ({ width: 612, lines })));
+    expect(text).toBe(Array(600 * 40).fill(lines[0].text).join(" ")); // nothing lost or doubled where text is set aside
+    expect(performance.now() - start).toBeLessThan(15_000); // was several minutes
+  }, 60_000);
 });
 
 describe("text files", () => {
@@ -181,11 +230,13 @@ describe("what the card does with each file", () => {
     expect(kind("notes.md")).toEqual({ document: "text" });
     expect(kind("notes", "text/plain")).toEqual({ document: "text" });
     expect(kind("a.doc", "application/msword")).toEqual({ problem: "old_word" });
-    for (const n of ["a.jpg", "a.PNG", "a.heic"]) expect(kind(n)).toEqual({ problem: "picture" });
+    for (const n of ["a.jpg", "a.JPEG", "a.PNG", "a.webp", "a.heic", "a.HEIF"]) expect(kind(n)).toEqual({ photo: true });
+    expect(kind("image", "image/jpeg")).toEqual({ photo: true });
+    for (const n of ["a.gif", "a.tiff", "a.svg"]) expect(kind(n)).toEqual({ problem: "picture" });
     for (const n of ["a.rtf", "a.pages", "a.html", "a.zip"]) expect(kind(n)).toEqual({ problem: "unsupported" });
   });
   it("messages name the file and use no em dash", () => {
-    for (const p of ["old_word", "password", "empty", "damaged", "too_big", "too_long", "scanned", "unreadable", "picture", "unsupported"] as DocumentProblem[]) {
+    for (const p of ["old_word", "password", "empty", "damaged", "too_big", "too_long", "scan_too_long", "unreadable", "picture", "heic", "bad_picture", "photo_too_big", "not_checked", "unsupported"] as DocumentProblem[]) {
       const m = problemMessage(p, "My notes.pdf");
       expect(m).toContain("“My notes.pdf”");
       expect(m).not.toContain("—");

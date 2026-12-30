@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { createServerClient } from "@/lib/supabase";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { allSpeakersLabeled, isTheoInterviewer, speakersIn, type SpeakerMap } from "@/lib/speakers";
+import { heldRev } from "@/lib/documents/scan";
+import { allSpeakersLabeled, DOCUMENT_SPEAKER, isTheoInterviewer, speakersIn, type SpeakerMap } from "@/lib/speakers";
 import type { TranscriptSegment } from "@/types";
 
 // POST /api/transcript-speakers
@@ -67,12 +68,18 @@ export async function POST(req: NextRequest) {
   // Drop labels for speakers who no longer appear (after merges and fixes).
   const present = new Set(speakersIn(segments));
   for (const k of Object.keys(map)) if (!present.has(k)) delete map[k];
+  // A photographed document's list of paid pages outlives a relabel, or its pages would be charged again.
+  const scan = stored[DOCUMENT_SPEAKER]?.scan;
+  if (scan) map[DOCUMENT_SPEAKER] = { ...(map[DOCUMENT_SPEAKER] ?? { role: "author" }), scan: { ...scan, rev: crypto.randomUUID() } };
 
-  const { error: upErr } = await db.from("transcripts").update({
+  const save = db.from("transcripts").update({
     speaker_map: map,
     segments,
     speakers_confirmed_at: complete ? new Date().toISOString() : null,
   }).eq("id", tx.id);
+  // Only if no page was added since we read the row.
+  const { data: saved, error: upErr } = await (scan ? save.contains("speaker_map", heldRev(scan.rev)).select("id") : save);
   if (upErr) return NextResponse.json({ error: "Could not save speakers." }, { status: 500 });
+  if (scan && !(saved as unknown[] | null)?.length) return NextResponse.json({ error: "A page was added while you were working. Try that again." }, { status: 409 });
   return NextResponse.json({ ok: true, complete, speaker_map: map });
 }

@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { after } from "next/server";
 import { createServerClient } from "@/lib/supabase";
+import { INK_PER_PAGE } from "@/lib/documents/scan";
 import { canonicalizeEmail } from "@/lib/email";
 import type { ClaudeUsage } from "@/lib/claude-lite";
 
@@ -22,6 +23,8 @@ export type InkOperation =
   | "transcribe"
   | "youtube_import"
   | "research"
+  // One photographed or scanned page (Upload, 2026-12)
+  | "read_page"
   // Publisher-Ready pipeline (spec 2026-09-27)
   | "pr_draft"
   | "pr_edit"
@@ -30,7 +33,7 @@ export type InkOperation =
   | "pr_final";
 
 /** Model names the meter understands: the legacy tiers plus the 5-series keys (ink_rates rows, 029). */
-export type InkModel = "fast" | "quality" | "sonnet5" | "opus55" | "fable51";
+export type InkModel = "fast" | "quality" | "sonnet5" | "sonnet56" | "opus55" | "fable51";
 
 // Flat vendor-cost rates for the non-token operations. Rough cost parity with
 // the 1-Ink-per-1000-token convention (1 Ink ≈ $0.006-0.009 of vendor spend):
@@ -86,6 +89,7 @@ const ESTIMATED_COST: Record<InkOperation, number> = {
   transcribe: 2,
   youtube_import: 2,
   research: 3,
+  read_page: INK_PER_PAGE,
   // Per chapter at meter v2 (102 Ink per vendor dollar). Floors, not averages.
   pr_draft: 5,
   pr_edit: 25,

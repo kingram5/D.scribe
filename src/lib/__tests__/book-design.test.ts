@@ -80,5 +80,13 @@ describe("book design validation and export", () => {
     const xml = await zip.file("word/document.xml")!.async("string");
     expect(xml).toContain("Georgia");
     expect(xml).toContain("Chapter 1: A thoughtful beginning");
+    expect(xml).not.toContain("Scripture quotations");
+  });
+  it("carries the Bible publisher's credit into the book when a verse is quoted", async () => {
+    const quoted = { ...chapter, content: { ...chapter.content, content: "She read it twice (Isaiah 43:19, NLT)." } } as ChapterWithContent;
+    const options = { title: "Credits", chapters: [quoted] };
+    const zip = await JSZip.loadAsync(await generateDOCX(options));
+    expect(await zip.file("word/document.xml")!.async("string")).toContain("Tyndale House Ministries");
+    expect((await generatePDF(options)).toString("latin1")).toContain("Tyndale");
   });
 });

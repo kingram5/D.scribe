@@ -16,6 +16,7 @@
 import type { BrainstormMessage } from "@/lib/brainstorm-session";
 import { buildBriefingBlock, type BriefingInput, type SessionHandoff } from "@/lib/brainstorm-briefing";
 import { THEO_GENERIC_OPENER, THEO_SYSTEM_PROMPT } from "@/lib/theo/craft";
+import { VERSE_TOO_SOON_NOTE, verseIsTooSoon } from "@/lib/quote-lookup/verse-tags";
 import { ledgerGaps } from "@/lib/theo/ingredients";
 import {
   INIT_PING, askedQuestions, authorTurns, buildNotesBlock, callbackAllowed, computePacing,
@@ -72,6 +73,8 @@ export interface AssembleInput {
   audienceBlock: string | null;
   projectAudience: string;
   anchorBlock: string;
+  /** How he quotes scripture (quote-lookup/verse-tags). Same on every turn of a project. */
+  verseBlock?: string;
   /** Only used when the author has not spoken yet. */
   greeting?: GreetingInput;
   notes: TheoNotes;
@@ -100,7 +103,7 @@ export function assembleTheoTurn(input: AssembleInput): AssembledTurn {
 
   // STABLE: identical on every turn of a project, so it caches. Authors pause
   // for minutes between answers, which is why the 1-hour cache is the one used.
-  const stableSystem = THEO_SYSTEM_PROMPT + (audienceBlock ?? `\n\n${THEO_GENERIC_OPENER}`) + anchorBlock;
+  const stableSystem = THEO_SYSTEM_PROMPT + (audienceBlock ?? `\n\n${THEO_GENERIC_OPENER}`) + anchorBlock + (input.verseBlock ?? "");
 
   const pacing = computePacing({ messages: session, personalNorm, landingDeclinedAtTurn: landingDeclinedAt(session) });
   const callbackOk = callbackAllowed(session);
@@ -116,7 +119,8 @@ export function assembleTheoTurn(input: AssembleInput): AssembledTurn {
       })
     : "";
   const digestBlock = buildBriefingBlock(briefing, spoken.slice(-2).join(" "));
-  const privateBlock = wrapPrivate([greetingBlock, notesBlock, digestBlock, input.researchBlock ?? ""]);
+  const verseNote = input.verseBlock && verseIsTooSoon(session) ? VERSE_TOO_SOON_NOTE : "";
+  const privateBlock = wrapPrivate([greetingBlock, notesBlock, digestBlock, input.researchBlock ?? "", verseNote]);
 
   // Only the stable system text carries a cache breakpoint: the history is a
   // sliding window, so a breakpoint on it would pay the cache-write premium for

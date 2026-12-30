@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { parseVerseRef, verseSource } from "../quote-lookup/bible";
+import { settleWording } from "../quote-lookup/verse-search";
+import { verseFilter, verseIsTooSoon, verseRule } from "../quote-lookup/verse-tags";
+import { needsWordingNote, scriptureCredits } from "../quote-notes";
+
+// Stand-in wording only: public-domain or made-up lines wearing the label. No
+// real NLT or NIV text is kept in this repo, tests included.
+const STORED = "Behold, I am about to do something new; even now it is coming. Do you not see it? Indeed, I will make a way in the wilderness and streams in the desert.";
+const WORDS = "Behold, I will do a new thing; now it shall spring forth; shall ye not know it? I will even make a way in the wilderness, and rivers in the desert.";
+const OTHER = "For I am doing something brand new, and it has already begun! I will make a pathway through the wilderness and rivers across the desert.";
+const ref = parseVerseRef("Isaiah 43:19")!;
+const page = (title: string, content: string, url = "https://bible.example/") => ({ title, content, url });
+const settle = (...pages: ReturnType<typeof page>[]) => settleWording(pages, ref, "NLT", STORED);
+
+const passage = page("Isaiah 43:19 NLT - Bible passage", `# Isaiah 43:19\n\nNew Living Translation\n\n**19** Behold, I will do a new thing;[[a](#fn-a)]\nnow it shall spring forth; shall ye not know it?([A](#cr-A))\nI will even make a way in the wilderness,\nand rivers in the desert.\n\n[Read full chapter](/isaiah-43)\n\n## Footnotes\n\n- 43:19 Or something else.`);
+const manyVersions = page("Isaiah 43:19 Parallel: every version", `New International Version\n${OTHER}\n\nNew Living Translation\n${WORDS}\n\nEnglish Standard Version\nSomething else altogether is written here.`);
+
+describe("reading a verse off search results", () => {
+  it("strips the verse number and footnote marks and changes nothing else", () => {
+    expect(settle(passage)).toBe(WORDS);
+  });
+  it("takes our translation from a page that lists many", () => {
+    expect(settle(manyVersions)).toBe(WORDS);
+    expect(settleWording([manyVersions], ref, "NIV", STORED)).toBe(OTHER);
+  });
+  it("reads an inline quote with its label", () => {
+    expect(settle(page("Verses for new seasons", `She held on to this: \u201c${WORDS}\u201d (Isaiah 43:19, NLT) and kept going.`))).toBe(WORDS);
+  });
+  it("needs both the reference and the translation to be named", () => {
+    expect(settle(page("Isaiah 43:19 ESV", `19 ${WORDS}`))).toBeNull();
+    expect(settle(page("Hope in hard times NLT", `New Living Translation\n${WORDS}`))).toBeNull();
+    expect(settle(page("Isaiah 43:18 NLT", `18 ${WORDS}`))).toBeNull();
+  });
+  it("ignores translation names in a menu", () => {
+    expect(settle(page("Isaiah 43:19 ESV", `New Living Translation\nNew International Version\nKing James Version\n\n19 ${WORDS}`))).toBeNull();
+  });
+  it("drops words that belong to another passage", () => {
+    expect(settle(page("Isaiah 43:19 NLT", "19 Jesus wept beside the tomb while Martha and Mary were standing near him and many others mourned."))).toBeNull();
+  });
+  it("drops the verse when two results disagree, and keeps it when two of three agree", () => {
+    const wrong = page("Isaiah 43:19 NLT", `19 ${OTHER}`);
+    expect(settle(passage, wrong)).toBeNull();
+    expect(settle(passage, wrong, manyVersions)).toBe(WORDS);
+  });
+  it("drops a cut-off verse", () => {
+    expect(settle(page("Isaiah 43:19 NLT", "19 Behold, I will do a new thing; now it shall spring forth; shall ye..."))).toBeNull();
+  });
+});
+
+describe("where a book's verses come from", () => {
+  const fetched = vi.fn();
+  const now = () => AbortSignal.timeout(2_000);
+  beforeEach(() => {
+    vi.stubEnv("SEARCH_API_KEY", "test"); vi.stubEnv("SEARCH_API_PROVIDER", "tavily");
+    fetched.mockReset().mockImplementation(async () => new Response(JSON.stringify({ results: [{ title: passage.title, url: passage.url, raw_content: passage.content }] })));
+    vi.stubGlobal("fetch", fetched);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  it("searches once for an NLT verse, sending only the reference and translation", async () => {
+    expect(await verseSource("NLT").find(ref, now())).toEqual({
+      quote_text: WORDS, source_author: "New Living Translation", source_title: "Isaiah 43:19 (NLT)",
+      source_url: "https://www.biblegateway.com/passage/?search=Isaiah%2043%3A19&version=NLT",
+    });
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetched.mock.calls[0][1].body)).toMatchObject({ query: "Isaiah 43:19 NLT", search_depth: "basic" });
+  });
+  it("never searches for a passage that does not exist", async () => {
+    expect(await verseSource("NIV").find(parseVerseRef("John 99:1")!, now())).toBeNull();
+    expect(fetched).not.toHaveBeenCalled();
+  });
+  it("is not ready without a key, or with a provider that would open Bible sites itself", () => {
+    expect(verseSource("NLT").ready).toBe(true);
+    vi.stubEnv("SEARCH_API_PROVIDER", "brave"); expect(verseSource("NLT").ready).toBe(false);
+    vi.stubEnv("SEARCH_API_PROVIDER", "tavily"); vi.stubEnv("SEARCH_API_KEY", ""); expect(verseSource("NLT").ready).toBe(false);
+  });
+  it("uses the stored text for KJV, and the BSB for everything else", async () => {
+    expect((await verseSource("KJV").find(ref, now()))?.source_title).toBe("Isaiah 43:19 (KJV)");
+    expect(verseSource("ESV").label).toBe("BSB"); expect(verseSource(null).label).toBe("BSB");
+    expect(fetched).not.toHaveBeenCalled();
+  });
+});
+
+describe("scripture in the interview", () => {
+  const run = async (filter: ReturnType<typeof verseFilter>, reply: string, size: number) => {
+    let out = "";
+    for (let i = 0; i < reply.length; i += size) out += await filter.push(reply.slice(i, i + size));
+    return out + filter.end();
+  };
+  const found = { quote_text: WORDS, source_author: "New Living Translation", source_title: "", source_url: "" };
+  const source = (verse: typeof found | null) => ({ label: "NLT", name: "New Living Translation", searched: true, ready: true, find: vi.fn(async () => verse) });
+
+  it.each([1, 3, 7, 500])("swaps the tag for the looked-up words, %i characters at a time", async (size) => {
+    const filter = verseFilter("NLT", source(found));
+    expect(await run(filter, 'One comes to mind. <verse ref="Isaiah 43:19"/> Where were you, 2 < 3 aside?', size))
+      .toBe(`One comes to mind. \u201c${WORDS}\u201d (Isaiah 43:19, NLT). Where were you, 2 < 3 aside?`);
+    expect(filter.searches()).toBe(1);
+  });
+  it("says only the reference when the words can't be settled, and nothing for a made-up passage", async () => {
+    expect(await run(verseFilter("NLT", source(null)), 'Look at this. <verse ref="Isaiah 43:19"/> Then?', 4)).toBe("Look at this. Isaiah 43:19. Then?");
+    expect(await run(verseFilter("NLT", source(null)), 'Look. <verse ref="John 99:1"/>', 4)).toBe("Look. ");
+  });
+  it("never shows a broken tag", async () => {
+    expect(await run(verseFilter("NLT", source(found)), 'Look. <verse ref="Isaiah', 4)).toBe("Look. ");
+  });
+  it("looks up at most three verses in a turn", async () => {
+    const s = source(found);
+    await run(verseFilter("NLT", s), '<verse ref="Isaiah 43:19"/>'.repeat(5), 50);
+    expect(s.find).toHaveBeenCalledTimes(3);
+  });
+  it("offers a verse unasked only in a faith book, and not again within four turns", () => {
+    expect(verseRule("NLT", true)).toContain("without being asked");
+    expect(verseRule(null, false)).toContain("only when the author asks");
+    const plain = { role: "assistant" as const, content: "What happened next?" };
+    const quoted = { role: "assistant" as const, content: `\u201c${WORDS}\u201d (Isaiah 43:19, NLT). Where were you?` };
+    expect(verseIsTooSoon([quoted, plain, plain, plain])).toBe(true);
+    expect(verseIsTooSoon([quoted, plain, plain, plain, plain])).toBe(false);
+  });
+});
+
+describe("what the writer is told", () => {
+  it("asks for a wording check on everything except stored Bible text", () => {
+    expect(needsWordingNote({ source_type: "scripture", source_title: "Isaiah 43:19 (NLT)" })).toBe(true);
+    expect(needsWordingNote({ source_type: "book", source_title: "Up From Slavery (1901)" })).toBe(true);
+    expect(needsWordingNote({ source_type: "scripture", source_title: "Isaiah 43:19 (BSB)" })).toBe(false);
+    expect(needsWordingNote({ source_type: "scripture", source_title: "Isaiah 43:19 (KJV)" })).toBe(false);
+  });
+  it("adds a publisher credit only for the translations in the text", () => {
+    expect(scriptureCredits("He read it aloud (John 3:16, NIV).")).toEqual([expect.stringContaining("Biblica")]);
+    expect(scriptureCredits("(John 3:16-17 NLT) and (Psalm 56:3, BSB)")).toEqual([expect.stringContaining("Tyndale")]);
+    expect(scriptureCredits("(Psalm 56:3, BSB), and NLT meetings at work")).toEqual([]);
+  });
+});

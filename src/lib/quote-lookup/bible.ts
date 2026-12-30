@@ -1,12 +1,15 @@
 /**
- * Verse wording comes from Bible texts stored in this repo, never from a model.
- *
- * Only public-domain texts are here: the Berean Standard Bible (dedicated to the
- * public domain 2023-04-30) and the King James Version. NIV, ESV, NLT, NKJV,
- * NASB, CSB and The Message need a paid or written licence before a paid site
- * may serve them, so a book set to one of those gets the BSB, labelled BSB.
- * Rebuild the data with scripts/build-bible-data.mjs.
+ * Verse wording never comes from a model. `verseSource` is the one place that
+ * decides where it does come from:
+ *  - KJV and BSB: the public-domain texts stored in this repo (the Berean
+ *    Standard Bible was dedicated to the public domain 2023-04-30).
+ *  - NLT and NIV: a web search for that one verse (see verse-search.ts). We hold
+ *    no copy of either.
+ *  - Every other translation, or none chosen: the BSB, labelled BSB.
+ * Rebuild the stored data with scripts/build-bible-data.mjs.
  */
+import { isSearchedTranslation, SEARCHED_TRANSLATIONS, type SearchedTranslation } from "@/lib/quote-notes";
+import { searchVerse, verseSearchReady } from "./verse-search";
 import { trimOuterQuotes } from "./wikiquote";
 
 const BOOKS: [id: string, name: string, slug: string, aliases: string][] = [
@@ -60,31 +63,72 @@ const TEXTS = {
 } as const;
 export type StoredTranslation = keyof typeof TEXTS;
 
-/** The stored text used for a book's chosen translation. */
-export function storedTranslation(chosen: string | null | undefined): StoredTranslation {
-  return chosen === "KJV" ? "KJV" : "BSB";
-}
-
 export interface Verse { quote_text: string; source_author: string; source_title: string; source_url: string }
 
-/** Null when the passage does not exist in this text: it is never filled in. */
-export async function lookUpVerse(ref: VerseRef, translation: StoredTranslation): Promise<Verse | null> {
-  const book = BY_ID.get(ref.book);
-  if (!book || ref.to - ref.from + 1 > MAX_VERSES) return null;
+/** "Isaiah 43:18-19" */
+export function referenceOf(ref: VerseRef): string {
+  return `${BY_ID.get(ref.book)![1]} ${ref.chapter}:${ref.to > ref.from ? `${ref.from}-${ref.to}` : ref.from}`;
+}
+
+export interface VerseSource {
+  label: string;
+  name: string;
+  /** True when each verse costs a web search, so callers cap how many they ask for. */
+  searched: boolean;
+  /** False when this source cannot answer at all (no search key). */
+  ready: boolean;
+  /** Null when the passage does not exist or its wording cannot be settled. It is never filled in. */
+  find(ref: VerseRef, signal: AbortSignal): Promise<Verse | null>;
+}
+
+/**
+ * The one switch point. To serve the NLT from API.Bible once there is a key, add
+ * a case here that returns the same shape; nothing else has to change.
+ */
+export function verseSource(chosen: string | null | undefined): VerseSource {
+  if (isSearchedTranslation(chosen)) {
+    return { label: chosen, name: SEARCHED_TRANSLATIONS[chosen].name, searched: true, ready: verseSearchReady(), find: (ref, signal) => searchedVerse(ref, chosen, signal) };
+  }
+  const code: StoredTranslation = chosen === "KJV" ? "KJV" : "BSB";
+  return { label: code, name: TEXTS[code].name, searched: false, ready: true, find: (ref) => lookUpVerse(ref, code) };
+}
+
+async function searchedVerse(ref: VerseRef, code: SearchedTranslation, signal: AbortSignal): Promise<Verse | null> {
+  // The stored BSB proves the passage exists and is what the words are compared with.
+  const stored = await storedWords(ref, "BSB");
+  if (!stored) return null;
+  const reference = referenceOf(ref);
+  const wording = await searchVerse(reference, ref, code, stored.join(" "), signal);
+  if (!wording) return null;
+  return {
+    quote_text: wording,
+    source_author: SEARCHED_TRANSLATIONS[code].name,
+    source_title: `${reference} (${code})`,
+    source_url: `https://www.biblegateway.com/passage/?search=${encodeURIComponent(reference)}&version=${code}`,
+  };
+}
+
+/** The passage verse by verse, or null when it is too long or not in this text. */
+async function storedWords(ref: VerseRef, translation: StoredTranslation): Promise<string[] | null> {
+  if (!BY_ID.has(ref.book) || ref.to - ref.from + 1 > MAX_VERSES) return null;
   // One bundled JSON chunk per Bible book, loaded only when a verse needs it.
   const chapters = (translation === "KJV"
     ? (await import(`../../data/bible/kjv/${ref.book}.json`)).default
     : (await import(`../../data/bible/bsb/${ref.book}.json`)).default) as (string | null)[][];
   const verses = chapters[ref.chapter - 1]?.slice(ref.from - 1, ref.to) ?? [];
-  if (verses.length !== ref.to - ref.from + 1 || verses.some((v) => !v)) return null;
+  const words = verses.filter((v): v is string => !!v);
+  return words.length === ref.to - ref.from + 1 ? words : null;
+}
+
+export async function lookUpVerse(ref: VerseRef, translation: StoredTranslation): Promise<Verse | null> {
+  const verses = await storedWords(ref, translation);
   // Starts mid-sentence ("and a woman there had been..."), so it can't stand alone.
-  if (/^[^A-Za-z]*[a-z]/.test(verses[0] ?? "")) return null;
+  if (!verses || /^[^A-Za-z]*[a-z]/.test(verses[0])) return null;
   const { dir, name } = TEXTS[translation];
-  const range = ref.to > ref.from ? `${ref.from}-${ref.to}` : `${ref.from}`;
   return {
     quote_text: trimOuterQuotes(verses.join(" ")),
     source_author: name,
-    source_title: `${book[1]} ${ref.chapter}:${range} (${translation})`,
-    source_url: `https://biblehub.com/${dir}/${book[2]}/${ref.chapter}.htm`,
+    source_title: `${referenceOf(ref)} (${translation})`,
+    source_url: `https://biblehub.com/${dir}/${BY_ID.get(ref.book)![2]}/${ref.chapter}.htm`,
   };
 }

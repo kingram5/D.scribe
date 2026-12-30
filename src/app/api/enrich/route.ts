@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { logger } from "@/lib/logger";
 import { requireAuth } from "@/lib/auth";
-import { checkInk, recordInkUsage } from "@/lib/ink";
-import { isVerifiedEnrichment, verifiedEnrichments } from "@/lib/enrichment-policy";
+import { checkInk, recordFlatInkUsage } from "@/lib/ink";
+import { isVerifiedEnrichment, verifiedEnrichments, withSourceUrl } from "@/lib/enrichment-policy";
+import { QUOTE_SEARCH_INK } from "@/lib/quote-notes";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { lookUpQuotes, UnreadableAnswerError } from "@/lib/quote-lookup";
 import { isLookupRow, LOOKUP_THEME } from "@/lib/research-corpus";
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
   // Group by chapter_id
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const grouped: Record<string, any[]> = {};
-  for (const e of verifiedEnrichments(enrichments ?? [], sources ?? [])) {
+  for (const e of withSourceUrl(verifiedEnrichments(enrichments ?? [], sources ?? []), sources ?? [])) {
     if (!grouped[e.chapter_id]) grouped[e.chapter_id] = [];
     grouped[e.chapter_id].push(e);
   }
@@ -164,7 +165,7 @@ export async function POST(req: NextRequest) {
   const recommendedQuotes = Math.max(1, Math.min(6, Math.round(targetWords / 750)));
 
   try {
-    const { items, usage, dropped } = await lookUpQuotes({
+    const { items, usage, searches, dropped } = await lookUpQuotes({
       title: chapter.title,
       summary: chapter.summary ?? "",
       keyPoints: (keyPoints || []).map((kp) => kp.title),
@@ -182,9 +183,9 @@ export async function POST(req: NextRequest) {
       source_title: i.source_title, source_url: i.source_url, themes: [LOOKUP_THEME], status: "active",
     }));
     const picked = verifiedEnrichments(items, [...sources, ...newSources]);
-    logger.info("Quote search finished", { route: "/api/enrich", userId: user.id, meta: { chapter_id, offered: picked.length, dropped: dropped.map((d) => d.why) } });
-    // A smaller or empty verified list is preferable to an invented substitute.
-    if (!picked.length) return NextResponse.json(visible);
+    logger.info("Quote search finished", { route: "/api/enrich", userId: user.id, meta: { chapter_id, offered: picked.length, dropped: dropped.map((d) => d.why), searches, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens } });
+    // A smaller or empty list is preferable to an invented substitute.
+    if (!picked.length) return NextResponse.json(withSourceUrl(visible, sources));
 
     const dbError = (error: { message: string }) => {
       logger.error("Supabase insert error in enrich", { route: "/api/enrich", userId: user.id, error, meta: { chapter_id } });
@@ -224,13 +225,21 @@ export async function POST(req: NextRequest) {
     // Only now replace the old UN-selected quotes. By id, and still un-selected:
     // one the writer turned on while the search ran stays put.
     const oldIds = (existingEnrichments ?? []).filter((e) => !e.included).map((e) => e.id);
-    if (oldIds.length) await supabase.from("enrichments").delete().in("id", oldIds).eq("included", false);
+    if (oldIds.length) {
+      const { data: gone } = await supabase.from("enrichments").delete().in("id", oldIds).eq("included", false).select("quote_text, source_title");
+      // NLT and NIV words are kept only while the writer has them. The reference
+      // stays, so the same verse is not offered again.
+      await Promise.all((gone ?? []).filter((e) => /\((?:NLT|NIV)\)$/.test(e.source_title ?? "")).map((e) =>
+        supabase.from("research_items").update({ text: e.source_title }).eq("project_id", chapter.projects.id).eq("user_id", user.id).eq("source_title", e.source_title).eq("text", e.quote_text)));
+    }
 
-    // One charge, and only once there are new quotes on screen.
-    if (usage) recordInkUsage(user.id, chapter.projects.id, "enrich", "quality", usage).catch((err) => logger.error("recordInkUsage failed", { route: "/api/enrich", userId: user.id, error: err }));
+    // One flat charge, and only once there are new quotes to show. Awaited: a
+    // charge still running when the reply goes out can be lost on serverless.
+    await recordFlatInkUsage(user.id, chapter.projects.id, "enrich", searches ? "sonnet+tavily" : "sonnet", QUOTE_SEARCH_INK)
+      .catch((err) => logger.error("recordFlatInkUsage failed", { route: "/api/enrich", userId: user.id, error: err }));
 
     // Return the kept favorites plus the freshly found candidates.
-    return NextResponse.json([...kept, ...(inserted || [])]);
+    return NextResponse.json(withSourceUrl([...kept, ...(inserted || [])], [...sources, ...newSources]));
   } catch (err) {
     const message = err instanceof UnreadableAnswerError ? err.message
       : err instanceof Error && err.name === "TimeoutError" ? "The quote search took too long. Nothing was charged, please try again."
@@ -278,7 +287,7 @@ export async function PATCH(req: NextRequest) {
     const { data: sources, error: sourceError } = await supabase.from("research_items")
       .select("text, attribution, source_title, source_url").eq("project_id", projectId).eq("user_id", user.id).eq("status", "active");
     if (sourceError) return NextResponse.json({ error: "Could not verify quote sources." }, { status: 503 });
-    if (!isVerifiedEnrichment(enrichment, sources ?? [])) return NextResponse.json({ error: "This quote cannot be verified for inclusion. Choose another source." }, { status: 422 });
+    if (!isVerifiedEnrichment(enrichment, sources ?? [])) return NextResponse.json({ error: "This quote has no saved source, so it can't be included. Choose another one." }, { status: 422 });
   }
 
   const { data, error } = await supabase

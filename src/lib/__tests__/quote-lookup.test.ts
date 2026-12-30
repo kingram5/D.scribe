@@ -5,7 +5,7 @@ vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/claude-lite", () => ({ askClaudeWithUsage: mocks.model, cleanJson: (text: string) => text }));
 
 import { lookUpQuotes, UnreadableAnswerError, type LookupInput } from "../quote-lookup";
-import { lookUpVerse, parseVerseRef, storedTranslation } from "../quote-lookup/bible";
+import { lookUpVerse, parseVerseRef } from "../quote-lookup/bible";
 import { citedLines, findOnPage, parseWikiquote, trimOuterQuotes } from "../quote-lookup/wikiquote";
 
 const PAGE = `== Quotes ==
@@ -31,10 +31,8 @@ describe("verse lookup", () => {
     expect(parseVerseRef("Hezekiah 3:1")).toBeNull();
   });
   it("copies the words from the stored Bible and names the translation", async () => {
-    const verse = await lookUpVerse(parseVerseRef("Psalm 56:3")!, storedTranslation("NLT"));
-    expect(verse).toMatchObject({ quote_text: "When I am afraid, I put my trust in You.", source_author: "Berean Standard Bible", source_title: "Psalm 56:3 (BSB)" });
-    expect(storedTranslation("KJV")).toBe("KJV");
-  });
+    const verse = await lookUpVerse(parseVerseRef("Psalm 56:3")!, "BSB");
+    expect(verse).toMatchObject({ quote_text: "When I am afraid, I put my trust in You.", source_author: "Berean Standard Bible", source_title: "Psalm 56:3 (BSB)" });  });
   it("offers nothing for a verse that does not exist, runs long, or starts mid-sentence", async () => {
     expect(await lookUpVerse(parseVerseRef("1 Corinthians 13:4-7")!, "BSB")).toBeNull();
     expect(await lookUpVerse(parseVerseRef("John 99:1")!, "BSB")).toBeNull();
@@ -105,8 +103,24 @@ describe("lookUpQuotes", () => {
   it("still shows verses when the lookup is down", async () => {
     pages.mockRejectedValue(new Error("offline"));
     mocks.model.mockResolvedValue(answer(suggestions));
-    const { items } = await lookUpQuotes({ ...chapter, audience: "Christian Living", translation: "NLT" });
+    const { items } = await lookUpQuotes({ ...chapter, audience: "Christian Living", translation: "ESV" });
     expect(items.map((i) => i.source_title)).toEqual(["Psalm 56:3 (BSB)"]);
+  });
+  it("drops NLT verses when there is no search, instead of swapping in another translation", async () => {
+    vi.stubEnv("SEARCH_API_KEY", "");
+    mocks.model.mockResolvedValue(answer({ ...suggestions, quotes: [] }));
+    const result = await lookUpQuotes({ ...chapter, audience: "Christian Living", translation: "NLT" });
+    vi.unstubAllEnvs();
+    expect(result).toMatchObject({ items: [], searches: 0 });
+  });
+  it("runs at most five verse searches", async () => {
+    vi.stubEnv("SEARCH_API_KEY", "test"); vi.stubEnv("SEARCH_API_PROVIDER", "tavily");
+    pages.mockImplementation(async () => new Response(JSON.stringify({ results: [] })));
+    const verses = ["Psalm 56:3", "Psalm 23:1", "John 3:16", "John 11:35", "Isaiah 43:19", "Romans 8:28", "Joshua 1:9"].map((reference) => ({ reference }));
+    mocks.model.mockResolvedValue(answer({ ...suggestions, verses, quotes: [] }));
+    const result = await lookUpQuotes({ ...chapter, audience: "Christian Living", translation: "NLT" });
+    vi.unstubAllEnvs();
+    expect(result.searches).toBe(5); expect(pages).toHaveBeenCalledTimes(5);
   });
   it("never repeats a quote or verse already shown in the book", async () => {
     mocks.model.mockResolvedValue(answer(suggestions));

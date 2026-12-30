@@ -6,6 +6,7 @@ import StudioKeepsakes, { type StudioChip } from "@/components/upload/StudioKeep
 import SessionRecapCard, { type SessionRecapData } from "@/components/upload/SessionRecapCard";
 import { createPortal } from "react-dom";
 import TtsMeter from "@/components/ui/TtsMeter";
+import { ScriptureCredits } from "@/components/ui/QuoteNotes";
 import InkUpgradeModal from "@/components/ui/InkUpgradeModal";
 import { VOICE_PLANS } from "@/lib/tiers";
 import { INTERVIEWER_NAME, interviewerRoleLine } from "@/lib/interviewer";
@@ -2752,6 +2753,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
               {live?.q}
             </p>
           )}
+          {!thinking && live?.q && <ScriptureCredits text={live.q} color="rgba(249,247,242,0.6)" note />}
           {live?.a && (
             <p style={{
               fontFamily: "var(--font-lora), serif",

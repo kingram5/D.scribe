@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { after } from "next/server";
 import { createServerClient } from "@/lib/supabase";
 import { canonicalizeEmail } from "@/lib/email";
+import { QUOTE_SEARCH_INK } from "@/lib/quote-notes";
 import type { ClaudeUsage } from "@/lib/claude-lite";
 
 export type InkOperation =
@@ -80,7 +81,7 @@ const ESTIMATED_COST: Record<InkOperation, number> = {
   foreword: 2,
   rewrite: 2,
   coherence: 2,
-  enrich: 1,
+  enrich: QUOTE_SEARCH_INK, // the real, flat price (/api/enrich)
   book_hook: 1,
   style_distill: 1,
   transcribe: 2,

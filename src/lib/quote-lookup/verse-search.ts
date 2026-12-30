@@ -1,0 +1,152 @@
+/**
+ * NLT and NIV wording, read off the text the site's web search returns.
+ *
+ * We hold no copy of either Bible and no model supplies the words. One basic
+ * search per verse; the result has to name the reference and the translation,
+ * and the words must match a second result or sit close to the stored BSB for
+ * that verse. Anything unclear is dropped.
+ *
+ * Only tested on made-up search results: no search key was available when this
+ * was built.
+ */
+import { searchPages, searchProvider, isResearchEnabled, type FetchedPage } from "@/lib/research-search";
+import type { SearchedTranslation } from "@/lib/quote-notes";
+import { parseVerseRef, type VerseRef } from "./bible";
+import { trimOuterQuotes, words } from "./wikiquote";
+
+/**
+ * Brave returns links only, so the shared client would open the Bible site's
+ * page itself. We never do that: verses use a provider that returns the text.
+ */
+export const verseSearchReady = (): boolean => isResearchEnabled() && searchProvider() === "tavily";
+
+const NAMES: [code: string, name: RegExp][] = [
+  ["NLT", /\bNLT\b|New Living Translation/], ["NIV", /\bNIV\b|New International Version/], ["NIRV", /\bNIRV\b|\bNIrV\b|New International Reader/],
+  ["ESV", /\bESV\b|English Standard/], ["NKJV", /\bNKJV\b|New King James/], ["KJV", /\bKJV\b|(?<!New )King James/], ["NASB", /\bNASB\b|New American Standard/],
+  ["CSB", /\bH?CSB\b|Christian Standard/], ["BSB", /\bBSB\b|Berean/], ["AMP", /\bAMP\b|Amplified/], ["MSG", /\bMSG\b|The Message/], ["NET", /\bNET Bible\b/],
+  ["RSV", /\bN?RSV\b|Revised Standard/], ["ASV", /\bASV\b|(?<!New )American Standard/], ["CEV", /\bCEV\b|Contemporary English/], ["GNT", /\bGNT\b|Good News/],
+  ["NCV", /\bNCV\b|New Century/], ["WEB", /World English/], ["YLT", /\bYLT\b|Young's Literal/],
+];
+const translationsIn = (text: string): string[] => NAMES.filter(([, re]) => re.test(text)).map(([code]) => code);
+const onlyNames = (text: string, code: string): boolean => { const found = translationsIn(text); return found.length === 1 && found[0] === code; };
+
+const REF = /(?:[1-3] ?)?[A-Z][a-z]+(?: of [A-Z][a-z]+)?\.? \d{1,3}:\d{1,3}(?: ?[-\u2013] ?\d{1,3})?/g;
+const same = (a: VerseRef | null, b: VerseRef): boolean => !!a && a.book === b.book && a.chapter === b.chapter && a.from === b.from && a.to === b.to;
+const refsIn = (text: string): string[] => text.match(REF) ?? [];
+const names = (text: string, ref: VerseRef): boolean => refsIn(text).some((r) => same(parseVerseRef(r), ref));
+
+/** Page furniture that ends a verse. */
+const STOP = /^(?:read (?:full|more|the (?:full|whole))|footnotes?\b|cross[- ]references?\b|(?:next|previous) (?:chapter|verse)|(?:next|previous|share|copy|compare|study|listen|save)$|(?:share|copy|compare|save) (?:this|verse|link|all)|copyright|\u00a9|holy bible|scripture quot|in context|full chapter|listen to (?:this|the audio)|study (?:tools|bible|this)|bible gateway|download)/i;
+const MAX_WORDS = 90;
+
+/** Link targets, bold marks and footnote marks go. The words are left alone. */
+function plainLines(content: string): string[] {
+  return content
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\\([[\]()*_#])/g, "$1")
+    .replace(/\[\s*\[[a-z]{1,2}\](?:\([^)]*\))?\s*\](?:\([^)]*\))?|\[[a-z]{1,2}\](?:\([^)]*\))?/g, "") // [a], [[a](#fn)]
+    .replace(/\(\s*\[([A-Z]{1,2})\]\([^)]*\)\s*\)|\(\s*[A-Z]{1,2}\s*\)/g, "") // (A)
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[\u00b9\u00b2\u00b3\u2070\u2074-\u2079]+/g, (n) => ` ${n.normalize("NFKC")} `)
+    .replace(/[*_`]+|^[ \t]*#+[ \t]*/gm, "")
+    .split(/\n|\s\|\s/)
+    .map((line) => line.replace(/\s+/g, " ").trim());
+}
+
+/** Verse numbers inside the passage go; one from outside it means we read too far. */
+function strip(text: string, ref: VerseRef): string | null {
+  let out = text.trim();
+  for (let n = ref.from; n <= ref.to; n++) {
+    out = n === ref.from ? out.replace(new RegExp(`^${n}[\\s.]*(?=\\D)`), "") : out.replace(new RegExp(`(^|[\\s.,;:!?"\u201d\u2019])${n}\\s*(?=[A-Za-z"'\u201c\u2018])`), "$1");
+  }
+  out = out.replace(new RegExp(`\\s${ref.to + 1}\\s*(?=[A-Za-z"'\u201c\u2018]).*$`), "").replace(/\s+/g, " ").replace(/ +([,.;:!?])/g, "$1").trim();
+  const count = words(out).length;
+  if (count < 3 || count > MAX_WORDS || /\d|\.\.\.|\u2026|[[\]{}<>]|https?:/.test(out) || /^[^A-Za-z]*[a-z]/.test(out)) return null;
+  return trimOuterQuotes(out);
+}
+
+/** Every reading of the verse on one page that is clearly labelled with our translation. */
+function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
+  const lines = plainLines(page.content);
+  const pageHasRef = names(page.title, ref);
+  const pageIsOurs = pageHasRef && onlyNames(page.title, code);
+  const found: string[] = [];
+  const add = (text: string) => { const clean = strip(text, ref); if (clean) found.push(clean); };
+  const label = NAMES.find(([c]) => c === code)![1];
+
+  /** The verse from line `i` on, up to a gap after a finished sentence. */
+  const gather = (first: string, i: number): string => {
+    let text = first;
+    for (; i < lines.length && words(text).length <= MAX_WORDS; i++) {
+      const line = lines[i];
+      if (!line) { if (/[.!?]["'\u201d\u2019)]*$/.test(text)) break; continue; }
+      if (STOP.test(line) || translationsIn(line).length || refsIn(line).length) break;
+      const number = line.match(/^(\d{1,3})\b/);
+      if (number && (Number(number[1]) < ref.from || Number(number[1]) > ref.to)) break;
+      text = `${text} ${line}`.trim();
+    }
+    return text;
+  };
+
+  lines.forEach((line, i) => {
+    if (!line) return;
+    // “Words” (Isaiah 43:19, NLT)
+    for (const m of line.matchAll(/["\u201c]([^"\u201c\u201d]{12,600})["\u201d][\s(\u2013\u2014-]*([^"\u201c\u201d]{5,60})/g)) {
+      if (names(m[2], ref) && onlyNames(m[2], code)) add(m[1]);
+    }
+    // A heading in our translation: "Isaiah 43:19 NLT", or "New Living Translation" on a page about this verse.
+    const at = line.search(label);
+    if (at >= 0 && at <= 40 && !/copyright|\u00a9/i.test(line)) {
+      const named = line.slice(at).match(label)![0];
+      let end = at + named.length;
+      end += line.slice(end).match(/^\s*\((?:NLT|NIV)\)/)?.[0].length ?? 0;
+      const after = line.slice(end).match(new RegExp(`^[\\s,(]*(${REF.source})`));
+      if (after && names(after[1], ref)) end += after[0].length;
+      const head = line.slice(0, end);
+      const rest = line.slice(end).replace(/^[\s):,.\u2013\u2014-]+/, "");
+      const refOk = names(head, ref) || (!refsIn(head).length && pageHasRef);
+      if (refOk && onlyNames(head, code) && words(head).length <= 14 && !translationsIn(rest).length) add(gather(rest, i + 1));
+    }
+    // A page for this one verse in our translation, where the verse opens with its number.
+    if (pageIsOurs && new RegExp(`^${ref.from}\\b`).test(line)) add(gather(line, i + 1));
+  });
+  return found;
+}
+
+const COMMON = new Set("a an and are as at be but by do for from has have he her him his i if in is it its me my not of on or our she so that the their them then there they this to up us was we were what when which who will with you your lord god shall unto".split(" "));
+const stems = (text: string): Set<string> => new Set(words(text).filter((w) => !COMMON.has(w)).map((w) => w.slice(0, 4)));
+
+/** Share of the first text's main words that the second also has. */
+export function overlap(a: string, b: string): number {
+  const x = stems(a), y = stems(b);
+  return x.size && y.size ? [...x].filter((w) => y.has(w)).length / x.size : 0;
+}
+/** Set from data: see the KJV-against-BSB check in the tests. */
+export const LOOSE_MATCH = 0.3;
+
+const joined = (text: string): string => ` ${words(text).join(" ")} `;
+
+/** The settled wording, or null. `stored` is the same passage in the BSB. */
+export function settleWording(pages: FetchedPage[], ref: VerseRef, code: SearchedTranslation, stored: string): string | null {
+  const size = words(stored).length;
+  const perPage = pages.map((page) => [...new Set(readings(page, ref, code))]
+    .filter((r) => words(r).length <= size * 2 + 8 && words(r).length >= size * 0.5)
+    .sort((a, b) => overlap(b, stored) - overlap(a, stored) || b.length - a.length)[0]).filter((r) => r !== undefined);
+
+  // Two results with the same words settle it.
+  const agreed = perPage.find((r, i) => perPage.some((other, j) => j > i && joined(other) === joined(r)));
+  if (agreed) return agreed;
+  // Otherwise the words must fit the verse, and no other result may read differently.
+  const close = perPage.filter((r) => overlap(r, stored) >= LOOSE_MATCH).sort((a, b) => b.length - a.length);
+  return close.length && close.every((r) => joined(close[0]).includes(joined(r))) ? close[0] : null;
+}
+
+/** One basic search for one verse. The query holds the reference and nothing of the writer's. */
+export async function searchVerse(reference: string, ref: VerseRef, code: SearchedTranslation, stored: string, signal: AbortSignal): Promise<string | null> {
+  if (signal.aborted) return null;
+  const pages = await Promise.race([
+    searchPages(`${reference} ${code}`),
+    new Promise<FetchedPage[]>((done) => signal.addEventListener("abort", () => done([]), { once: true })),
+  ]);
+  return settleWording(pages, ref, code, stored);
+}

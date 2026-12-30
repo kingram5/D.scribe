@@ -3,7 +3,8 @@ import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
 import { logger } from "@/lib/logger";
 import { createServerClient } from "@/lib/supabase";
-import { brainstormProfileBlock } from "@/lib/audience-profiles";
+import { brainstormProfileBlock, SCRIPTURE_AUDIENCES } from "@/lib/audience-profiles";
+import { verseFilter, verseRule } from "@/lib/quote-lookup/verse-tags";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { formatResearchedSourcesBlock, isLookupRow, rankResearchItems, type ResearchItem } from "@/lib/research-corpus";
 import { loadBriefingData } from "@/lib/brainstorm-briefing";
@@ -60,6 +61,7 @@ export async function POST(req: NextRequest) {
   let projectTitle = "";
   let projectAudience = "";
   let projectTopic = "";
+  let translation: string | null = null;
   if (project_id) {
     const supabase = createServerClient();
     const { data: project } = await supabase
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
       projectTitle = project.title || "";
       projectAudience = project.audience || "";
       projectTopic = String((project as { brainstorm_topic?: string | null }).brainstorm_topic || "").trim();
+      translation = project.scripture_translation || null;
       audienceBlock = brainstormProfileBlock(project.audience, project.scripture_translation);
     }
   }
@@ -136,6 +139,7 @@ export async function POST(req: NextRequest) {
     audienceBlock,
     projectAudience,
     anchorBlock: topicAnchor(projectTopic, knownTitle, returning, firstRealUserMsg?.content ?? ""),
+    verseBlock: verseRule(translation, SCRIPTURE_AUDIENCES.includes(projectAudience) || !!translation),
     greeting: {
       firstName: rawName ? (rawName.split(/\s+/)[0] ?? "") : "",
       knownTitle,
@@ -209,6 +213,8 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       let buffer = "";
+      const verses = verseFilter(translation);
+      const send = (text: string) => { if (text) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ text })}\n\n`)); };
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -230,8 +236,9 @@ export async function POST(req: NextRequest) {
                 // space off every token boundary — word-fused text client-side
                 // and killed the TTS sentence splitter with it. The system
                 // prompt is the tell-guard for chat; the output sanitizer is
-                // for assembled chapter prose only.
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ text: event.delta.text })}\n\n`));
+                // for assembled chapter prose only. The one exception is a verse
+                // tag, which is swapped for the looked-up words.
+                send(await verses.push(event.delta.text));
               }
               if (event.type === "message_start" && event.message?.usage) {
                 inputTokens = event.message.usage.input_tokens || 0;
@@ -246,6 +253,8 @@ export async function POST(req: NextRequest) {
             }
           }
         }
+        send(verses.end());
+        if (verses.searches()) logger.info("Verse searches in interview", { route: "/api/brainstorm", userId: user.id, meta: { searches: verses.searches() } });
         await settleUsage();
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();

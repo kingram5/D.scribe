@@ -4,7 +4,7 @@ import { hasPropagandaAttribution, isEnrichmentCandidate, pickedEnrichments, typ
 import { logger } from "@/lib/logger";
 import { choosePrompt, ENRICH_SYSTEM, enrichPrompt } from "@/lib/prompts/enrich";
 import { searchPages } from "@/lib/research-search";
-import { lookUpVerse, parseVerseRef, storedTranslation, versesOverlap, type VerseRef } from "./bible";
+import { parseVerseRef, versesOverlap, verseSource, type VerseRef } from "./bible";
 import { citedLines, fetchWikiquote, findOnPage, personName, similarity, words, type WikiPage } from "./wikiquote";
 import { findOnWeb, webLookupEnabled } from "./web";
 
@@ -14,6 +14,8 @@ const MAX_SAVED = 3;
 const MIN_SAVED_WORDS = 7;
 const MODEL_MS = 35_000;
 const LOOKUP_MS = 10_000;
+/** NLT and NIV verses cost one web search each. */
+const MAX_VERSE_SEARCHES = 5;
 const CHOOSE_MS = 15_000;
 /** A second try is only worth starting while it can still finish in time. */
 const RETRY_BEFORE_MS = 15_000;
@@ -25,7 +27,8 @@ export interface LookupInput {
   /** Everything this book has already been shown. */
   shown: { quote_text: string; source_title?: string | null }[];
 }
-export interface LookupResult { items: FoundQuote[]; usage: ClaudeUsage | null; dropped: { what: string; why: string }[] }
+/** `usage` and `searches` are our cost, for the log. The writer pays a flat price. */
+export interface LookupResult { items: FoundQuote[]; usage: ClaudeUsage; searches: number; dropped: { what: string; why: string }[] }
 export class UnreadableAnswerError extends Error {}
 
 /** Verses belong in a faith book only. A translation is set only for faith audiences. */
@@ -54,7 +57,8 @@ const typeOf = (source: string): string =>
 /**
  * The model only suggests. Saved sources are picked by number, verses by
  * reference, and famous quotes by person and remembered words; the wording
- * always comes from the saved source, the stored Bible or the fetched page.
+ * always comes from the saved source, the stored Bible, the search result or the
+ * fetched page.
  */
 export async function lookUpQuotes(input: LookupInput): Promise<LookupResult> {
   const started = Date.now();
@@ -72,8 +76,9 @@ export async function lookUpQuotes(input: LookupInput): Promise<LookupResult> {
 
   const dropped: LookupResult["dropped"] = [];
   const usage = { ...answer.usage };
+  let searches = 0;
   const [verses, quotes] = await Promise.all([
-    faith ? findVerses(list(picks.verses).slice(0, 8), input, dropped) : [],
+    faith ? findVerses(list(picks.verses).slice(0, 8), input, dropped, (count) => { searches = count; }) : [],
     findFamous(list(picks.quotes).slice(0, 12), picks.voices, faith ? 4 : 6, input, dropped, usage),
   ]);
   const fromSaved: FoundQuote[] = pickedEnrichments(list(picks.saved), saved).slice(0, MAX_SAVED)
@@ -91,7 +96,7 @@ export async function lookUpQuotes(input: LookupInput): Promise<LookupResult> {
       else items.push(next);
     }
   }
-  return { items, usage, dropped };
+  return { items, usage, searches, dropped };
 }
 
 /** Same words, or one is a piece of the other. */
@@ -100,21 +105,30 @@ export function sameQuote(a: string, b: string): boolean {
   return x.includes(y) || y.includes(x) || similarity(a, b) >= 0.8;
 }
 
-async function findVerses(picks: Record<string, unknown>[], input: LookupInput, dropped: LookupResult["dropped"]): Promise<FoundQuote[]> {
-  const translation = storedTranslation(input.translation);
+async function findVerses(picks: Record<string, unknown>[], input: LookupInput, dropped: LookupResult["dropped"], onSearches: (count: number) => void): Promise<FoundQuote[]> {
+  const source = verseSource(input.translation);
   const taken: VerseRef[] = input.shown.map((s) => parseVerseRef(s.source_title)).filter((r) => r !== null);
-  const out: FoundQuote[] = [];
+  const wanted: { ref: VerseRef; what: string; note: string }[] = [];
   for (const pick of picks) {
     const what = str(pick.reference);
     const ref = parseVerseRef(what);
     if (!ref) { dropped.push({ what, why: "not a verse reference" }); continue; }
     if (taken.some((t) => versesOverlap(t, ref))) { dropped.push({ what, why: "already shown in this book" }); continue; }
-    const verse = await lookUpVerse(ref, translation);
-    if (!verse) { dropped.push({ what, why: `no such passage in the ${translation}, too long, or starts mid-sentence` }); continue; }
+    if (!source.ready) { dropped.push({ what, why: `no web search available for the ${source.label}` }); continue; }
+    // Best fit comes first, so the cap costs the weakest suggestions.
+    if (source.searched && wanted.length >= MAX_VERSE_SEARCHES) { dropped.push({ what, why: "over the search limit" }); continue; }
     taken.push(ref);
-    out.push({ ...verse, source_type: "scripture", relevance_note: str(pick.relevance_note), saved: false });
+    wanted.push({ ref, what, note: str(pick.relevance_note) });
   }
-  return out;
+  const signal = AbortSignal.timeout(LOOKUP_MS);
+  const found = await Promise.all(wanted.map(async ({ ref, what, note }): Promise<FoundQuote | null> => {
+    const verse = await source.find(ref, signal);
+    if (verse) return { ...verse, source_type: "scripture", relevance_note: note, saved: false };
+    dropped.push({ what, why: source.searched ? `${source.label} wording not settled by the search` : `no such passage in the ${source.label}, too long, or starts mid-sentence` });
+    return null;
+  }));
+  if (source.searched) onSearches(wanted.length);
+  return found.filter((v) => v !== null);
 }
 
 // "|" separates names in the lookup address, so a name holding one is refused.
@@ -185,7 +199,7 @@ async function chooseFromPages(pages: WikiPage[], count: number, remembered: str
   if (!lines.length) return [];
   try {
     const { text, usage } = await askClaudeWithUsage(ENRICH_SYSTEM, choosePrompt({ ...input, count, lines }), { model: "fast", temperature: 0.2, maxTokens: 800, timeoutMs: CHOOSE_MS });
-    // The search is billed once, at the main model's rate. The small model costs
+    // One cost figure for the log, at the main model's rate. The small model costs
     // a third of that for input and output alike ($1/$5 against $3/$15).
     total.input_tokens += Math.ceil(usage.input_tokens / 3);
     total.output_tokens += Math.ceil(usage.output_tokens / 3);

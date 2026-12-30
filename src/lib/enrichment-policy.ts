@@ -42,8 +42,12 @@ export function isEnrichmentCandidate(candidate: EnrichmentCandidate): boolean {
 
 /** Require exact text and attribution from source-grounded, owned research. */
 export function isVerifiedEnrichment(candidate: EnrichmentCandidate, sources: EnrichmentSource[]): boolean {
-  if (!isEnrichmentCandidate(candidate)) return false;
-  return sources.some((source) => {
+  return !!sourceOf(candidate, sources);
+}
+
+function sourceOf(candidate: EnrichmentCandidate, sources: EnrichmentSource[]): EnrichmentSource | undefined {
+  if (!isEnrichmentCandidate(candidate)) return undefined;
+  return sources.find((source) => {
     let url: URL;
     try { url = new URL(source.source_url); } catch { return false; }
     return ["http:", "https:"].includes(url.protocol) && !!source.attribution
@@ -51,6 +55,11 @@ export function isVerifiedEnrichment(candidate: EnrichmentCandidate, sources: En
       && identity(candidate.source_author as string) === identity(source.attribution)
       && identity(candidate.source_title as string) === identity(source.source_title);
   });
+}
+
+/** Adds the page each quote was found on, so the screens can link to it. */
+export function withSourceUrl<T extends EnrichmentCandidate>(items: T[], sources: EnrichmentSource[]): (T & { source_url?: string })[] {
+  return items.map((item) => ({ ...item, source_url: sourceOf(item, sources)?.source_url }));
 }
 
 export interface PickedEnrichment {

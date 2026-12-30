@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   quotes: [] as Record<string, unknown>[], sourceRows: [] as Record<string, unknown>[], deletes: [] as string[], insertError: false,
 }));
 vi.mock("@/lib/auth", () => ({ requireAuth: async () => ({ user: { id: "user" } }) }));
-vi.mock("@/lib/ink", () => ({ checkInk: async () => ({ allowed: true }), recordInkUsage: mocks.bill }));
+vi.mock("@/lib/ink", () => ({ checkInk: async () => ({ allowed: true }), recordFlatInkUsage: mocks.bill }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: async () => ({ allowed: true }) }));
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/claude-lite", () => ({ askClaudeWithUsage: mocks.model, cleanJson: (text: string) => text }));
@@ -62,7 +62,7 @@ describe("enrichment server boundaries (mocked services)", () => {
   it("filters already-included cached suggestions without modifying stored rows", async () => {
     mocks.existing = [safe, unsafe];
     const response = await GET(new NextRequest("https://local.test/api/enrich?project_id=project"));
-    expect(await response.json()).toEqual({ chapter: [safe] }); expect(mocks.updates).toEqual([]);
+    expect(await response.json()).toEqual({ chapter: [{ ...safe, source_url: "https://example.org/research" }] }); expect(mocks.updates).toEqual([]);
     expect(mocks.filters).toContainEqual(["research_items", "user_id", "user"]);
     expect(mocks.filters).toContainEqual(["research_items", "project_id", "project"]);
   });
@@ -111,12 +111,19 @@ describe("enrichment server boundaries (mocked services)", () => {
     const back = await GET(new NextRequest("https://local.test/api/enrich?project_id=project"));
     expect((await back.json()).chapter).toHaveLength(1);
   });
-  it("charges only when there are quotes to show", async () => {
+  it("charges a flat 3 Ink once, and only when there are quotes to show", async () => {
     mocks.candidates = [];
     await POST(request("POST", { chapter_id: "chapter" }));
     expect(mocks.model).toHaveBeenCalled(); expect(mocks.bill).not.toHaveBeenCalled();
     mocks.candidates = [pick(1)];
-    await POST(request("POST", { chapter_id: "chapter" })); expect(mocks.bill).toHaveBeenCalledTimes(1);
+    await POST(request("POST", { chapter_id: "chapter" }));
+    expect(mocks.bill.mock.calls).toEqual([["user", "project", "enrich", "sonnet", 3]]);
+  });
+  it("keeps only the reference of an NLT verse the writer did not keep", async () => {
+    mocks.existing = [{ ...safe, id: "old", included: false, source_type: "scripture", quote_text: "Stand-in words for a verse.", source_author: "New Living Translation", source_title: "Isaiah 43:19 (NLT)" }];
+    await POST(request("POST", { chapter_id: "chapter" }));
+    expect(mocks.updates).toEqual([{ text: "Isaiah 43:19 (NLT)" }]);
+    expect(mocks.filters).toContainEqual(["research_items", "text", "Stand-in words for a verse."]);
   });
   it("uses a repeated number once and never offers a quote already shown in this book", async () => {
     mocks.candidates = [pick(1), pick(1)];

@@ -1,6 +1,6 @@
 import type { EnrichmentSource } from "@/lib/enrichment-policy";
 
-export const ENRICH_SYSTEM = `You are a research assistant with a librarian's care for sources. You suggest scripture, well-known quotes and saved findings that would deepen a chapter. Your suggestions are looked up before anyone sees them, and anything that cannot be confirmed is thrown away.`;
+export const ENRICH_SYSTEM = `You are a research assistant with a librarian's care for sources. You suggest scripture, well-known quotes and saved findings that would deepen a chapter. Your suggestions are looked up before anyone sees them, and anything that cannot be found is thrown away.`;
 
 interface ChapterFacts {
   title: string;
@@ -17,8 +17,8 @@ Audience: ${o.audience}`;
 /**
  * The model only SUGGESTS. It gives a number for a saved source, a reference
  * for a verse, and a person plus remembered words for a famous quote. The words
- * the writer sees are copied from the saved source, the stored Bible text or
- * the page where the quote was found (see lib/quote-lookup).
+ * the writer sees are copied from the saved source, the stored Bible text, the
+ * verse search or the page where the quote was found (see lib/quote-lookup).
  */
 export function enrichPrompt(o: ChapterFacts & {
   faith: boolean;

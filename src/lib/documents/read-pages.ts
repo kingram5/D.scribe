@@ -12,6 +12,8 @@ export interface PageWork {
   left: number[];
   /** A photo, already upright and small. A PDF's pages are drawn when they are needed. */
   photo?: Blob | null;
+  /** The writer turned this photo themselves, so it isn't checked. Degrees clockwise. */
+  turn?: number;
   /** When the first of its pages was first sent, so a photo that failed still lands where it was on the list. */
   since?: number;
 }
@@ -95,7 +97,7 @@ async function sendPage(projectId: string, fileName: string, work: PageWork, pag
     base64 = btoa(binary);
   }
   work.since ??= Date.now();
-  const body = JSON.stringify({ project_id: projectId, document_id: work.id, file_name: fileName, page, pages: work.pages, picture: base64, blank, waited_ms: Date.now() - work.since });
+  const body = JSON.stringify({ project_id: projectId, document_id: work.id, file_name: fileName, page, pages: work.pages, picture: base64, blank, waited_ms: Date.now() - work.since, turn: work.turn });
 
   let failed: PageResult = { message: "The connection dropped.", stop: true };
   // Safe to send twice: the server charges for a page once however often it is asked.

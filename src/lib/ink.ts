@@ -33,7 +33,7 @@ export type InkOperation =
   | "pr_final";
 
 /** Model names the meter understands: the legacy tiers plus the 5-series keys (ink_rates rows, 029). */
-export type InkModel = "fast" | "quality" | "sonnet5" | "opus55" | "fable51";
+export type InkModel = "fast" | "quality" | "sonnet5" | "sonnet56" | "opus55" | "fable51";
 
 // Flat vendor-cost rates for the non-token operations. Rough cost parity with
 // the 1-Ink-per-1000-token convention (1 Ink ≈ $0.006-0.009 of vendor spend):

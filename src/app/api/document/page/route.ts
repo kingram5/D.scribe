@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { askClaudeAboutPicture } from "@/lib/claude-lite";
+import { askAboutPicture, NEXT_MODELS, NEXT_RATES } from "@/lib/claude-next";
 import { PAGE_MAX_TOKENS, PAGE_REQUEST, PAGE_SYSTEM, parsePageAnswer } from "@/lib/documents/page-prompt";
 import { loadScan, pageState, savePage } from "@/lib/documents/save-page";
 import { INK_PER_PAGE, isPageList, isPageNumber, SCAN_LIMITS, scanOf } from "@/lib/documents/scan";
 import { documentRowId, tidyFileName } from "@/lib/documents/store";
+import { isTurn, straighten, TOP_EDGE_USD_PER_MTOK } from "@/lib/documents/straighten";
 import { byteLength, DOCUMENT_LIMITS, documentSegments, tidyDocumentText, TOO_LONG } from "@/lib/documents/text";
 import { releaseInkReservation, reserveInk, settleInkReservation } from "@/lib/ink";
 import { logger } from "@/lib/logger";
@@ -14,6 +15,8 @@ import { createServerClient } from "@/lib/supabase";
 // The reading must end well before the function does, so the Ink hold is always let go.
 export const maxDuration = 120;
 const READ_TIMEOUT_MS = 90_000;
+/** Page reading only: on real handwriting it made a third of the mistakes of the model the rest of the app uses. */
+const READER = "sonnet56";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const FILE_HASH = /^[0-9a-f]{64}$/;
@@ -47,10 +50,13 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ read: scan?.read ?? [], blank: scan?.blank ?? [], pages: scan?.pages ?? null });
 }
 
-// POST /api/document/page { project_id, document_id, file_name, page, pages, picture, blank?, waited_ms? }
+// POST /api/document/page { project_id, document_id, file_name, page, pages, picture, blank?, waited_ms?, turn? }
 // Reads the words on one photographed or scanned page and saves them in the
 // file's transcript. 1 Ink, taken only after the words are saved. The picture
 // is not kept.
+//
+// turn: the writer turned the picture this many degrees. Without it we work out
+// which way up the page is ourselves. Either way it is free.
 //
 // document_id is the sha-256 of the file the writer picked, so the same page of
 // the same file is always the same page here: a retry, a double tap or a reload
@@ -111,7 +117,12 @@ export async function POST(req: NextRequest) {
 
   let charge = false;
   try {
-    const answer = await askClaudeAboutPicture(PAGE_SYSTEM, picture, PAGE_REQUEST, { model: "quality", maxTokens: PAGE_MAX_TOKENS, timeoutMs: READ_TIMEOUT_MS });
+    const upright = await straighten(picture, isTurn(body.turn) ? body.turn : undefined);
+    if (upright.problem) logger.warn("document page: read without straightening", { route, userId: user.id, meta: { problem: upright.problem } });
+    const answer = await askAboutPicture(upright.picture, PAGE_REQUEST, { model: NEXT_MODELS[READER], system: PAGE_SYSTEM, maxTokens: PAGE_MAX_TOKENS, timeoutMs: READ_TIMEOUT_MS });
+    const usd = (answer.usage.input_tokens * NEXT_RATES[READER].in + answer.usage.output_tokens * NEXT_RATES[READER].out
+      + (upright.check?.input_tokens ?? 0) * TOP_EDGE_USD_PER_MTOK.in + (upright.check?.output_tokens ?? 0) * TOP_EDGE_USD_PER_MTOK.out) / 1_000_000;
+    logger.info("document page: read", { route, userId: user.id, meta: { usd: Number(usd.toFixed(5)), turned: upright.turned, stop: answer.stopReason } });
     const read = parsePageAnswer(answer.text, answer.stopReason);
     if (read.kind === "cut_off") return fail("There is too much writing on this page to read in one go. Take it as two photos and add those. You weren't charged.", 422);
     if (read.kind === "no_answer") return fail("We couldn't read this page. You weren't charged.", 422);
@@ -124,7 +135,7 @@ export async function POST(req: NextRequest) {
 
     // The words are safe. Only now is the page charged for, and only by the request that saved it.
     try {
-      await settleInkReservation(ink.reservationId!, project_id, "read_page", "quality", answer.usage, INK_PER_PAGE);
+      await settleInkReservation(ink.reservationId!, project_id, "read_page", READER, answer.usage, INK_PER_PAGE);
       charge = true;
     } catch (error) {
       logger.error("document page: saved but not charged", { route, userId: user.id, error });

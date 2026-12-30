@@ -32,6 +32,9 @@ interface IntakeGridProps {
   /** PDFs with pages that are mostly a picture but carry text, by file name. */
   textPages: Record<string, { pages: number[]; uncheckedFrom?: number; canRead: boolean; reading: boolean }>;
   onSwitchTextPages: (file: File) => void;
+  /** A small look at each photo, by file name, turned the way the writer turned it. */
+  photoViews: Record<string, { url: string; turn: number }>;
+  onTurnPhoto: (file: File) => void;
   uploading: boolean;
   uploadPercent?: Record<string, number>;
   uploadError?: Record<string, string>;
@@ -107,6 +110,13 @@ const serifH3: React.CSSProperties = {
   letterSpacing: "-0.01em",
   margin: "14px 0 8px",
   textWrap: "balance" as never,
+};
+
+const linkButton: React.CSSProperties = {
+  minHeight: 44, padding: "0 6px 0 0",
+  background: "none", border: "none", cursor: "pointer",
+  color: "#A05526", fontSize: 12, fontWeight: 600,
+  fontFamily: "var(--font-manrope), sans-serif",
 };
 
 export default function IntakeGrid(p: IntakeGridProps) {
@@ -527,21 +537,26 @@ export default function IntakeGrid(p: IntakeGridProps) {
                       {textPages.button}
                     </button>
                   )}
-                  {removable && (
-                    <button
-                      type="button"
-                      aria-label={`Remove ${name}`}
-                      onClick={() => p.onRemoveFile(file)}
-                      style={{
-                        minHeight: 44, padding: "0 6px 0 0",
-                        background: "none", border: "none", cursor: "pointer",
-                        color: "#A05526", fontSize: 12, fontWeight: 600,
-                        fontFamily: "var(--font-manrope), sans-serif",
-                      }}
-                    >
-                      Remove
-                    </button>
-                  )}
+                  <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                    {p.photoViews[name] && (
+                      // eslint-disable-next-line @next/next/no-img-element -- a picture still on the writer's own device
+                      <img src={p.photoViews[name].url} alt="" style={{
+                        width: 72, height: 72, margin: "8px 0 4px", objectFit: "contain", flexShrink: 0,
+                        background: "rgba(44,36,25,0.05)", borderRadius: 4,
+                        transform: `rotate(${p.photoViews[name].turn}deg)`,
+                      }} />
+                    )}
+                    {removable && p.photoViews[name] && (
+                      <button type="button" aria-label={`Turn ${name}`} onClick={() => p.onTurnPhoto(file)} style={linkButton}>
+                        Turn
+                      </button>
+                    )}
+                    {removable && (
+                      <button type="button" aria-label={`Remove ${name}`} onClick={() => p.onRemoveFile(file)} style={linkButton}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}

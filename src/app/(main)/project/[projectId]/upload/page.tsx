@@ -161,6 +161,8 @@ export default function UploadPage() {
             pageCounts={engine.pageCounts}
             textPages={engine.textPages}
             onSwitchTextPages={engine.switchTextPages}
+            photoViews={engine.photoViews}
+            onTurnPhoto={engine.turnPhoto}
             sentFiles={engine.sent}
             onRemoveFile={engine.removeFile}
             uploading={engine.uploading}

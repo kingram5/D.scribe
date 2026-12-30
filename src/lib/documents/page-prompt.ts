@@ -3,7 +3,8 @@
  * No imports: the accuracy check runs this same file outside the app.
  */
 
-export const PAGE_MAX_TOKENS = 4000;
+/** The model thinks before it copies, and that counts too. A page crammed with writing is about 3,000. */
+export const PAGE_MAX_TOKENS = 10_000;
 
 export const PAGE_SYSTEM = `You copy the words on a photographed or scanned page into plain text. An author will check your copy against the page, so a wrong word that looks right does more harm than a gap.
 

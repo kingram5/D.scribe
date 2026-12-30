@@ -109,6 +109,10 @@ export function useUploadEngine(projectId: string) {
   const otherWay = useRef(new Map<File, Way>());
   const [textPages, setTextPages] = useState<Record<string, TextPagesNote>>({});
   const [pageCounts, setPageCounts] = useState<Record<string, { left: number; total: number }>>({});
+  /** A small look at each photo, so a sideways one can be turned before it is read. */
+  const [photoViews, setPhotoViews] = useState<Record<string, { url: string; turn: number }>>({});
+  const photoUrls = useRef(new Set<string>());
+  useEffect(() => { const urls = photoUrls.current; return () => urls.forEach((u) => URL.revokeObjectURL(u)); }, []);
   const busy = useRef(false);
   const usedNames = useRef(new Set<string>());
   const [readingFile, setReadingFile] = useState<string | null>(null);
@@ -326,7 +330,8 @@ export function useUploadEngine(projectId: string) {
         const pictures = scan ?? textPictures?.scan;
         let work: Awaited<ReturnType<typeof pageWork>> | null = null;
         if (pictures) {
-          const twice = [...scans.current.values()].some((w) => w.id === pictures.id);
+          const listed = [...scans.current.values(), ...[...otherWay.current.values()].flatMap((w) => ("work" in w ? [w.work] : []))];
+          const twice = listed.some((w) => w.id === pictures.id);
           work = twice ? null : await pageWork(projectId, pictures, photo).catch(() => { throw new DocumentError("not_checked"); });
           if (!work?.left.length) {
             setFileNotes((prev) => [...prev, twice ? `${short(file.name)} is already on your list.` : alreadyMessage(file.name)]);
@@ -334,10 +339,17 @@ export function useUploadEngine(projectId: string) {
           }
         }
         if (work && (scan || work.kept)) {
-          scans.current.set(named, { ...work, parts: (scan ?? pictures)!.parts });
+          // The typed pages that go with the pictures: those settled when it was first saved, if it was.
+          const split = [scan, textPictures?.scan].find((s) => s?.pages.length === work!.pages.length) ?? pictures!;
+          scans.current.set(named, { ...work, parts: split.parts });
           setPageCounts((prev) => ({ ...prev, [named.name]: { left: work!.left.length, total: work!.pages.length } }));
         } else {
           documents.current.set(named, { id: crypto.randomUUID(), text });
+        }
+        if (photo) {
+          const url = URL.createObjectURL(photo);
+          photoUrls.current.add(url);
+          setPhotoViews((prev) => ({ ...prev, [named.name]: { url, turn: 0 } }));
         }
         if (textPictures && !work?.kept) {
           const { scan: read, pages, uncheckedFrom } = textPictures;
@@ -354,6 +366,14 @@ export function useUploadEngine(projectId: string) {
     }
     setReadingFile(null);
   }, [projectId]);
+
+  const turnPhoto = useCallback((file: File) => {
+    const work = scans.current.get(file);
+    if (!work) return;
+    const turn = ((work.turn ?? 0) + 90) % 360;
+    work.turn = turn;
+    setPhotoViews((prev) => ({ ...prev, [file.name]: { ...prev[file.name], turn } }));
+  }, []);
 
   /** Read a file's text-carrying pictures as pictures, or go back to their text. */
   const switchTextPages = useCallback((file: File) => {
@@ -384,6 +404,7 @@ export function useUploadEngine(projectId: string) {
     const without = <T,>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== file.name));
     setPageCounts(without);
     setTextPages(without);
+    setPhotoViews(without);
     setProgress(without);
     setUploadError(without);
   }, []);
@@ -642,6 +663,8 @@ export function useUploadEngine(projectId: string) {
     pageCounts,
     textPages,
     switchTextPages,
+    photoViews,
+    turnPhoto,
     pagesToRead,
     uploading,
     progress,

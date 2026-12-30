@@ -220,7 +220,7 @@ export function settleWording(pages: FetchedPage[], ref: VerseRef, code: Searche
     const plausible = (opens.length ? opens : whole.filter((r) => overlap(r, stored) >= LOOSE_MATCH)).sort((a, b) => fit(b) - fit(a) || b.length - a.length);
     // Where other translations share the page, readings that differ settle nothing.
     const differ = plausible.some((a) => plausible.some((b) => !joined(a).includes(joined(b)) && !joined(b).includes(joined(a))));
-    const best = !opens.length && !onlyNames(page.title, code) && differ ? undefined : plausible[0];
+    const best = !onlyNames(page.title, code) && differ ? undefined : plausible[0];
     return best ? [{ text: best, host: hostOf(page.url), own: !!trusted(page, ref, code, best) }] : [];
   });
   const agree = (a: string, b: string) => joined(a) === joined(b);

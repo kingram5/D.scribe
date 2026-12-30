@@ -81,6 +81,11 @@ describe("reading a verse off search results", () => {
     expect(settle(page(`Isaiah 43:19 NASB1995;NLT - ${other} - Bible Gateway`, body(OTHER, WORDS), bg))).toBeNull();
     expect(settle(page(`Isaiah 43:19 NLT;AMP - ${start} - Bible Gateway`, body(OTHER, WORDS), bg))).toBeNull();
   });
+  it("settles nothing when two translations open alike and both sit under our label", () => {
+    const twin = WORDS.split(" ").slice(0, 8).join(" ") + " " + OTHER.split(" ").slice(8).join(" ");
+    const start = WORDS.split(" ").slice(0, 7).join(" ");
+    for (const [a, b] of [[WORDS, twin], [twin, WORDS]]) expect(settle(page(`Isaiah 43:19 NLT;NIV - ${start} - Bible Gateway`, `# Isaiah 43:19 New Living Translation\n\n19 ${a}\n\n[Read full chapter](x)\n\n# Isaiah 43:19 New Living Translation\n\n19 ${b}`, "https://www.biblegateway.com/passage/"))).toBeNull();
+  });
   it("keeps a loose translation when the title quotes how it opens", () => {
     const romans = parseVerseRef("Romans 12:2")!;
     const nlt = "Don\u2019t copy the behavior and customs of this world, but let God transform you into a new person by changing the way you think. Then you will learn to know God\u2019s will for you, which is good and pleasing and perfect.";

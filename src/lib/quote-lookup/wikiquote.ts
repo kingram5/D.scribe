@@ -54,7 +54,7 @@ export function parseWikiquote(title: string, wikitext: string): WikiPage {
     const heading = [...path].reverse().find((h) => !GENERIC_HEADING.test(h));
     // A note only counts as a citation when it carries a year or a page. Others
     // are remarks or translations. With no work named at all, a year is a must.
-    const cite = cited.find((n) => /\d/.test(n) && !/^(?:variant|compare|cf\b|see\b|note\b|context|translation|original)/i.test(n));
+    const cite = cited.find((n) => /\d|^(?:ch|chapter|act|book|bk|vol|part)\b/i.test(n) &&!/^(?:variant|compare|cf\b|see\b|note\b|context|translation|original)/i.test(n));
     const source = heading ? [heading, cite].filter(Boolean).join(", ") : cite && /\b1\d{3}\b|\b20\d{2}\b/.test(cite) ? cite : "";
     if (!source) return; // no citation, no quote
     page.good.push({ text, source, section: path.join(" > ") });

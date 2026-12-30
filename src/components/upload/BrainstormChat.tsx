@@ -2717,6 +2717,7 @@ export default function BrainstormChat({ projectId, onComplete, onBack, triggerF
                 {ex.q}
               </p>
             )}
+            {ex.q && <ScriptureCredits text={ex.q} color="rgba(249,247,242,0.6)" note />}
             {ex.a && (
               <p style={{
                 fontFamily: "var(--font-lora), serif",

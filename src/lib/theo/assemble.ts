@@ -16,7 +16,7 @@
 import type { BrainstormMessage } from "@/lib/brainstorm-session";
 import { buildBriefingBlock, type BriefingInput, type SessionHandoff } from "@/lib/brainstorm-briefing";
 import { THEO_GENERIC_OPENER, THEO_SYSTEM_PROMPT } from "@/lib/theo/craft";
-import { VERSE_TOO_SOON_NOTE, verseIsTooSoon } from "@/lib/quote-lookup/verse-tags";
+import { VERSE_TOO_SOON_NOTE, verseIsTooSoon, withVerseTags } from "@/lib/quote-lookup/verse-tags";
 import { ledgerGaps } from "@/lib/theo/ingredients";
 import {
   INIT_PING, askedQuestions, authorTurns, buildNotesBlock, callbackAllowed, computePacing,
@@ -130,7 +130,7 @@ export function assembleTheoTurn(input: AssembleInput): AssembledTurn {
     role: m.role,
     content: i === lastUserIdx && privateBlock
       ? [{ type: "text" as const, text: m.content }, { type: "text" as const, text: privateBlock }]
-      : m.content,
+      : m.role === "assistant" ? withVerseTags(m.content) : m.content,
   }));
 
   return {

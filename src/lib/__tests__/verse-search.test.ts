@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseVerseRef, verseSource } from "../quote-lookup/bible";
 import { placeVerses } from "../quote-lookup/chapter-verses";
 import { settleWording } from "../quote-lookup/verse-search";
-import { verseFilter, verseIsTooSoon, verseRule } from "../quote-lookup/verse-tags";
+import { verseFilter, verseIsTooSoon, verseRule, withVerseTags } from "../quote-lookup/verse-tags";
 import { needsWordingNote, scriptureCredits } from "../quote-notes";
 
 // Stand-in wording only: public-domain or made-up lines wearing the label. No
@@ -105,6 +105,17 @@ describe("scripture in the interview", () => {
   });
   it("never shows a broken tag", async () => {
     expect(await run(verseFilter("NLT", source(found)), 'Look. <verse ref="Isaiah', 4)).toBe("Look. ");
+    expect(await run(verseFilter("NLT", source(found)), "Look. <verse Isaiah 43:19/> Where were you?", 4)).toBe("Look.  Where were you?");
+  });
+  it.each(["<verse ref='Isaiah 43:19'/>", '<verse ref="Isaiah 43:19">', '<verse ref="Isaiah 43:19" version="NLT"/>', '<verse ref="Isaiah 43:19"></verse>'])("reads a tag written a little differently: %s", async (tag) => {
+    expect(await run(verseFilter("NLT", source(found)), `Look. ${tag} Where were you?`, 5)).toBe(`Look. \u201c${WORDS}\u201d (Isaiah 43:19, NLT). Where were you?`);
+  });
+  it("still names a real verse whose stored words start mid-sentence", async () => {
+    expect(await run(verseFilter("NLT", source(null)), 'Look. <verse ref="Luke 13:11"/>', 5)).toBe("Look. Luke 13:11.");
+  });
+  it("shows him his own earlier turns with the tag, not the words", () => {
+    expect(withVerseTags(`One. \u201c${WORDS}\u201d (Isaiah 43:19, NLT). Where were you?`)).toBe('One. <verse ref="Isaiah 43:19"/> Where were you?');
+    expect(withVerseTags("You said \u201cI waited.\u201d Why?")).toBe("You said \u201cI waited.\u201d Why?");
   });
   it("looks up at most three verses in a turn", async () => {
     const s = source(found);

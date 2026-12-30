@@ -108,6 +108,9 @@ async function searchedVerse(ref: VerseRef, code: SearchedTranslation, signal: A
   };
 }
 
+/** True for any real passage, even one whose words can't stand alone. */
+export const passageExists = async (ref: VerseRef): Promise<boolean> => !!(await storedWords(ref, "BSB"));
+
 /** The passage verse by verse, or null when it is too long or not in this text. */
 async function storedWords(ref: VerseRef, translation: StoredTranslation): Promise<string[] | null> {
   if (!BY_ID.has(ref.book) || ref.to - ref.from + 1 > MAX_VERSES) return null;

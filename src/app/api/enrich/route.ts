@@ -8,7 +8,8 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { lookUpQuotes, UnreadableAnswerError } from "@/lib/quote-lookup";
 import { isLookupRow, LOOKUP_THEME } from "@/lib/research-corpus";
 
-export const maxDuration = 60;
+// Worst case: 15 s then a 35 s retry, 10 s of lookups, 15 s to choose.
+export const maxDuration = 90;
 
 // GET /api/enrich?project_id=xxx — read existing enrichments for all chapters in a project
 export async function GET(req: NextRequest) {

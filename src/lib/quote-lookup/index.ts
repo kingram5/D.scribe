@@ -1,10 +1,11 @@
 import { askClaudeWithUsage, cleanJson, type ClaudeUsage } from "@/lib/claude-lite";
 import { SCRIPTURE_AUDIENCES } from "@/lib/audience-profiles";
 import { hasPropagandaAttribution, isEnrichmentCandidate, pickedEnrichments, type EnrichmentSource, type PickedEnrichment } from "@/lib/enrichment-policy";
-import { ENRICH_SYSTEM, enrichPrompt } from "@/lib/prompts/enrich";
+import { logger } from "@/lib/logger";
+import { choosePrompt, ENRICH_SYSTEM, enrichPrompt } from "@/lib/prompts/enrich";
 import { searchPages } from "@/lib/research-search";
 import { lookUpVerse, parseVerseRef, storedTranslation, versesOverlap, type VerseRef } from "./bible";
-import { fetchWikiquote, findOnPage, similarity, words, type WikiPage } from "./wikiquote";
+import { citedLines, fetchWikiquote, findOnPage, personName, similarity, words, type WikiPage } from "./wikiquote";
 import { findOnWeb, webLookupEnabled } from "./web";
 
 export const MAX_NEW_QUOTES = 8;
@@ -13,6 +14,7 @@ const MAX_SAVED = 3;
 const MIN_SAVED_WORDS = 7;
 const MODEL_MS = 35_000;
 const LOOKUP_MS = 10_000;
+const CHOOSE_MS = 15_000;
 /** A second try is only worth starting while it can still finish in time. */
 const RETRY_BEFORE_MS = 15_000;
 
@@ -47,7 +49,7 @@ function parseAnswer(text: string): Record<string, unknown> | null {
 
 const typeOf = (source: string): string =>
   /\b(?:speech|address|sermon|lecture|remarks|inaugural|commencement|talk at)\b/i.test(source) ? "speech"
-    : /\b(?:interview|article|essay|magazine|journal|times|newspaper)\b/i.test(source) ? "article" : "book";
+    : /\b(?:interview|article|essay|magazine|journal|newspaper)\b/i.test(source) ? "article" : "book";
 
 /**
  * The model only suggests. Saved sources are picked by number, verses by
@@ -69,9 +71,10 @@ export async function lookUpQuotes(input: LookupInput): Promise<LookupResult> {
   if (!picks) throw new UnreadableAnswerError("Couldn't read the quote results. Please try again.");
 
   const dropped: LookupResult["dropped"] = [];
+  const usage = { ...answer.usage };
   const [verses, quotes] = await Promise.all([
     faith ? findVerses(list(picks.verses).slice(0, 8), input, dropped) : [],
-    findFamous(list(picks.quotes).slice(0, 14), input, dropped),
+    findFamous(list(picks.quotes).slice(0, 12), picks.voices, faith ? 4 : 6, input, dropped, usage),
   ]);
   const fromSaved: FoundQuote[] = pickedEnrichments(list(picks.saved), saved).slice(0, MAX_SAVED)
     .map((q) => ({ ...q, source_url: saved.find((s) => s.text === q.quote_text)?.source_url ?? "", saved: true }));
@@ -88,7 +91,7 @@ export async function lookUpQuotes(input: LookupInput): Promise<LookupResult> {
       else items.push(next);
     }
   }
-  return { items, usage: answer.usage, dropped };
+  return { items, usage, dropped };
 }
 
 /** Same words, or one is a piece of the other. */
@@ -114,14 +117,18 @@ async function findVerses(picks: Record<string, unknown>[], input: LookupInput, 
   return out;
 }
 
-async function findFamous(picks: Record<string, unknown>[], input: LookupInput, dropped: LookupResult["dropped"]): Promise<FoundQuote[]> {
+// "|" separates names in the lookup address, so a name holding one is refused.
+const usableName = (name: string): boolean => name.length >= 2 && name.length <= 80 && !/[|#<>[\]{}]/.test(name) && !hasPropagandaAttribution({ source_author: name });
+
+/** `want` is how many famous quotes this chapter should end up with. */
+async function findFamous(picks: Record<string, unknown>[], voices: unknown, want: number, input: LookupInput, dropped: LookupResult["dropped"], usage: ClaudeUsage): Promise<FoundQuote[]> {
   const asked = picks.map((p) => ({ text: str(p.quote), author: str(p.author), note: str(p.relevance_note) }))
-    // "|" separates names in the lookup address, so a name holding one is refused.
-    .filter((p) => p.text && p.author && p.author.length <= 80 && !/[|#<>[\]{}]/.test(p.author) && !hasPropagandaAttribution({ source_author: p.author }));
-  if (!asked.length) return [];
+    .filter((p) => p.text && usableName(p.author));
+  const others = (Array.isArray(voices) ? voices : []).map(str).filter(usableName).slice(0, 8);
+  const names = [...new Set([...asked.map((p) => p.author), ...others])];
+  if (!names.length) return [];
 
   const signal = AbortSignal.timeout(LOOKUP_MS);
-  const names = [...new Set(asked.map((p) => p.author))];
   const groups: string[][] = [];
   for (let i = 0; i < names.length; i += 5) groups.push(names.slice(i, i + 5));
   const pages = new Map<string, WikiPage>();
@@ -140,7 +147,7 @@ async function findFamous(picks: Record<string, unknown>[], input: LookupInput, 
     if (!page) return drop(failed.has(p.author) ? "lookup too slow or unavailable" : "no Wikiquote page for this person");
     const verdict = findOnPage(p.text, page);
     if (verdict.ok) {
-      return { quote_text: verdict.quote_text, source_author: page.title.replace(/\s*\(.*?\)$/, ""), source_title: verdict.source, source_url: page.url, source_type: typeOf(verdict.source), relevance_note: p.note, saved: false };
+      return { quote_text: verdict.quote_text, source_author: personName(page), source_title: verdict.source, source_url: page.url, source_type: typeOf(verdict.source), relevance_note: p.note, saved: false };
     }
     // Known-bad quotes stop here. Only the unknown ones get a web search.
     if (verdict.reason !== "not on the page" || webLeft <= 0) return drop(verdict.reason);
@@ -152,16 +159,47 @@ async function findFamous(picks: Record<string, unknown>[], input: LookupInput, 
       new Promise<[]>((done) => signal.addEventListener("abort", () => done([]), { once: true })),
     ]);
     const hit = findOnWeb(p.text, p.author, results);
-    return hit ? { ...hit, source_author: page.title.replace(/\s*\(.*?\)$/, ""), source_type: typeOf(hit.source_title), relevance_note: p.note, saved: false } : drop("not found on a page we trust");
+    return hit ? { ...hit, source_author: personName(page), source_type: typeOf(hit.source_title), relevance_note: p.note, saved: false } : drop("not found on a page we trust");
   }));
 
   // Two suggestions can land on the same passage, and one voice should not fill the list.
   const out: FoundQuote[] = [];
-  for (const q of found) {
-    if (!q) continue;
-    if (out.some((o) => sameQuote(o.quote_text, q.quote_text))) continue;
-    if (out.filter((o) => o.source_author === q.source_author).length >= 2) { dropped.push({ what: q.quote_text, why: "already two from this person" }); continue; }
-    out.push(q);
-  }
+  const add = (q: FoundQuote | null) => {
+    if (!q || [...input.shown, ...out].some((o) => sameQuote(o.quote_text, q.quote_text))) return;
+    if (out.filter((o) => o.source_author === q.source_author).length >= 2) dropped.push({ what: q.quote_text, why: "already two from this person" });
+    else out.push(q);
+  };
+  found.forEach(add);
+  if (out.length < want) (await chooseFromPages([...new Set(pages.values())], want - out.length, asked.map((p) => p.text), input, out, usage)).forEach(add);
   return out;
+}
+
+/**
+ * Remembered quotes are often the misquoted ones, so many fail the check. Top up
+ * from cited lines on the pages we already hold, picked by number with the
+ * small model. If it fails or is slow, the writer still gets what was confirmed.
+ */
+async function chooseFromPages(pages: WikiPage[], count: number, remembered: string[], input: LookupInput, have: FoundQuote[], total: ClaudeUsage): Promise<FoundQuote[]> {
+  const about = [input.title, input.summary, ...input.keyPoints, ...remembered].join(" ");
+  const lines = citedLines(pages, about).filter((l) => ![...input.shown, ...have].some((s) => sameQuote(s.quote_text, l.text)));
+  if (!lines.length) return [];
+  try {
+    const { text, usage } = await askClaudeWithUsage(ENRICH_SYSTEM, choosePrompt({ ...input, count, lines }), { model: "fast", temperature: 0.2, maxTokens: 800, timeoutMs: CHOOSE_MS });
+    // The search is billed once, at the main model's rate. The small model costs
+    // a third of that for input and output alike ($1/$5 against $3/$15).
+    total.input_tokens += Math.ceil(usage.input_tokens / 3);
+    total.output_tokens += Math.ceil(usage.output_tokens / 3);
+    const picks = list(JSON.parse(cleanJson(text)));
+    const used = new Set<number>();
+    return picks.flatMap((pick): FoundQuote[] => {
+      const n = Number(pick.line);
+      const line = Number.isInteger(n) ? lines[n - 1] : undefined;
+      if (!line || used.has(n)) return [];
+      used.add(n);
+      return [{ quote_text: line.text, source_author: line.author, source_title: line.source, source_url: line.url, source_type: typeOf(line.source), relevance_note: str(pick.relevance_note), saved: false }];
+    }).slice(0, count);
+  } catch (error) {
+    logger.error("Choosing from cited lines failed", { route: "/api/enrich", error });
+    return [];
+  }
 }

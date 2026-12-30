@@ -7,6 +7,8 @@
  * may serve them, so a book set to one of those gets the BSB, labelled BSB.
  * Rebuild the data with scripts/build-bible-data.mjs.
  */
+import { trimOuterQuotes } from "./wikiquote";
+
 const BOOKS: [id: string, name: string, slug: string, aliases: string][] = [
   ["GEN", "Genesis", "genesis", "gen"], ["EXO", "Exodus", "exodus", "ex exod"], ["LEV", "Leviticus", "leviticus", "lev"],
   ["NUM", "Numbers", "numbers", "num"], ["DEU", "Deuteronomy", "deuteronomy", "deut dt"], ["JOS", "Joshua", "joshua", "josh"],
@@ -78,7 +80,7 @@ export async function lookUpVerse(ref: VerseRef, translation: StoredTranslation)
   const { dir, name } = TEXTS[translation];
   const range = ref.to > ref.from ? `${ref.from}-${ref.to}` : `${ref.from}`;
   return {
-    quote_text: verses.join(" "),
+    quote_text: trimOuterQuotes(verses.join(" ")),
     source_author: name,
     source_title: `${book[1]} ${ref.chapter}:${range} (${translation})`,
     source_url: `https://biblehub.com/${dir}/${book[2]}/${ref.chapter}.htm`,

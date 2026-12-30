@@ -28,7 +28,8 @@ function stripMarkup(raw: string): string {
     .replace(/\s+/g, " ").trim();
 }
 const dropTemplates = (raw: string): string => {
-  let s = raw;
+  // {{w|Page|shown}} is only a link to Wikipedia, so its words are kept.
+  let s = raw.replace(/\{\{w\|(?:[^{}|]*\|)?([^{}|]*)\}\}/gi, "$1");
   for (let i = 0; i < 4 && s.includes("{{"); i++) s = s.replace(/\{\{[^{}]*\}\}/g, "");
   return s;
 };
@@ -50,14 +51,16 @@ export function parseWikiquote(title: string, wikitext: string): WikiPage {
     if (path.some((h) => BAD_SECTION.test(h)) || cited.some((n) => BAD_NOTE.test(n))) { page.rejected.push(text); return; }
     // A template inside the quote may hold some of its words, so the text we
     // are left with might not be what was said.
-    if (/\{\{/.test(raw)) return;
+    if (/\{\{(?!w\|)/i.test(raw)) return;
     const heading = [...path].reverse().find((h) => !GENERIC_HEADING.test(h));
     // A note only counts as a citation when it carries a year or a page. Others
     // are remarks or translations. With no work named at all, a year is a must.
-    const cite = cited.find((n) => /\d|^(?:ch|chapter|act|book|bk|vol|part)\b/i.test(n) &&!/^(?:variant|compare|cf\b|see\b|note\b|context|translation|original)/i.test(n));
+    const cite = cited.find((n) => /\d|^(?:ch|chapter|act|book|bk|vol|part)\b/i.test(n) && !/^(?:variant|compare|cf\b|see\b|note\b|context|translation|original)/i.test(n));
     const source = heading ? [heading, cite].filter(Boolean).join(", ") : cite && /\b1\d{3}\b|\b20\d{2}\b/.test(cite) ? cite : "";
     if (!source) return; // no citation, no quote
-    page.good.push({ text, source, section: path.join(" > ") });
+    // Some pages put the date after the words: "... (16 October 1939)".
+    const dated = text.match(/^(.*[.!?"\u201d])\s*\(([^()]*\b\d{4})\)$/);
+    page.good.push({ text: dated ? dated[1] : text, source: dated ? `${source}, ${dated[2]}` : source, section: path.join(" > ") });
   };
 
   for (const line of wikitext.split("\n")) {
@@ -149,8 +152,50 @@ export function findOnPage(proposed: string, page: WikiPage): WikiVerdict {
     }
   }
   if (!best) return { ok: false, reason: "not on the page" };
-  return { ok: true, quote_text: best.text.replace(/^["\u201c](.*)["\u201d]$/, "$1"), source: shorten(best.source) };
+  return { ok: true, quote_text: trimOuterQuotes(best.text), source: shorten(best.source) };
 }
+
+/**
+ * The page and the book add their own quotation marks, so drop a pair that wraps
+ * the whole text, or half a pair left when a speech runs past the excerpt.
+ */
+export function trimOuterQuotes(text: string): string {
+  const inner = text.replace(/^["\u201c]([^"\u201c\u201d]*)["\u201d]$/, "$1");
+  if (inner !== text) return inner;
+  const opens = (text.match(/\u201c/g) ?? []).length, closes = (text.match(/\u201d/g) ?? []).length;
+  if (opens === closes + 1 && text.startsWith("\u201c")) return text.slice(1);
+  if (closes === opens + 1 && text.endsWith("\u201d")) return text.slice(0, -1);
+  return text;
+}
+
+const COMMON = new Set("about after again also been before being both cannot could does doing down each even ever every from have having here into itself just like made make many more most much must never only other over said same should some such than that their them then there these they thing things this those through upon very want what when where which while whom will with without would your yours".split(" "));
+/** Meaningful words, cut short so "trust", "trusted" and "trusting" meet. */
+const stems = (text: string): Set<string> => new Set(words(text).filter((w) => w.length >= 4 && !COMMON.has(w)).map((w) => w.slice(0, 5)));
+
+export interface CitedLine { text: string; author: string; source: string; url: string }
+
+/** Short cited lines from these pages that share the chapter's subject, closest first per person. */
+export function citedLines(pages: Iterable<WikiPage>, about: string, perPerson = 8, max = 60): CitedLine[] {
+  const subject = stems(about);
+  const perPage: CitedLine[][] = [];
+  for (const page of pages) {
+    const ranked = page.good
+      .map((entry) => ({ entry, n: words(entry.text).length, score: [...stems(entry.text)].filter((s) => subject.has(s)).length }))
+      // Whole entries only: no cuts, no reported dialogue, English, and readable at a glance.
+      .filter(({ entry, n, score }) => score > 0 && n >= 7 && n <= 50 && !/\[|\]|\.\.\.|\u2026|["\u201c\u201d]/.test(entry.text)
+        && (entry.text.match(/\b(?:the|and|of|to|is|are|in|that|you|we)\b/gi) ?? []).length >= 2
+        && !page.rejected.some((r) => similarity(entry.text, r) >= 0.7))
+      .sort((a, b) => b.score - a.score || a.n - b.n)
+      .slice(0, perPerson);
+    perPage.push(ranked.map(({ entry }) => ({ text: entry.text, author: personName(page), source: shorten(entry.source), url: page.url })));
+  }
+  // One from each person in turn, so the cap never shuts out whoever came last.
+  const out: CitedLine[] = [];
+  for (let i = 0; i < perPerson; i++) for (const lines of perPage) if (lines[i]) out.push(lines[i]);
+  return out.slice(0, max);
+}
+
+export const personName = (page: WikiPage): string => page.title.replace(/\s*\(.*?\)$/, "");
 
 function shorten(source: string): string {
   const s = source.replace(/\s+/g, " ").replace(/[\s.;,]+$/, "");

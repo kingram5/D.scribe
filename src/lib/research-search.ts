@@ -17,7 +17,7 @@ export function searchProvider(): string {
   return (process.env.SEARCH_API_PROVIDER || "tavily").toLowerCase();
 }
 
-async function searchTavily(query: string): Promise<FetchedPage[]> {
+async function searchTavily(query: string, domains?: string[]): Promise<FetchedPage[]> {
   const res = await fetch("https://api.tavily.com/search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -27,6 +27,7 @@ async function searchTavily(query: string): Promise<FetchedPage[]> {
       search_depth: "basic",
       include_raw_content: true,
       max_results: 3,
+      ...(domains?.length ? { include_domains: domains } : {}),
     }),
   });
   if (!res.ok) return [];
@@ -77,10 +78,11 @@ async function searchBrave(query: string): Promise<FetchedPage[]> {
   return pages;
 }
 
-export async function searchPages(query: string): Promise<FetchedPage[]> {
+/** `domains` limits the search to those sites. Tavily only; Brave ignores it. */
+export async function searchPages(query: string, domains?: string[]): Promise<FetchedPage[]> {
   if (!searchConfigured()) return [];
   try {
-    return searchProvider() === "brave" ? await searchBrave(query) : await searchTavily(query);
+    return searchProvider() === "brave" ? await searchBrave(query) : await searchTavily(query, domains);
   } catch {
     return [];
   }

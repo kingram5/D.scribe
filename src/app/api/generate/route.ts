@@ -1,4 +1,5 @@
 import { verifiedEnrichments } from "@/lib/enrichment-policy";
+import { placeVerses } from "@/lib/quote-lookup/chapter-verses";
 import { loadAnalysisGuidance } from "@/lib/analysis-moments-server";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase";
@@ -322,12 +323,14 @@ export async function POST(req: NextRequest) {
         // Interview guard BEFORE the save. The client never shows streamed
         // chunks (generate/page.tsx discards them and refetches the saved
         // chapter after "done"), so the repaired text is what the author sees.
-        const content = interviewer
+        const guarded = interviewer
           ? await guardInterviewMentions(sanitized, {
               ...mentionOptionsFor(transcripts),
               log: { route: "/api/generate", userId: user.id, projectId: chapter.project_id, chapterId: chapter_id, step: "generate" },
             })
           : sanitized;
+        // Last, so nothing after this can change a verse's words.
+        const content = placeVerses(guarded, enrichments);
         const wordCount = content.trim().split(/\s+/).length;
 
         const { data: existing } = await supabase.from("chapter_contents").select("version")

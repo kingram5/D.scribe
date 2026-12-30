@@ -11,6 +11,8 @@ import BookDesignStudio from "@/components/book-design/BookDesignStudio";
 import GlassCard from "@/components/ui/GlassCard";
 import PanelTitle from "@/components/ui/PanelTitle";
 import QuoteHeart from "@/components/ui/QuoteHeart";
+import { QuoteSource, ScriptureCredits } from "@/components/ui/QuoteNotes";
+import { QUOTE_SEARCH_INK } from "@/lib/quote-notes";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
@@ -187,7 +189,7 @@ export default function GeneratePage() {
       if (res.ok) {
         const data = await res.json();
         setEnrichments((prev) => ({ ...prev, [chapterId]: data }));
-        if (!data.length) setEnrichError("No verified quotes are available for this chapter yet.");
+        if (!data.length) setEnrichError("No quotes were found for this chapter. Nothing was charged.");
       } else if (res.status !== 402) {
         // 402 is handled by the upgrade modal via guardedFetch — skip it here
         const e = await res.json().catch(() => ({}));
@@ -831,7 +833,7 @@ export default function GeneratePage() {
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
                   <PanelTitle>Enrichment Quotes</PanelTitle>
                   {chapterEnrichments.length > 0 && (
-                    <InkTooltip label="~0.5 Ink to fetch a fresh set of quotes" position="top">
+                    <InkTooltip label={`${QUOTE_SEARCH_INK} Ink, free if nothing new is found`} position="top">
                       {/* Was a near-invisible ghost button reading "Refresh" (Kyle's note 9):
                           accent-outlined, labelled with what it actually does, icon-led. */}
                       <button className="ds-quotes-btn"
@@ -962,12 +964,14 @@ export default function GeneratePage() {
                           <span style={{ display: "block", fontSize: 11, color: "var(--text-tertiary)" }}>
                             — {e.source_author}, <em>{e.source_title}</em>
                           </span>
+                          <QuoteSource quote={e} color="var(--text-tertiary)" />
                         </span>
                       </label>
                     ))}
+                    <ScriptureCredits text={chapterEnrichments.map((e) => e.source_title).join("\n")} color="var(--text-tertiary)" />
                   </div>
                 ) : (
-                  <InkTooltip label="~0.5 Ink to find quotes" position="top">
+                  <InkTooltip label={`${QUOTE_SEARCH_INK} Ink, free if nothing is found`} position="top">
                   <button
                     onClick={() => activeChapter && fetchEnrichments(activeChapter)}
                     disabled={enriching === activeChapter}

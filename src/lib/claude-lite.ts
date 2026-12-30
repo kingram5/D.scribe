@@ -110,10 +110,11 @@ export function cleanJsonLite(raw: string): string {
 export async function askClaudeWithUsage(
   system: string,
   userMessage: string,
-  options?: { model?: ModelTier; maxTokens?: number; temperature?: number }
+  options?: { model?: ModelTier; maxTokens?: number; temperature?: number; timeoutMs?: number }
 ): Promise<{ text: string; usage: ClaudeUsage }> {
   const res = await fetch(API_URL, {
     method: "POST",
+    ...(options?.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
     headers: {
       "Content-Type": "application/json",
       "x-api-key": process.env.ANTHROPIC_API_KEY!,

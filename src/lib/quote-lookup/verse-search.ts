@@ -3,12 +3,15 @@
  *
  * We hold no copy of either Bible and no model supplies the words. One basic
  * search per verse; the result has to name the reference and the translation,
- * and the words must match a second result or sit close to the stored BSB for
- * that verse. Anything unclear is dropped.
+ * and the words must come from a Bible site's own page for that verse in that
+ * translation, or match on two different sites. Anything unclear is dropped.
  *
  * First real searches 2026-12-29: 9 verses, all worded right, one cut off at a
  * paragraph break. reachesEnd and the stopping points in gather come from that.
+ * A later run put NRSV words under an NLT label found on a single page, so one
+ * ordinary page is never enough.
  */
+import { logger } from "@/lib/logger";
 import { searchPages, searchProvider, isResearchEnabled, type FetchedPage } from "@/lib/research-search";
 import type { SearchedTranslation } from "@/lib/quote-notes";
 import { parseVerseRef, type VerseRef } from "./bible";
@@ -66,6 +69,8 @@ function strip(text: string, ref: VerseRef): string | null {
   if (/^['\u2018][A-Z]/.test(out) && !/['\u2019]["\u201d]?$/.test(out)) out = out.slice(1);
   // "...all night. NMB And it came to pass": another translation starts there, whatever its letters.
   out = out.replace(OTHER_VERSION, "$1");
+  if (!out.includes("(")) out = out.replace(/\)(?=\s)/g, ""); // half of a footnote mark
+  if ((out.match(/"/g) ?? []).length % 2) out = out.replace(/^"|"$/, "");
   const count = words(out).length;
   if (count < 3 || count > MAX_WORDS || /\d|\.\.\.|\u2026|[[\]{}<>]|https?:/.test(out) || /^[^A-Za-z]*[a-z]/.test(out) || /[,:\u2014-]["'\u201d\u2019]*$/.test(out)) return null;
   return trimOuterQuotes(out);
@@ -148,21 +153,29 @@ export function reachesEnd(text: string, stored: string): boolean {
 
 const joined = (text: string): string => ` ${words(text).join(" ")} `;
 
+/** Sites whose page title for a verse can be trusted to name the translation shown. */
+const BIBLE_SITES = new Set(["biblegateway.com", "bible.com", "biblehub.com", "biblestudytools.com", "blueletterbible.org", "biblia.com", "dailyverses.net", "tyndale.com", "biblica.com"]);
+const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^(?:www|m|mobile|classic|my)\./, ""); } catch { return ""; } };
+
 /** The settled wording, or null. `stored` is the same passage in the BSB. */
 export function settleWording(pages: FetchedPage[], ref: VerseRef, code: SearchedTranslation, stored: string): string | null {
   const size = words(stored).length;
   // Nothing extra, and nothing missing.
   const fit = (r: string) => overlap(r, stored) + overlap(stored, r);
-  const perPage = pages.map((page) => [...new Set(readings(page, ref, code))]
-    .filter((r) => words(r).length <= size * 2 + 8 && words(r).length >= size * 0.5 && reachesEnd(r, stored))
-    .sort((a, b) => fit(b) - fit(a) || b.length - a.length)[0]).filter((r) => r !== undefined);
+  const found = pages.flatMap((page) => {
+    const [best] = [...new Set(readings(page, ref, code))]
+      .filter((r) => words(r).length <= size * 2 + 8 && words(r).length >= size * 0.5 && reachesEnd(r, stored) && overlap(r, stored) >= LOOSE_MATCH)
+      .sort((a, b) => fit(b) - fit(a) || b.length - a.length);
+    return best ? [{ text: best, host: hostOf(page.url), own: BIBLE_SITES.has(hostOf(page.url)) && names(page.title, ref) && onlyNames(page.title, code) }] : [];
+  });
+  const agree = (a: string, b: string) => joined(a) === joined(b);
 
-  // Two results with the same words settle it.
-  const agreed = perPage.find((r, i) => perPage.some((other, j) => j > i && joined(other) === joined(r)));
-  if (agreed) return agreed;
-  // Otherwise the words must fit the verse, and no other result may read differently.
-  const close = perPage.filter((r) => overlap(r, stored) >= LOOSE_MATCH).sort((a, b) => b.length - a.length);
-  return close.length && close.every((r) => joined(close[0]).includes(joined(r))) ? close[0] : null;
+  // Bible sites' own pages for this verse in this translation. If two differ, one was misread.
+  const own = found.filter((f) => f.own);
+  if (own.length) return own.every((f) => agree(f.text, own[0].text)) ? own[0].text : null;
+  // Otherwise two different sites must have the same words, and no other pair a different set.
+  const pairs = found.filter((f) => found.some((g) => g.host !== f.host && agree(f.text, g.text)));
+  return pairs.length && pairs.every((f) => agree(f.text, pairs[0].text)) ? pairs[0].text : null;
 }
 
 /** One basic search for one verse. The query holds the reference and nothing of the writer's. */
@@ -172,5 +185,7 @@ export async function searchVerse(reference: string, ref: VerseRef, code: Search
     searchPages(`${reference} ${code}`),
     new Promise<FetchedPage[]>((done) => signal.addEventListener("abort", () => done([]), { once: true })),
   ]);
-  return settleWording(pages, ref, code, stored);
+  const wording = settleWording(pages, ref, code, stored);
+  logger.info("Verse search", { route: "/lib/verse-search", meta: { reference, code, settled: !!wording, read: pages.map((p) => `${hostOf(p.url)}:${readings(p, ref, code).length}`), titles: pages.map((p) => p.title.slice(0, 60)) } });
+  return wording;
 }

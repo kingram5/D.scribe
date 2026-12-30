@@ -12,7 +12,7 @@ const STORED = "Behold, I am about to do something new; even now it is coming. D
 const WORDS = "Behold, I will do a new thing; now it shall spring forth; shall ye not know it? I will even make a way in the wilderness, and rivers in the desert.";
 const OTHER = "For I am doing something brand new, and it has already begun! I will make a pathway through the wilderness and rivers across the desert.";
 const ref = parseVerseRef("Isaiah 43:19")!;
-const page = (title: string, content: string, url = "https://bible.example/") => ({ title, content, url });
+const page = (title: string, content: string, url = "https://www.biblegateway.com/passage/") => ({ title, content, url });
 const settle = (...pages: ReturnType<typeof page>[]) => settleWording(pages, ref, "NLT", STORED);
 
 const passage = page("Isaiah 43:19 NLT - Bible passage", `# Isaiah 43:19\n\nNew Living Translation\n\n**19** Behold, I will do a new thing;[[a](#fn-a)]\nnow it shall spring forth; shall ye not know it?([A](#cr-A))\nI will even make a way in the wilderness,\nand rivers in the desert.\n\n[Read full chapter](/isaiah-43)\n\n## Footnotes\n\n- 43:19 Or something else.`);
@@ -23,11 +23,20 @@ describe("reading a verse off search results", () => {
     expect(settle(passage)).toBe(WORDS);
   });
   it("takes our translation from a page that lists many", () => {
-    expect(settle(manyVersions)).toBe(WORDS);
-    expect(settleWording([manyVersions], ref, "NIV", STORED)).toBe(OTHER);
+    const elsewhere = { ...manyVersions, url: "https://other.example/" };
+    expect(settle(manyVersions, elsewhere)).toBe(WORDS);
+    expect(settleWording([manyVersions, elsewhere], ref, "NIV", STORED)).toBe(OTHER);
+  });
+  it("never settles on one ordinary page, whatever its label says", () => {
+    const blog = page("Isaiah 43:19 NLT", `19 ${OTHER}`, "https://blog.example/a");
+    expect(settle(blog)).toBeNull();
+    expect(settle(blog, { ...blog, url: "https://blog.example/b" })).toBeNull();
+    expect(settle(manyVersions)).toBeNull();
+    expect(settle(blog, passage)).toBe(WORDS);
   });
   it("reads an inline quote with its label", () => {
-    expect(settle(page("Verses for new seasons", `She held on to this: \u201c${WORDS}\u201d (Isaiah 43:19, NLT) and kept going.`))).toBe(WORDS);
+    const inline = (url: string) => page("Verses for new seasons", `She held on to this: \u201c${WORDS}\u201d (Isaiah 43:19, NLT) and kept going.`, url);
+    expect(settle(inline("https://one.example/"), inline("https://two.example/"))).toBe(WORDS);
   });
   it("needs both the reference and the translation to be named", () => {
     expect(settle(page("Isaiah 43:19 ESV", `19 ${WORDS}`))).toBeNull();
@@ -40,10 +49,11 @@ describe("reading a verse off search results", () => {
   it("drops words that belong to another passage", () => {
     expect(settle(page("Isaiah 43:19 NLT", "19 Jesus wept beside the tomb while Martha and Mary were standing near him and many others mourned."))).toBeNull();
   });
-  it("drops the verse when two results disagree, and keeps it when two of three agree", () => {
+  it("drops the verse when two results disagree, and prefers two that agree over one that does not", () => {
     const wrong = page("Isaiah 43:19 NLT", `19 ${OTHER}`);
     expect(settle(passage, wrong)).toBeNull();
-    expect(settle(passage, wrong, manyVersions)).toBe(WORDS);
+    const at = (p: typeof passage, url: string) => ({ ...p, url });
+    expect(settle(at(passage, "https://a.example/"), at(wrong, "https://b.example/"), at(manyVersions, "https://c.example/"))).toBe(WORDS);
   });
   it("reads on when the page starts a new paragraph inside the verse, and drops it when the end is missing", () => {
     const [one, two] = [WORDS.slice(0, WORDS.indexOf("I will even")).trim(), WORDS.slice(WORDS.indexOf("I will even"))];

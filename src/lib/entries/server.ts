@@ -1,17 +1,20 @@
 /** Loading a book of entries for its owner, and what the Analysis page gets to see. Server only. */
 import { NextResponse } from "next/server";
-import { ENTRY_DEFAULTS, ENTRY_NOT_YET, entryBooksOn, isEntryBook } from "@/lib/book-format";
-import type { ClaudeUsage } from "@/lib/claude-lite";
-import { leftovers, spansText, type SourceSpan, type SourceTranscript } from "@/lib/entries/spans";
-import { isOpen, type EntryIdea } from "@/lib/entries/ideas";
+import { bookCount, ENTRY_DEFAULTS, ENTRY_NOT_YET, entryBooksOn, isEntryBook } from "@/lib/book-format";
+import { askClaudeWithUsage, type ClaudeUsage } from "@/lib/claude-lite";
+import { isWritten, leftovers, spansText, type SourceSpan, type SourceTranscript } from "@/lib/entries/spans";
+import { ideasOnShow, type EntryIdea } from "@/lib/entries/ideas";
+import { findRepeats } from "@/lib/entries/repeats";
+import type { EntrySource } from "@/lib/entries/sources";
+import { inkCharge, releaseInkReservation, reserveInk } from "@/lib/ink";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { createServerClient } from "@/lib/supabase";
 import type { VoiceProfile } from "@/types";
 
 type Db = ReturnType<typeof createServerClient>;
-export type BookTranscript = SourceTranscript & { entries_cut_at: string | null; word_count: number | null };
-export interface EntryRow { id: string; title: string; theme: string | null; chapter_number: number; source_spans: SourceSpan[] | null }
+export type BookTranscript = SourceTranscript & { entries_cut_at: string | null; word_count: number | null; file_name: string | null };
+export interface EntryRow { id: string; title: string; theme: string | null; chapter_number: number; source_spans: SourceSpan[] | null; kept_beside: string[] | null }
 interface BookProject { id: string; title: string; audience: string; num_chapters: number; target_words_per_chapter: number; voice_profile: VoiceProfile | null; book_format: string }
 export interface Book { db: Db; userId: string; project: BookProject; transcripts: BookTranscript[]; entries: EntryRow[]; ideas: EntryIdea[] }
 
@@ -23,16 +26,20 @@ export async function loadBook(db: Db, userId: string, projectId: unknown): Prom
   const { data: project } = await db.from("projects").select("*").eq("id", projectId).eq("user_id", userId).single();
   if (!project) return fail("Project not found", 404);
   if (!isEntryBook(project)) return fail("This book is written in chapters.", 409);
-  const [t, c, i] = await Promise.all([
-    db.from("transcripts").select("id, full_text, segments, speaker_map, word_count, entries_cut_at").eq("project_id", projectId).order("created_at"),
-    db.from("chapters").select("id, title, theme, chapter_number, source_spans").eq("project_id", projectId).gt("chapter_number", 0).order("chapter_number"),
+  const [t, c, i, f] = await Promise.all([
+    db.from("transcripts").select("id, audio_upload_id, full_text, segments, speaker_map, word_count, entries_cut_at").eq("project_id", projectId).order("created_at"),
+    db.from("chapters").select("id, title, theme, chapter_number, source_spans, kept_beside").eq("project_id", projectId).gt("chapter_number", 0).order("chapter_number"),
     db.from("entry_ideas").select("*").eq("project_id", projectId).order("sort_order"),
+    db.from("audio_uploads").select("id, file_name").eq("project_id", projectId),
   ]);
   if (t.error || c.error || i.error) {
     logger.error("entry book failed to load", { route: "/api/entries", userId, meta: { project_id: projectId }, error: t.error || c.error || i.error });
     return fail("Couldn't load your book. Try again.", 500);
   }
-  return { db, userId, project, transcripts: t.data as BookTranscript[], entries: c.data as EntryRow[], ideas: i.data as EntryIdea[] };
+  // File names only label things; the book opens without them.
+  const names = new Map(((f.data ?? []) as { id: string; file_name: string | null }[]).map((u) => [u.id, u.file_name]));
+  const transcripts = ((t.data ?? []) as (BookTranscript & { audio_upload_id: string | null })[]).map((x) => ({ ...x, file_name: names.get(x.audio_upload_id ?? "") ?? null }));
+  return { db, userId, project, transcripts, entries: c.data as EntryRow[], ideas: i.data as EntryIdea[] };
 }
 
 /** Rate limit, body and book for a signed-in POST/PATCH; the route itself checks who is asking. `model` = it reaches a paid model, so the switch must be on. */
@@ -49,18 +56,25 @@ export async function openBook(req: Request, userId: string, limit: { key: strin
 
 export const hasWords = (t: BookTranscript) => !!t.full_text?.trim() && (t.word_count ?? 1) > 0;
 export const uncut = (b: Book) => b.transcripts.filter((t) => !t.entries_cut_at && hasWords(t));
+export const sourceOf = (t: BookTranscript): EntrySource => ({ kind: isWritten(t) ? "document" : "recording", file: t.file_name });
 export const spansOf = (b: Book): SourceSpan[] => b.entries.flatMap((e) => e.source_spans ?? []);
 
 /** What the page shows. `words` null = nothing said yet, T.H.E.O. will write it. */
 export interface EntryBookView {
   title: string;
+  /** The author's own number. */
+  set: number;
+  /** What the book counts up to: that number, or what is there once it is more. */
   target: number;
-  entries: { id: string; title: string; theme: string | null; words: string | null }[];
-  /** Still open: not skipped, not talked through, not a prayer yet. */
+  /** `from` null = not said or written by the author, or its source is gone. */
+  entries: { id: string; title: string; theme: string | null; words: string | null; from: EntrySource | null }[];
+  /** Pairs that look like the same prayer, waiting for the author to choose. */
+  repeats: { first: string; second: string }[];
+  /** Still open: not skipped, not talked through, not a prayer yet. None once the book has enough. */
   ideas: EntryIdea[];
   leftovers: { spans: SourceSpan[]; words: string }[];
-  /** Recordings with words that haven't been cut. */
-  uncut: number;
+  /** Recordings and documents that haven't been cut, in the order they will be. */
+  waiting: EntrySource[];
   /** Prayers still without a theme, or places without an idea because none were ever asked for. */
   unsorted: number;
   suggested: boolean;
@@ -68,13 +82,20 @@ export interface EntryBookView {
 }
 
 export function viewOf(b: Book): EntryBookView {
+  const set = b.project.num_chapters || ENTRY_DEFAULTS.count;
+  const entries = b.entries.map((e) => {
+    const t = b.transcripts.find((x) => x.id === e.source_spans?.[0]?.transcript_id);
+    return { id: e.id, title: e.title, theme: e.theme, words: e.source_spans ? spansText(e.source_spans) : null, from: t ? sourceOf(t) : null };
+  });
   return {
     title: b.project.title,
-    target: b.project.num_chapters || ENTRY_DEFAULTS.count,
-    entries: b.entries.map((e) => ({ id: e.id, title: e.title, theme: e.theme, words: e.source_spans ? spansText(e.source_spans) : null })),
-    ideas: b.ideas.filter(isOpen),
+    set,
+    target: bookCount(set, entries.length),
+    entries,
+    repeats: findRepeats(entries.map((e, i) => ({ id: e.id, words: e.words, keptBeside: b.entries[i].kept_beside }))),
+    ideas: ideasOnShow(set, entries.length, b.ideas),
     leftovers: leftovers(b.transcripts, spansOf(b)).map((spans) => ({ spans, words: spansText(spans) })),
-    uncut: uncut(b).length,
+    waiting: uncut(b).map(sourceOf),
     unsorted: b.entries.filter((e) => !e.theme).length,
     suggested: b.ideas.length > 0,
     voice_profile: b.project.voice_profile,
@@ -87,7 +108,44 @@ export async function freshView(b: Book): Promise<NextResponse> {
   return again instanceof NextResponse ? again : NextResponse.json(viewOf(again));
 }
 
-/** No Ink is charged here yet: the price isn't ruled. The tokens are logged so it can be. */
-export function logUsage(step: "cut" | "ideas", b: Book, usage: ClaudeUsage, extra: Record<string, unknown> = {}) {
-  logger.info(`entry ${step}: ${usage.input_tokens} in, ${usage.output_tokens} out`, { route: `/api/entries/${step}`, userId: b.userId, meta: { project_id: b.project.id, ...usage, ...extra } });
+class OutOfInk extends Error {}
+export type Ask = (system: string, prompt: string, options: { temperature: number; maxTokens: number }) => Promise<string>;
+
+/**
+ * Sorting costs what today's Analysis costs: the same hold before the first model
+ * call, the same meter on what the calls used. `save` gets the charge to hand to
+ * its database function, which keeps the work and takes the Ink in one step. So
+ * nothing unsaved is ever charged, and whoever saves second is not charged at all.
+ */
+export async function withInk(b: Book, step: "cut" | "ideas", failed: string, work: (ask: Ask, charge: () => object | null) => Promise<void>): Promise<NextResponse> {
+  let hold: string | undefined;
+  const used = { input_tokens: 0, output_tokens: 0 };
+  const where = { route: `/api/entries/${step}`, userId: b.userId };
+  try {
+    await work(async (system, prompt, options) => {
+      if (!hold) {
+        const ink = await reserveInk(b.userId, "analyze");
+        if (!ink.allowed || !ink.reservationId) throw new OutOfInk(ink.reason);
+        hold = ink.reservationId;
+      }
+      const { text, usage } = await askClaudeWithUsage(system, prompt, options);
+      used.input_tokens += usage.input_tokens;
+      used.output_tokens += usage.output_tokens;
+      return text;
+    }, () => (hold ? inkCharge(hold, "analyze", "quality", used) : null));
+    logger.info(`entry ${step}: ${used.input_tokens} in, ${used.output_tokens} out`, { ...where, meta: { project_id: b.project.id, ...used } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? error);
+    if (error instanceof OutOfInk || message.includes("Insufficient Ink")) {
+      const why = error instanceof OutOfInk ? message : "This part needs more Ink than you have left. Top up to continue.";
+      return NextResponse.json({ error: "out_of_ink", message: `${why} ${b.entries.length ? "What's already sorted is saved, and this" : "This"} part wasn't charged.` }, { status: 402 });
+    }
+    logger.error(`entry ${step} failed`, { ...where, meta: { project_id: b.project.id }, error });
+    return NextResponse.json({ error: failed }, { status: 502 });
+  } finally {
+    // Settled already: this does nothing. Anything else: the hold goes back.
+    await releaseInkReservation(hold).catch((error) => logger.error("entry hold not released", { ...where, error }));
+  }
+  // Out here: it is saved and paid for by now, so a view that won't load must not say it isn't.
+  return freshView(b);
 }

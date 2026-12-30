@@ -7,7 +7,7 @@
  * because full_text carries speaker labels in T.H.E.O. talks and is re-joined
  * when a transcript is edited.
  */
-import { displayName, isLabeled, labelOf, type LabeledTranscript } from "@/lib/speakers";
+import { ASSISTANT_SPEAKER, displayName, isDocument, isLabeled, labelOf, type LabeledTranscript } from "@/lib/speakers";
 
 export interface SourceSpan {
   transcript_id: string;
@@ -19,12 +19,19 @@ export interface SourceSpan {
   text: string;
   /** Starts a new paragraph: someone else spoke, or there was a real break before it. */
   br?: boolean;
+  /** The heading the author typed above this prayer. It gave the title, so it is
+   *  kept here (never a leftover word) but is not part of the prayer's words. */
+  head?: boolean;
 }
 
 export interface Unit { seg: number; start: number; end: number; text: string }
 /** The transcript in order: the author's sentences, and what anyone else said (never copied). */
 export type Line = { unit: Unit } | { who: string; said: string };
 export type SourceTranscript = LabeledTranscript & { id: string };
+
+/** Typed, not spoken: a Word, PDF or text file, or what an AI assistant wrote down for them. */
+export const isWritten = (t: SourceTranscript): boolean =>
+  isDocument(t) || (!!t.segments?.length && t.segments.every((s) => s?.speaker === ASSISTANT_SPEAKER));
 
 const MAX_UNIT_WORDS = 45;
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
@@ -109,9 +116,36 @@ function startsParagraph(t: SourceTranscript, a: SourceSpan, b: SourceSpan): boo
   return !(end > 0) || !(start - end < 2);
 }
 
-/** A prayer's own words, exactly as they were said. */
+/** A prayer's own words, exactly as they were said or written. */
 export const spansText = (spans: SourceSpan[]): string =>
-  spans.map((s, i) => (i === 0 ? "" : s.br || spans[i - 1].transcript_id !== s.transcript_id ? "\n\n" : " ") + s.text).join("");
+  spans.filter((s) => !s.head).map((s, i, own) => (i === 0 ? "" : s.br || own[i - 1].transcript_id !== s.transcript_id ? "\n\n" : " ") + s.text).join("");
+
+/** These units are one or more whole lines, the way a heading is typed. */
+export function wholeLines(t: SourceTranscript, all: Unit[], picked: number[]): boolean {
+  const [a, b] = [all[picked[0]], all[picked[picked.length - 1]]];
+  return /(^|\n)\s*$/.test(textAt(t, a.seg).slice(0, a.start)) && /^[^\S\n]*(\n|$)/.test(textAt(t, b.seg).slice(b.end));
+}
+
+/** A typed heading as a title: without its list number or the marks a text file uses for a heading. */
+export const headingTitle = (text: string): string =>
+  text.replace(/\s+/g, " ").replace(/^[\s#*_]+|[\s*_:]+$/g, "").replace(/^\d+\s*[.)]\s*/, "").replace(/^[\s*_]+/, "");
+
+/** A short line standing alone between blank lines, with no full stop, that doesn't open a
+ *  prayer. Only for words the model already left out, where there is nobody to ask. */
+function isHeadingLine(t: SourceTranscript, seg: number): boolean {
+  const text = textAt(t, seg).trim();
+  return isWritten(t) && !!t.segments?.[seg + 1] && !text.includes("\n") && words(text) <= 12 && /[\p{L}\p{N}*_)]$/u.test(text)
+    && /\p{L}/u.test(text) && !/^(dear|lord|father|god|jesus|holy|heavenly|almighty|amen)\b/i.test(text);
+}
+
+/** Leftover words made into a prayer again: a heading on top is its title, not its first line. */
+export function takeHeading(transcripts: SourceTranscript[], spans: SourceSpan[]): { title: string; spans: SourceSpan[] } {
+  const [first, ...rest] = spans;
+  const t = transcripts.find((x) => x.id === first.transcript_id);
+  if (!t || !rest.length || !isHeadingLine(t, first.seg) || first.text !== textAt(t, first.seg).trim()) return { title: "", spans };
+  const { br: _br, ...body } = rest[0];
+  return { title: headingTitle(first.text), spans: [{ ...first, head: true }, body, ...rest.slice(1)] };
+}
 
 /** Which of a transcript's units are already in a prayer. */
 export function usedUnits(t: SourceTranscript, all: Unit[], spans: SourceSpan[]): Set<number> {
@@ -129,7 +163,7 @@ export function usedUnits(t: SourceTranscript, all: Unit[], spans: SourceSpan[])
   return used;
 }
 
-/** Words in no prayer, one block per unbroken stretch. Only recordings already cut. */
+/** Words in no prayer, one block per unbroken stretch, and a new one at a typed heading. Only sources already cut. */
 export function leftovers(transcripts: (SourceTranscript & { entries_cut_at?: string | null })[], spans: SourceSpan[]): SourceSpan[][] {
   return transcripts.filter((t) => t.entries_cut_at).flatMap((t) => {
     const all = unitsOf(readLines(t));
@@ -138,7 +172,8 @@ export function leftovers(transcripts: (SourceTranscript & { entries_cut_at?: st
     all.forEach((_, i) => {
       if (used.has(i)) return;
       const last = blocks[blocks.length - 1];
-      if (last && last[last.length - 1] === i - 1) last.push(i);
+      const newHeading = i > 0 && all[i].seg !== all[i - 1].seg && isHeadingLine(t, all[i].seg) && !isHeadingLine(t, all[i - 1].seg);
+      if (last && last[last.length - 1] === i - 1 && !newHeading) last.push(i);
       else blocks.push([i]);
     });
     return blocks.map((b) => copySpans(t, all, b));

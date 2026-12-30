@@ -65,8 +65,12 @@ function TitleInput({ value, label, onCommit, big }: { value: string; label: str
   );
 }
 
+// No theme can have this name: names are trimmed.
+const NEW_THEME = " new";
+
 /** Everything one prayer can do, opened from its "..." */
 function EntryPanel({ entry, first, last, themeNames, a }: { entry: BoardEntry; first: boolean; last: boolean; themeNames: string[]; a: BoardActions }) {
+  const [naming, setNaming] = useState<string | null>(null);
   return (
     <div data-testid="entry-panel" style={{ display: "grid", gap: 8, marginTop: 8, fontFamily: sans, fontWeight: 400 }}>
       {entry.words === null ? (
@@ -78,14 +82,22 @@ function EntryPanel({ entry, first, last, themeNames, a }: { entry: BoardEntry; 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         <button type="button" style={iconBtn} disabled={first || a.busy} aria-label={`Move "${entry.title}" up`} onClick={() => a.onMoveEntry(entry.id, { by: -1 })}>↑</button>
         <button type="button" style={iconBtn} disabled={last || a.busy} aria-label={`Move "${entry.title}" down`} onClick={() => a.onMoveEntry(entry.id, { by: 1 })}>↓</button>
-        {themeNames.length > 0 && (
-          <select aria-label={`Move "${entry.title}" to another theme`} value="" disabled={a.busy} style={{ ...iconBtn, flex: "1 1 110px", minWidth: 0 }} onChange={(e) => { if (e.target.value) a.onMoveEntry(entry.id, { theme: e.target.value }); }}>
-            <option value="">Move to...</option>
-            {themeNames.map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-        )}
+        <select aria-label={`Move "${entry.title}" to another theme`} value="" disabled={a.busy} style={{ ...iconBtn, flex: "1 1 110px", minWidth: 0 }}
+          onChange={(e) => { const to = e.target.value; if (to === NEW_THEME) setNaming(""); else if (to) a.onMoveEntry(entry.id, { theme: to }); }}>
+          <option value="">Move to...</option>
+          {themeNames.map((n) => <option key={n} value={n}>{n}</option>)}
+          <option value={NEW_THEME}>New theme...</option>
+        </select>
         <button type="button" style={{ ...iconBtn, color: RED }} disabled={a.busy} onClick={() => a.onDeleteEntry(entry)}>Delete</button>
       </div>
+      {naming !== null && (
+        <form data-testid="new-theme" style={{ display: "flex", flexWrap: "wrap", gap: 6 }} onSubmit={(e) => { e.preventDefault(); if (!naming.trim() || a.busy) return; a.onMoveEntry(entry.id, { theme: naming.trim() }); setNaming(null); }}>
+          <input autoFocus aria-label="Name of the new theme" placeholder="Name the theme" maxLength={80} value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setNaming(null); }}
+            style={{ flex: "1 1 100%", minWidth: 0, minHeight: 44, boxSizing: "border-box", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(44,36,25,0.3)", background: "#fff", color: INK, fontSize: 16, fontFamily: sans }} />
+          <button type="submit" style={{ ...iconBtn, flex: "1 1 auto", background: INK, borderColor: INK, color: "#fff" }} disabled={!naming.trim() || a.busy}>Move it there</button>
+          <button type="button" style={iconBtn} onClick={() => setNaming(null)}>Cancel</button>
+        </form>
+      )}
     </div>
   );
 }

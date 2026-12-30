@@ -19,6 +19,10 @@ export const isEntryBook = (p: { book_format?: string | null } | null | undefine
 export const ENTRY = { one: "prayer", many: "prayers", One: "Prayer", Many: "Prayers" };
 export const entries = (n: number) => `${n} ${n === 1 ? ENTRY.one : ENTRY.many}`;
 
+/** How many the book holds: the author's own number, or what is there once that is more.
+ *  Only ever worked out to show it; their number itself is never written over. */
+export const bookCount = (set: number, have: number) => Math.max(set, have);
+
 /** Where a new book of entries starts, and how far the Structure step goes. */
 export const ENTRY_DEFAULTS = { count: 50, words: 150 };
 export const ENTRY_LIMITS = { minCount: 1, maxCount: 200, minWords: 50, maxWords: 1000, wordStep: 25 };

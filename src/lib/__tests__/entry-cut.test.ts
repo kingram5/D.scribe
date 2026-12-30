@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { copySpans, leftovers, readLines, recopy, sentences, spansText, unitsOf, type SourceTranscript } from "@/lib/entries/spans";
+import { copySpans, headingTitle, leftovers, readLines, recopy, sentences, spansText, takeHeading, unitsOf, type SourceTranscript } from "@/lib/entries/spans";
 import { cutPrompt, cutTranscript, readCut } from "@/lib/entries/cut";
-import { BRAINSTORM_SPEAKER_MAP } from "@/lib/speakers";
+import { ASSISTANT_SPEAKER, BRAINSTORM_SPEAKER_MAP, DOCUMENT_SPEAKER_MAP } from "@/lib/speakers";
+import { documentSegments } from "@/lib/documents/text";
 
 const seg = (speaker: string, text: string, i = 0) => ({ start: i, end: i + 1, text, speaker });
 const talk = (...turns: [string, string][]): SourceTranscript => ({
@@ -169,5 +170,56 @@ describe("leftover words", () => {
     expect(recopy([t], block, block)).toBeNull();
     expect(recopy([t], [{ ...block[0], transcript_id: "someone else's" }], [])).toBeNull();
     expect(recopy([t], "x", [])).toBeNull();
+  });
+});
+
+describe("a written document", () => {
+  const paper = (text: string): SourceTranscript => ({ id: "d1", full_text: text, segments: documentSegments(text), speaker_map: DOCUMENT_SPEAKER_MAP });
+  const answer = (...prayers: object[]) => async () => JSON.stringify({ prayers });
+  const cutOne = async (t: SourceTranscript, p: object) => (await cutTranscript(t, answer(p)))[0];
+  const DRIVE = paper("The Drive Home\n\nLord, slow me down. Amen.\n\nRain\n\nFather, send some. Amen.");
+
+  it("gives the typed heading as the title, over the model's own", async () => {
+    const e = await cutOne(DRIVE, { title: "For driving", heading: 1, parts: [[2, 3]] });
+    expect([e.title, spansText(e.spans)]).toEqual(["The Drive Home", "Lord, slow me down. Amen."]);
+    expect(e.spans[0]).toMatchObject({ head: true, text: "The Drive Home" });
+  });
+  it.each([
+    ["part of the prayer's first line", paper("Lord. Slow me down tonight.\n\nAmen."), { heading: 1, parts: [[2, 3]] }, "Lord. Slow me down tonight.\n\nAmen."],
+    ["an opening on its own line", paper("Dear Lord,\nslow me down. Amen."), { heading: 1, parts: [[2, 3]] }, "Dear Lord, slow me down. Amen."],
+    ["after the prayer it names", DRIVE, { heading: 4, parts: [[2, 3]] }, "Lord, slow me down. Amen.\n\nRain"],
+    ["not a number at all", DRIVE, { heading: "The Drive Home", parts: [[2, 3]] }, "Lord, slow me down. Amen."],
+    ["a whole paragraph", paper(`${"I wrote this one on the bus and never showed it to anybody at all, ".repeat(3)}so there.\n\nLord, stay. Amen.`), { heading: [1, 2], parts: [[3, 4]] }, null],
+  ])("a heading that is %s stays where the author can see it", async (_n, t, p, want) => {
+    const e = await cutOne(t, { title: "For the road", ...p });
+    expect(e.title).toBe("For the road");
+    expect(e.spans.some((s) => s.head)).toBe(false);
+    if (want) expect(spansText(e.spans).replace(/ *\n */g, "\n").replace("Lord,\n", "Lord, ")).toBe(want);
+  });
+  it("the prayer before can't swallow the next one's heading", async () => {
+    const [a, b] = await cutTranscript(DRIVE, answer({ title: "x", heading: 1, parts: [[2, 4]] }, { title: "y", heading: 4, parts: [[5, 6]] }));
+    expect([spansText(a.spans), b.title]).toEqual(["Lord, slow me down. Amen.", "Rain"]);
+  });
+  it("a heading in a recording means nothing", async () => {
+    const [e] = await cutTranscript(book, answer({ title: "For the road", heading: 1, parts: [[2, 4]] }));
+    expect([e.title, e.spans.some((s) => s.head)]).toEqual(["For the road", false]);
+  });
+  it("cleans a heading up for use as a title", () => {
+    expect(["12. The Drive Home", "## Rain:", "**For Mom**", "3) Bread", "1 Corinthians 13"].map(headingTitle)).toEqual(["The Drive Home", "Rain", "For Mom", "Bread", "1 Corinthians 13"]);
+  });
+  it("a prayer taken out of the book can be put back with its title, one at a time", () => {
+    const cut = [{ ...DRIVE, entries_cut_at: "x" }];
+    const left = leftovers(cut, []);
+    expect(left.map(spansText)).toEqual(["The Drive Home\n\nLord, slow me down. Amen.", "Rain\n\nFather, send some. Amen."]);
+    const back = takeHeading(cut, left[1]);
+    expect([back.title, spansText(back.spans)]).toEqual(["Rain", "Father, send some. Amen."]);
+    expect(leftovers(cut, [...left[0], ...back.spans])).toEqual([]);
+    const spoken = leftovers([{ ...book, entries_cut_at: "x" }], [])[0];
+    expect(takeHeading([book], spoken)).toEqual({ title: "", spans: spoken });
+  });
+  it("what an AI assistant wrote down is read as a document too", async () => {
+    let prompt = "";
+    await cutTranscript({ id: "g", full_text: "", segments: [seg(ASSISTANT_SPEAKER, "Lord, stay. Amen.")] }, async (p) => { prompt = p; return '{"prayers":[]}'; });
+    expect(prompt).toContain("<document>");
   });
 });

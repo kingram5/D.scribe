@@ -136,13 +136,50 @@ describe("migration 039 in a real Postgres", () => {
     expect((await one<{ n: number }>(`select add_picked_ideas($1,$2,150) n`, [book, DANA])).n).toBe(0);
   });
 
+  describe("two that look the same", () => {
+    const settle = async (a: string, b: string, drop: string | null, user = DANA) =>
+      (await one<{ ok: boolean }>(`select settle_repeat($1,$2,$3,$4,$5) ok`, [book, user, a, b, drop])).ok;
+    const kept = async () => (await db.query<{ k: string[] }>(`select kept_beside k from chapters where project_id=$1 order by chapter_number`, [book])).rows.map((r) => r.k);
+
+    it("drops the one the author didn't keep, once, and closes the gap", async () => {
+      await cut(["a", "b", "c"].map((title) => ({ title })));
+      const [a, b] = await list();
+      expect(await settle(a.id, b.id, b.id)).toBe(true);
+      expect((await list()).map((r) => `${r.chapter_number}${r.title}`)).toEqual(["1a", "2c"]);
+      // The same page open twice: the other tab's tap must not take away the one that was kept.
+      expect(await settle(a.id, b.id, a.id)).toBe(false);
+      expect(await list()).toHaveLength(2);
+    });
+
+    it("remembers keeping both, however often it is tapped", async () => {
+      await cut(["a", "b", "c"].map((title) => ({ title })));
+      const [a, b, c] = await list();
+      expect(await settle(a.id, b.id, null)).toBe(true);
+      expect(await settle(a.id, b.id, null)).toBe(true);
+      expect(await settle(a.id, c.id, null)).toBe(true);
+      expect(await kept()).toEqual([[b.id, c.id], [], []]);
+      expect(await list()).toHaveLength(3);
+    });
+
+    it("touches nothing for another person, a third prayer, one prayer named twice, or the foreword", async () => {
+      await db.query(`insert into chapters (project_id, chapter_number, title) values ($1,0,'Foreword')`, [book]);
+      await cut(["a", "b", "c"].map((title) => ({ title })));
+      const [f, a, b, c] = await list();
+      await expect(settle(a.id, b.id, b.id, EVE)).rejects.toThrow("not_an_entry_book");
+      expect(await settle(a.id, b.id, c.id)).toBe(false);
+      expect(await settle(a.id, a.id, a.id)).toBe(false);
+      expect(await settle(f.id, a.id, a.id)).toBe(false);
+      expect(await list()).toHaveLength(4);
+    });
+  });
+
   it("keeps browsers away from the functions, and the ideas behind row security", async () => {
     const r = await db.query<{ proname: string; a: boolean; s: boolean }>(
       `select proname, has_function_privilege('authenticated', oid, 'execute') a, has_function_privilege('service_role', oid, 'execute') s
-         from pg_proc where proname in ('save_entry_cut','arrange_entries','add_picked_ideas','add_entry','remove_entries','regroup_entries','lock_entry_book')`);
-    expect(r.rows).toHaveLength(7);
+         from pg_proc where proname in ('save_entry_cut','arrange_entries','add_picked_ideas','add_entry','remove_entries','regroup_entries','lock_entry_book','settle_repeat','save_entry_ideas','settle_entry_ink')`);
+    expect(r.rows).toHaveLength(10);
     expect(r.rows.every((f) => !f.a)).toBe(true);
-    expect(r.rows.filter((f) => f.s).map((f) => f.proname).sort()).toEqual(["add_entry", "add_picked_ideas", "arrange_entries", "remove_entries", "save_entry_cut"]);
+    expect(r.rows.filter((f) => f.s).map((f) => f.proname).sort()).toEqual(["add_entry", "add_picked_ideas", "arrange_entries", "remove_entries", "save_entry_cut", "save_entry_ideas", "settle_repeat"]);
     expect((await one<{ relrowsecurity: boolean }>(`select relrowsecurity from pg_class where relname='entry_ideas'`)).relrowsecurity).toBe(true);
   });
 
@@ -150,7 +187,7 @@ describe("migration 039 in a real Postgres", () => {
     await cut([{ title: "a" }]);
     await db.exec(sql("rollbacks/039_prayer_books_rollback.sql"));
     const cols = (await db.query<{ c: string }>(`select column_name c from information_schema.columns where table_schema='public'`)).rows.map((r) => r.c);
-    for (const c of ["book_format", "theme", "source_spans", "entries_cut_at"]) expect(cols).not.toContain(c);
+    for (const c of ["book_format", "theme", "source_spans", "kept_beside", "entries_cut_at"]) expect(cols).not.toContain(c);
     expect((await one<{ n: number }>(`select count(*)::int n from chapters`)).n).toBe(1);
     await db.exec(MIGRATION);
   });

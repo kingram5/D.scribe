@@ -3,15 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import VoiceProfilePanel from "@/components/analysis/VoiceProfilePanel";
 import EntryBoard from "@/components/entries/EntryBoard";
+import EntryRepeats, { type Keep } from "@/components/entries/EntryRepeats";
 import GlassCard from "@/components/ui/GlassCard";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
+import InkUpgradeModal from "@/components/ui/InkUpgradeModal";
 import BrainstormChat from "@/components/upload/BrainstormChat";
 import { ENTRY, entries as countOf } from "@/lib/book-format";
 import { postPatiently } from "@/lib/analysis-queue";
-import { boardThemes, moveEntry, moveTheme, renameTheme, type Order } from "@/lib/entries/board";
+import { boardThemes, moveEntry, moveTheme, renameTheme, themeNamed, type Order } from "@/lib/entries/board";
 import type { EntryIdea } from "@/lib/entries/ideas";
 import type { EntryBookView } from "@/lib/entries/server";
+import { countSources, sourceName } from "@/lib/entries/sources";
 import { setGenerationBusy } from "@/lib/generation-guard";
 
 const barBtn: React.CSSProperties = { minHeight: 44, padding: "8px 14px", fontSize: 14, fontWeight: 600, borderRadius: 8, cursor: "pointer", whiteSpace: "nowrap", background: "#fff", border: "1px solid rgba(0,0,0,0.14)", color: "#4d463c", fontFamily: "var(--font-manrope), sans-serif" };
@@ -29,8 +32,10 @@ function usePhone(): boolean {
   return phone;
 }
 
+class OutOfInk extends Error {}
 async function read(res: Response): Promise<EntryBookView> {
   const json = await res.json().catch(() => null);
+  if (res.status === 402) throw new OutOfInk(json?.message || "You're out of Ink.");
   if (!res.ok || !json?.entries) throw new Error(json?.message || json?.error || "That didn't finish. Try again.");
   return json;
 }
@@ -47,6 +52,7 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
   const [open, setOpen] = useState<Set<string | null>>(new Set());
   const [ideasHidden, setIdeasHidden] = useState(false);
   const [showLeft, setShowLeft] = useState(false);
+  const [outOfInk, setOutOfInk] = useState(false);
   const [talking, setTalking] = useState<EntryIdea | null>(null);
   const shownIdea = useRef<string | null>(null);
   const mounted = useRef(true);
@@ -70,14 +76,14 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
     setError(null);
     const post = async (path: string) => read(await postPatiently(path, { project_id: projectId }, () => setStep("Catching a breath, then carrying on...")));
     try {
-      const total = v.uncut;
-      while (v.uncut > 0) {
-        setStep(`Finding your ${ENTRY.many}${total > 1 ? ` (recording ${total - v.uncut + 1} of ${total})` : ""}...`);
-        const before = v.uncut;
+      const total = v.waiting.length;
+      while (v.waiting.length > 0) {
+        const before = v.waiting.length;
+        setStep(`Finding the ${ENTRY.many} in ${sourceName(v.waiting[0])}${total > 1 ? ` (${total - before + 1} of ${total})` : ""}...`);
         v = await post("/api/entries/cut");
         if (!mounted.current) return v;
         setView(v);
-        if (v.uncut >= before) break;
+        if (v.waiting.length >= before) break;
       }
       if (v.entries.length && (v.unsorted > 0 || !v.suggested || moreIdeas)) {
         setStep(moreIdeas ? "Thinking of ideas..." : `Grouping ${countOf(v.entries.length)} by theme...`);
@@ -94,6 +100,7 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
       }
     } catch (e) {
       if (mounted.current) setError(e instanceof Error ? e.message : "That didn't finish. Try again.");
+      if (mounted.current && e instanceof OutOfInk) setOutOfInk(true);
     }
     if (mounted.current) setStep(null);
     return v;
@@ -145,7 +152,7 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
       const had = new Set((view?.entries ?? []).map((e) => e.id));
       const after = await run(await load());
       const added = after.entries.filter((e) => !had.has(e.id));
-      if (!mounted.current || after.uncut > 0) return;
+      if (!mounted.current || after.waiting.length > 0) return;
       setNote(added.length
         ? `${added.length === 1 ? `"${added[0].title}" is` : `${countOf(added.length)} are`} in your outline, in your own words.`
         : `We didn't find a finished ${ENTRY.one} in that talk. What you said is with the leftover words, and the idea is still open.`);
@@ -186,38 +193,47 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
     if (added > 0) setNote(`${countOf(added)} added to your outline. T.H.E.O. writes ${added === 1 ? "it" : "them"} in the First Draft step.`);
   }
 
+  async function settle([first, second]: { id: string; title: string }[], keep: Keep) {
+    const v = await save({ action: "repeat", first: first.id, second: second.id, keep });
+    if (v) setNote(keep === "both" ? `Both are in your book. We won't ask about these two again.` : `Kept "${(keep === "first" ? first : second).title}". The other one's words are in your leftover words.`);
+  }
+
   const errorLine = error && <p role="alert" style={{ padding: "10px 14px", marginBottom: 16, fontSize: 14, lineHeight: 1.5, color: "#8E2B23", background: "rgba(179,53,44,0.07)", border: "1px solid rgba(179,53,44,0.25)", borderRadius: 10 }}>{error}</p>;
+
+  const inkWall = outOfInk && <InkUpgradeModal onClose={() => setOutOfInk(false)} />;
 
   if (!view) {
     return <PageShell projectId={projectId} currentStep="analysis">{error ? <div style={{ padding: "0 24px" }}>{errorLine}</div> : <Spinner />}</PageShell>;
   }
 
   // Nothing sorted yet, or the first sort is running.
-  if (view.entries.length === 0 && (view.uncut > 0 || view.leftovers.length === 0 || step)) {
+  if (view.entries.length === 0 && (view.waiting.length > 0 || view.leftovers.length === 0 || step)) {
     return (
       <PageShell projectId={projectId} currentStep="analysis">
         <div className="ds-analyze-card" style={{ padding: "0 40px 40px", maxWidth: 500, margin: "0 auto" }}>
           <GlassCard style={{ padding: 32, textAlign: "center" }}>
             <h1 style={{ fontSize: 24, fontWeight: 700, color: "var(--text-primary)", marginBottom: 8 }}>Analysis</h1>
             <p style={{ fontSize: 14, color: "var(--text-secondary)", marginBottom: 24, lineHeight: 1.6 }}>
-              {view.uncut > 0
-                ? `Everything you said is sorted into ${ENTRY.many} and grouped by theme. Your words stay exactly as you said them.`
-                : `There's no recording to sort yet. Talk with T.H.E.O. or upload one on the Upload step.`}
+              {view.waiting.length > 0
+                ? `Everything you said or wrote is sorted into ${ENTRY.many} and grouped by theme. Your words stay exactly as they are. Uses Ink.`
+                : `There's nothing to sort yet. Talk with T.H.E.O., or add a recording or some writing on the Upload step.`}
             </p>
             {errorLine}
             {step && <Progress step={step} />}
-            {view.uncut > 0 && (
+            {view.waiting.length > 0 && (
               <button type="button" onClick={() => void run(view)} disabled={!!step} className="nodum-btn" data-tut="analysis-run" style={{ justifyContent: "center", opacity: step ? 0.6 : 1, width: "100%" }}>
                 {step ? "Analyzing..." : "Run Analysis"}
               </button>
             )}
           </GlassCard>
         </div>
+        {inkWall}
       </PageShell>
     );
   }
 
-  const short = view.target - view.entries.length - view.ideas.length;
+  const waiting = view.waiting.length;
+  const toGo = view.set - view.entries.length;
   return (
     <PageShell projectId={projectId} currentStep="analysis">
       <div className="ds-entry-wrap" style={{ padding: "8px 40px 0", paddingBottom: ideas.length ? 200 : 96 }}>
@@ -250,29 +266,31 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
           <>
             {note && <p role="status" data-testid="entry-note" style={{ padding: "12px 16px", marginBottom: 16, fontSize: 14, lineHeight: 1.5, color: "#2F5D3A", background: "rgba(63,125,78,0.08)", border: "1px solid rgba(63,125,78,0.25)", borderRadius: 12 }}>{note}</p>}
 
-            {!step && view.uncut > 0 && (
+            {!step && waiting > 0 && (
               <div data-testid="uncut" style={noteBox}>
-                <span style={{ flex: "1 1 220px" }}><strong>{view.uncut === 1 ? "1 recording hasn't" : `${view.uncut} recordings haven't`} been sorted yet.</strong> The {ENTRY.many} you have stay as they are.</span>
-                <button type="button" style={{ ...barBtn, background: "#92400e", borderColor: "#92400e", color: "#fff" }} onClick={() => void run(view)}>Find the {ENTRY.many} in {view.uncut === 1 ? "it" : "them"}</button>
+                <span style={{ flex: "1 1 220px" }}><strong>{countSources(view.waiting)} {waiting === 1 ? "hasn't" : "haven't"} been sorted yet.</strong> The {ENTRY.many} you have stay as they are. Uses Ink.</span>
+                <button type="button" style={{ ...barBtn, background: "#92400e", borderColor: "#92400e", color: "#fff" }} onClick={() => void run(view)}>Find the {ENTRY.many} in {waiting === 1 ? "it" : "them"}</button>
               </div>
             )}
-            {!step && view.uncut === 0 && view.unsorted > 0 && (
+            {!step && waiting === 0 && view.unsorted > 0 && (
               <div style={noteBox}>
-                <span style={{ flex: "1 1 220px" }}>{countOf(view.unsorted)} {view.unsorted === 1 ? "isn't" : "aren't"} grouped under a theme yet.</span>
+                <span style={{ flex: "1 1 220px" }}>{countOf(view.unsorted)} {view.unsorted === 1 ? "isn't" : "aren't"} grouped under a theme yet. Grouping uses Ink.</span>
                 <button type="button" style={barBtn} onClick={() => void run(view)}>Group {view.unsorted === 1 ? "it" : "them"}</button>
               </div>
             )}
 
-            {!step && view.uncut === 0 && ((ideasHidden && view.ideas.length > 0) || (view.suggested && short > 0 && view.ideas.length === 0)) && (
+            {!step && waiting === 0 && view.repeats.length > 0 && <EntryRepeats repeats={view.repeats} entries={view.entries} busy={saving} onKeep={(pair, keep) => void settle(pair, keep)} />}
+
+            {!step && waiting === 0 && ((ideasHidden && view.ideas.length > 0) || (view.entries.length > 0 && view.unsorted === 0 && toGo > 0 && view.ideas.length === 0)) && (
               <p style={{ marginBottom: 16, fontSize: 14, color: "#6B644F" }}>
-                {view.ideas.length > 0 ? `${view.ideas.length} idea${view.ideas.length === 1 ? " is" : "s are"} still open. ` : `${countOf(short)} to go. `}
+                {view.ideas.length > 0 ? `${view.ideas.length} idea${view.ideas.length === 1 ? " is" : "s are"} still open. ` : `${countOf(toGo)} to go. `}
                 <button type="button" style={{ background: "none", border: "none", padding: "10px 0", color: "#A05526", fontWeight: 600, fontSize: 14, textDecoration: "underline", cursor: "pointer" }} onClick={() => (view.ideas.length > 0 ? setIdeasHidden(false) : void run(view, true))}>
-                  {view.ideas.length > 0 ? "Show them" : "Suggest ideas"}
+                  {view.ideas.length > 0 ? "Show them" : "Suggest ideas (uses Ink)"}
                 </button>
               </p>
             )}
 
-            {view.entries.length === 0 && <p style={{ fontSize: 15, lineHeight: 1.6, color: "#2C2419" }}>We didn&apos;t find a finished {ENTRY.one} in what you said. Everything is in the leftover words below, so you can turn any of it into one.</p>}
+            {view.entries.length === 0 && <p style={{ fontSize: 15, lineHeight: 1.6, color: "#2C2419" }}>We didn&apos;t find a finished {ENTRY.one} in your words. Everything is in the leftover words below, so you can turn any of it into one.</p>}
             <EntryBoard
               themes={themes}
               phone={phone}
@@ -281,18 +299,25 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
               busy={saving || !!step}
               onMoveTheme={(from, to) => arrange(moveTheme(themes, from, to))}
               onRenameTheme={(name, to) => {
-                if (themes.some((t) => t.name === to) && !window.confirm(`You already have a theme called "${to}". Put these ${ENTRY.many} in it?`)) return;
+                // Only its own capitals or spaces changed: that's still a rename.
+                const there = themeNamed(themes.filter((t) => t.name !== name), to)?.name;
+                if (there && !window.confirm(`You already have a theme called "${there}". Put these ${ENTRY.many} in it?`)) return;
+                to = there ?? to;
                 setOpen((o) => (o.has(name) ? new Set(o).add(to) : o));
                 arrange(renameTheme(themes, name, to), name ? { renamed: { from: name, to } } : {});
               }}
               onDeleteTheme={(t) => {
                 const what = [t.entries.length && countOf(t.entries.length), t.ideas.length && `${t.ideas.length} idea${t.ideas.length === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
-                if (window.confirm(`Delete "${t.name ?? "Not grouped yet"}" with ${what}? What you said goes back to the leftover words.`)) void save({ action: "remove", ids: t.entries.map((e) => e.id), theme: t.name });
+                if (window.confirm(`Delete "${t.name ?? "Not grouped yet"}" with ${what}? Your words go back to the leftover words.`)) void save({ action: "remove", ids: t.entries.map((e) => e.id), theme: t.name });
               }}
-              onMoveEntry={(id, to) => arrange(moveEntry(themes, id, to))}
+              onMoveEntry={(id, to) => {
+                const order = moveEntry(themes, id, to);
+                if (order && "theme" in to) setOpen((o) => new Set(o).add(themeNamed(themes, to.theme)?.name ?? to.theme));
+                arrange(order);
+              }}
               onRetitle={(id, title) => void save({ action: "retitle", id, title })}
               onDeleteEntry={(e) => {
-                if (window.confirm(`Delete "${e.title}"?${e.words === null ? "" : " What you said goes back to the leftover words."}`)) void save({ action: "remove", ids: [e.id] });
+                if (window.confirm(`Delete "${e.title}"?${e.words === null ? "" : " Its words go back to the leftover words."}`)) void save({ action: "remove", ids: [e.id] });
               }}
               onPick={(idea, pick) => void pickIdea(idea, pick)}
             />
@@ -300,7 +325,7 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
             {view.leftovers.length > 0 && (
               <div data-testid="leftovers" style={{ marginTop: 16, borderRadius: 12, border: "1px solid rgba(44,36,25,0.12)", background: "rgba(255,255,255,0.45)" }}>
                 <button type="button" aria-expanded={showLeft} onClick={() => setShowLeft((s) => !s)} style={{ width: "100%", minHeight: 44, padding: "10px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "none", border: "none", cursor: "pointer", textAlign: "left", fontSize: 14, color: "#2C2419" }}>
-                  <span><strong>Leftover words ({view.leftovers.length})</strong> <span style={{ color: "#6B644F" }}>What you said that isn&apos;t in a {ENTRY.one}</span></span>
+                  <span><strong>Leftover words ({view.leftovers.length})</strong> <span style={{ color: "#6B644F" }}>Your words that aren&apos;t in a {ENTRY.one}</span></span>
                   <span aria-hidden>{showLeft ? "▴" : "▾"}</span>
                 </button>
                 {showLeft && (
@@ -322,7 +347,7 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
       {tab === "outline" && ideas.length > 0 && !step && !talking && (
         <div className="ds-ideas-bar" data-testid="ideas-bar">
           <div style={{ minWidth: 0 }}>
-            <p style={{ fontSize: 14, fontWeight: 700, color: "#191816" }}>{ideas.length} idea{ideas.length === 1 ? "" : "s"} {view.entries.length + ideas.length >= view.target ? `to get you to ${view.target}` : `for more ${ENTRY.many}`}</p>
+            <p style={{ fontSize: 14, fontWeight: 700, color: "#191816" }}>{ideas.length} idea{ideas.length === 1 ? "" : "s"} {toGo > 0 && ideas.length >= toGo ? `to get you to ${view.set}` : `for more ${ENTRY.many}`}</p>
             <p style={{ fontSize: 13, color: "#6b6459", marginTop: 1 }}>Nothing is written until you pick it. {picked} picked so far.</p>
           </div>
           <div className="ds-ib-buttons">
@@ -333,6 +358,7 @@ export default function EntryAnalysis({ projectId }: { projectId: string }) {
         </div>
       )}
 
+      {inkWall}
       {talking && <BrainstormChat projectId={projectId} autoStart ideaId={talking.id} onComplete={() => void talkDone()} onBack={closeRoom} />}
     </PageShell>
   );

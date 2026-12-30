@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { bookCount } from "@/lib/book-format";
+import { DOCUMENT_SPEAKER_MAP } from "@/lib/speakers";
 import { fakeDb, type TableHandler } from "./helpers/fake-db";
 
 // The doors around a book of prayers: what is closed while the switch is off, what
@@ -109,6 +111,74 @@ describe("the chapter steps", () => {
     use(null, { projects: (q) => { expect(q.filters).toContainEqual(["eq", "user_id", "u1"]); return null; } });
     const { PATCH } = await import("@/app/api/entries/route");
     expect((await PATCH(req("/api/entries", { project_id: "p1", action: "skip" }, "PATCH"))).status).toBe(404);
+  });
+});
+
+describe("a book with more prayers than the author planned", () => {
+  const WORDS = "Lord, the corn is curling and the sky keeps promising. We would take a slow soaker overnight.";
+  const row = (i: number, words: string, extra = {}) => ({ id: `c${i}`, title: `Prayer ${i}`, theme: "All", chapter_number: i, kept_beside: [], source_spans: [{ transcript_id: "t1", seg: 0, start: 0, end: 1, text: words }], ...extra });
+  const alike = (i: number) => `Father, bless ${["Ann", "Bo", "Cy", "Di"][i % 4]}${i} and the ${["roof", "goat", "cello"][i % 3]}${i * 7} on road ${i * 13}.`;
+  const open = (id: string, pick: string | null = null) => ({ id, project_id: "p1", theme: "All", title: `Idea ${id}`, pick, skipped: false, chapter_id: null, transcript_id: null, sort_order: 0 });
+  const book = (chapters: object[], ideas: object[] = [], transcripts: object[] = []) => {
+    vi.stubEnv("ENTRY_BOOKS", "true");
+    const f = fakeDb({ projects: () => PRAYERS, chapters: () => chapters, entry_ideas: () => ideas, transcripts: () => transcripts, audio_uploads: () => [{ id: "u1", file_name: "my prayers.docx" }] });
+    const rpc = vi.fn(async (..._a: unknown[]) => ({ data: true as unknown, error: null }));
+    h.db = { ...f.db, rpc };
+    return { rpc, writes: f.writes };
+  };
+  const view = async () => {
+    const { GET } = await import("@/app/api/entries/route");
+    return (await GET(new NextRequest("http://x/api/entries?project_id=p1"))).json();
+  };
+  const patch = async (body: object) => {
+    const { PATCH } = await import("@/app/api/entries/route");
+    return PATCH(req("/api/entries", { project_id: "p1", ...body }, "PATCH"));
+  };
+  const many = (n: number) => Array.from({ length: n }, (_, i) => row(i + 1, alike(i + 1)));
+
+  it("grows the count and settles back, and leaves the author's own number alone", async () => {
+    expect([bookCount(50, 32), bookCount(50, 50), bookCount(50, 120)]).toEqual([50, 50, 120]);
+    const { writes } = book(many(120), [open("a"), open("b", "write")]);
+    const full = await view();
+    expect([full.set, full.target, full.entries.length, full.ideas.map((i: { id: string }) => i.id)]).toEqual([50, 120, 120, ["b"]]);
+    book(many(40), [open("a"), open("b", "write")]);
+    const fewer = await view();
+    expect([fewer.set, fewer.target, fewer.ideas.length]).toEqual([50, 50, 2]);
+    expect(writes).toHaveLength(0);
+  });
+
+  it("skipping the rest leaves ideas alone that aren't on the screen", async () => {
+    const { writes } = book(many(60), [open("hidden")]);
+    await patch({ action: "skip" });
+    expect(writes.filter((w) => w.table === "entry_ideas" && w.filters.some(([, , v]) => Array.isArray(v) && v.includes("hidden")))).toHaveLength(0);
+  });
+
+  it("says what is still waiting by its own name, and where a prayer came from", async () => {
+    const said = { id: "t1", audio_upload_id: null, full_text: WORDS, segments: [{ start: 0, end: 1, text: WORDS, speaker: "Speaker 0" }], speaker_map: null, word_count: 17, entries_cut_at: "x" };
+    const doc = { id: "t2", audio_upload_id: "u1", full_text: WORDS, segments: [{ start: 0, end: 0, text: WORDS, speaker: Object.keys(DOCUMENT_SPEAKER_MAP)[0] }], speaker_map: DOCUMENT_SPEAKER_MAP, word_count: 17, entries_cut_at: null };
+    book([row(1, WORDS)], [], [said, doc]);
+    const v = await view();
+    expect(v.waiting).toEqual([{ kind: "document", file: "my prayers.docx" }]);
+    expect(v.entries[0].from).toEqual({ kind: "recording", file: null });
+  });
+
+  it("asks about two that look the same, and does only what the author taps", async () => {
+    const two = [row(1, WORDS), row(2, WORDS.replace("Lord,", "Lord, um,")), row(3, alike(3))];
+    const { rpc } = book(two);
+    expect((await view()).repeats).toEqual([{ first: "c1", second: "c2" }]);
+    expect(rpc).not.toHaveBeenCalled();
+    for (const [keep, drop] of [["first", "c2"], ["second", "c1"], ["both", null]]) {
+      expect((await patch({ action: "repeat", first: "c1", second: "c2", keep })).status).toBe(200);
+      expect(rpc).toHaveBeenLastCalledWith("settle_repeat", { p_project_id: "p1", p_user_id: "u1", p_first: "c1", p_second: "c2", p_drop: drop });
+    }
+    rpc.mockClear();
+    expect((await patch({ action: "repeat", first: "c1", second: "c2", keep: "neither" })).status).toBe(400);
+    expect((await patch({ action: "repeat", first: "c1", second: "gone", keep: "first" })).status).toBe(409);
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockResolvedValueOnce({ data: false, error: null });
+    expect((await patch({ action: "repeat", first: "c1", second: "c2", keep: "first" })).status).toBe(409);
+    book([row(1, WORDS, { kept_beside: ["c2"] }), two[1]]);
+    expect((await view()).repeats).toEqual([]);
   });
 });
 

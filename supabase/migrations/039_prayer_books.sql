@@ -8,6 +8,9 @@
 -- chapters.source_spans       where the author's own words are:
 --                             [{transcript_id, seg, start, end, text}], text copied
 --                             by the server. Null = nothing said yet, to be written.
+--                             head = the heading typed above it, which gave the title.
+-- chapters.kept_beside        entries that look like this one and that the author
+--                             chose to keep as well, so they are not asked again.
 -- transcripts.entries_cut_at  this recording has been cut into entries.
 -- entry_ideas                 T.H.E.O.'s suggestions and the author's pick.
 --
@@ -24,7 +27,8 @@ alter table public.projects add constraint projects_book_format_check
 
 alter table public.chapters
   add column if not exists theme text,
-  add column if not exists source_spans jsonb;
+  add column if not exists source_spans jsonb,
+  add column if not exists kept_beside uuid[] not null default '{}';
 alter table public.chapters drop constraint if exists chapters_source_spans_check;
 alter table public.chapters add constraint chapters_source_spans_check
   check (source_spans is null or jsonb_typeof(source_spans) = 'array');
@@ -80,12 +84,30 @@ begin
 end;
 $$ language plpgsql security definer set search_path = public, pg_temp;
 
--- Save what one recording was cut into, all or nothing. p_entries: [{title, spans}].
+-- The Ink for a model call, taken by the usual settlement but inside the save it paid
+-- for: a save that fails takes nothing. p_charge: the hold and what was used (inkCharge
+-- in src/lib/ink.ts), or null when no model was called.
+create or replace function public.settle_entry_ink(p_project_id uuid, p_user_id uuid, p_charge jsonb) returns void as $$
+begin
+  if p_charge is null then return; end if;
+  perform 1 from ink_reservations where id = (p_charge->>'reservation_id')::uuid and user_id = p_user_id;
+  if not found then raise exception 'Ink reservation is unavailable'; end if;
+  if (p_charge->>'v2')::boolean then
+    perform settle_ink_reservation_v2((p_charge->>'reservation_id')::uuid, p_project_id, p_charge->>'operation', p_charge->>'model',
+      (p_charge->>'input_tokens')::integer, (p_charge->>'output_tokens')::integer, null, (p_charge->>'cache_read_tokens')::integer, (p_charge->>'cache_write_tokens')::integer);
+  else
+    perform settle_ink_reservation((p_charge->>'reservation_id')::uuid, p_project_id, p_charge->>'operation', p_charge->>'model',
+      (p_charge->>'input_tokens')::integer, (p_charge->>'output_tokens')::integer, null);
+  end if;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+-- Save what one recording or document was cut into, all or nothing. p_entries: [{title, spans}].
 -- Returns how many were added, or -1 when that recording was already cut (a second
--- tab, a retry): nothing is ever cut twice. A talked-through idea gives its theme to
+-- tab, a retry): nothing is ever cut or charged twice. A talked-through idea gives its theme to
 -- the first entry; any others are grouped like all the rest. If nothing came of the
 -- talk the idea is open again.
-create or replace function public.save_entry_cut(p_project_id uuid, p_user_id uuid, p_transcript_id uuid, p_entries jsonb, p_target_words integer)
+create or replace function public.save_entry_cut(p_project_id uuid, p_user_id uuid, p_transcript_id uuid, p_entries jsonb, p_target_words integer, p_charge jsonb default null)
 returns integer as $$
 declare
   v_idea entry_ideas%rowtype;
@@ -99,6 +121,7 @@ begin
   update transcripts set entries_cut_at = now()
    where id = p_transcript_id and project_id = p_project_id and entries_cut_at is null;
   if not found then return -1; end if;
+  perform settle_entry_ink(p_project_id, p_user_id, p_charge);
 
   select * into v_idea from entry_ideas
    where project_id = p_project_id and transcript_id = p_transcript_id and chapter_id is null
@@ -145,6 +168,36 @@ begin
     from jsonb_array_elements(p_order) with ordinality as o(item, n)
    where c.id = (o.item->>'id')::uuid;
   perform regroup_entries(p_project_id);
+  return true;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+-- Put entries without a theme under one, and add ideas for the places still open.
+-- p_themes: [{id, theme}], p_ideas: [{theme, title}]. New ones go behind what is there:
+-- a theme never moves because an entry joined it, and one the author placed meanwhile
+-- stays where it is. False, and no charge, when there was nothing left to add.
+create or replace function public.save_entry_ideas(p_project_id uuid, p_user_id uuid, p_target integer, p_themes jsonb, p_ideas jsonb, p_charge jsonb default null)
+returns boolean as $$
+declare v_themed integer; v_ideas integer; v_room integer; v_from integer;
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  update chapters c set theme = btrim(t->>'theme'), chapter_number = c.chapter_number + 1000000
+    from jsonb_array_elements(p_themes) t
+   where c.id = (t->>'id')::uuid and c.project_id = p_project_id and c.chapter_number > 0 and c.theme is null and btrim(t->>'theme') <> '';
+  get diagnostics v_themed = row_count;
+
+  select p_target - (select count(*) from chapters where project_id = p_project_id and chapter_number > 0)
+       - (select count(*) from entry_ideas where project_id = p_project_id and not skipped and chapter_id is null) into v_room;
+  select coalesce(max(sort_order), 0) into v_from from entry_ideas where project_id = p_project_id;
+  insert into entry_ideas (project_id, theme, title, sort_order)
+  select p_project_id, i.item->>'theme', i.item->>'title', v_from + i.n
+    from jsonb_array_elements(p_ideas) with ordinality as i(item, n)
+   where i.n <= greatest(v_room, 0);
+  get diagnostics v_ideas = row_count;
+
+  if v_themed + v_ideas = 0 then return false; end if;
+  perform regroup_entries(p_project_id);
+  perform settle_entry_ink(p_project_id, p_user_id, p_charge);
   return true;
 end;
 $$ language plpgsql security definer set search_path = public, pg_temp;
@@ -207,17 +260,42 @@ begin
 end;
 $$ language plpgsql security definer set search_path = public, pg_temp;
 
+-- Two entries that look like the same prayer. p_drop: the one that goes (its words are
+-- leftover again), or null to keep both and not be asked about this pair again.
+-- False when either is no longer there, so a second tab can't take away both.
+create or replace function public.settle_repeat(p_project_id uuid, p_user_id uuid, p_first uuid, p_second uuid, p_drop uuid)
+returns boolean as $$
+declare v_have integer;
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  select count(*) into v_have from chapters
+   where project_id = p_project_id and chapter_number > 0 and id in (p_first, p_second);
+  if v_have <> 2 or p_drop not in (p_first, p_second) then return false; end if;
+  if p_drop is null then
+    update chapters set kept_beside = array_append(array_remove(kept_beside, p_second), p_second) where id = p_first;
+  else
+    perform remove_entries(p_project_id, p_user_id, array[p_drop]);
+  end if;
+  return true;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
 revoke execute on function public.lock_entry_book(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.regroup_entries(uuid) from public, anon, authenticated;
-revoke execute on function public.save_entry_cut(uuid, uuid, uuid, jsonb, integer) from public, anon, authenticated;
+revoke execute on function public.settle_entry_ink(uuid, uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.save_entry_ideas(uuid, uuid, integer, jsonb, jsonb, jsonb) from public, anon, authenticated;
+revoke execute on function public.save_entry_cut(uuid, uuid, uuid, jsonb, integer, jsonb) from public, anon, authenticated;
 revoke execute on function public.arrange_entries(uuid, uuid, jsonb) from public, anon, authenticated;
 revoke execute on function public.add_picked_ideas(uuid, uuid, integer) from public, anon, authenticated;
 revoke execute on function public.add_entry(uuid, uuid, text, text, jsonb, integer) from public, anon, authenticated;
 revoke execute on function public.remove_entries(uuid, uuid, uuid[]) from public, anon, authenticated;
-grant execute on function public.save_entry_cut(uuid, uuid, uuid, jsonb, integer) to service_role;
+revoke execute on function public.settle_repeat(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.save_entry_ideas(uuid, uuid, integer, jsonb, jsonb, jsonb) to service_role;
+grant execute on function public.save_entry_cut(uuid, uuid, uuid, jsonb, integer, jsonb) to service_role;
 grant execute on function public.arrange_entries(uuid, uuid, jsonb) to service_role;
 grant execute on function public.add_picked_ideas(uuid, uuid, integer) to service_role;
 grant execute on function public.add_entry(uuid, uuid, text, text, jsonb, integer) to service_role;
 grant execute on function public.remove_entries(uuid, uuid, uuid[]) to service_role;
+grant execute on function public.settle_repeat(uuid, uuid, uuid, uuid, uuid) to service_role;
 
 notify pgrst, 'reload schema';

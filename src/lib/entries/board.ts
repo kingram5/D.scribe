@@ -14,6 +14,12 @@ export function boardThemes(entries: BoardEntry[], ideas: EntryIdea[]): BoardThe
   return [...themes.values()];
 }
 
+/** The theme by this name, however the author typed it: capitals and spaces don't count. */
+export function themeNamed(themes: BoardTheme[], name: string): BoardTheme | undefined {
+  const key = (s: string | null) => s?.replace(/\s+/g, "").toLowerCase();
+  return themes.find((t) => t.name === name) ?? themes.find((t) => key(t.name) === key(name));
+}
+
 const orderOf = (themes: BoardTheme[]): Order => themes.flatMap((t) => t.entries.map((e) => ({ id: e.id, theme: t.name })));
 
 export function moveTheme(themes: BoardTheme[], from: number, to: number): Order | null {
@@ -26,7 +32,7 @@ export function moveTheme(themes: BoardTheme[], from: number, to: number): Order
 export const renameTheme = (themes: BoardTheme[], from: string | null, to: string): Order =>
   orderOf(themes).map((o) => (o.theme === from ? { ...o, theme: to } : o));
 
-/** To another theme (at its end), or one place up or down inside its own. */
+/** To another theme (at its end; one that isn't there yet is made, last), or one place up or down inside its own. */
 export function moveEntry(themes: BoardTheme[], id: string, to: { theme: string } | { by: -1 | 1 }): Order | null {
   const next = themes.map((t) => ({ ...t, entries: [...t.entries] }));
   const home = next.find((t) => t.entries.some((e) => e.id === id));
@@ -38,9 +44,10 @@ export function moveEntry(themes: BoardTheme[], id: string, to: { theme: string 
     [home.entries[i], home.entries[j]] = [home.entries[j], home.entries[i]];
     return orderOf(next);
   }
-  const [entry] = home.entries.splice(i, 1);
-  const target = next.find((t) => t.name === to.theme);
-  if (!target) return null;
-  target.entries.push(entry);
+  const name = to.theme.replace(/\s+/g, " ").trim();
+  let target = themeNamed(next, name);
+  if (!name || target === home) return null;
+  if (!target) next.push((target = { name, entries: [], ideas: [] }));
+  target.entries.push(...home.entries.splice(i, 1));
   return orderOf(next);
 }

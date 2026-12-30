@@ -268,6 +268,21 @@ export async function settleInkReservation(
   return Number(data);
 }
 
+/**
+ * The same settlement, for a save that settles inside its own database
+ * transaction (039): what was made is kept and charged together, or neither.
+ */
+export const inkCharge = (reservationId: string, operation: InkOperation, model: InkModel, usage: ClaudeUsage) => ({
+  reservation_id: reservationId,
+  operation,
+  model: model === "fast" ? "haiku" : model === "quality" ? "sonnet" : model,
+  input_tokens: usage.input_tokens,
+  output_tokens: usage.output_tokens,
+  cache_read_tokens: usage.cache_read_input_tokens ?? 0,
+  cache_write_tokens: usage.cache_creation_input_tokens ?? 0,
+  v2: inkMeterV2(),
+});
+
 /** Get current balance and usage stats */
 export async function getInkBalance(userId: string) {
   const supabase = createServerClient();

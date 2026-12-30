@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { cleanTitle } from "@/lib/entries/cut";
-import { cleanTheme, isOpen, OTHER_THEME } from "@/lib/entries/ideas";
+import { cleanTheme, ideasOnShow, isOpen, OTHER_THEME } from "@/lib/entries/ideas";
 import { freshView, loadBook, openBook, spansOf, targetWords, viewOf } from "@/lib/entries/server";
-import { recopy } from "@/lib/entries/spans";
+import { recopy, takeHeading } from "@/lib/entries/spans";
 import { logger } from "@/lib/logger";
 import { createServerClient } from "@/lib/supabase";
 
@@ -26,6 +26,8 @@ export async function GET(req: NextRequest) {
 //   retitle { id, title }
 //   remove  { ids, theme? }       their words go back to the leftovers; with a theme, its open ideas go too
 //   keep    { spans, theme }      leftover words become a prayer
+//   repeat  { first, second, keep: "first" | "second" | "both" }   two that look the same: the
+//                                 one not kept goes back to the leftovers; both = never asked again
 export async function PATCH(req: NextRequest) {
   const { user, error: authError } = await requireAuth();
   if (authError) return authError;
@@ -45,7 +47,8 @@ export async function PATCH(req: NextRequest) {
       break;
     }
     case "skip": {
-      const skip = book.ideas.filter((i) => isOpen(i) && (body.idea_id === undefined ? !i.pick : i.id === body.idea_id)).map((i) => i.id);
+      const shown = ideasOnShow(project.num_chapters, book.entries.length, book.ideas);
+      const skip = shown.filter((i) => (body.idea_id === undefined ? !i.pick : i.id === body.idea_id)).map((i) => i.id);
       if (skip.length) failed = (await db.from("entry_ideas").update({ skipped: true }).in("id", skip).eq("project_id", project.id)).error;
       break;
     }
@@ -83,10 +86,20 @@ export async function PATCH(req: NextRequest) {
       break;
     }
     case "keep": {
-      const spans = recopy(book.transcripts, body.spans, spansOf(book));
-      if (!spans) return refuse(MOVED, 409);
-      const title = cleanTitle(body.title) || spans[0].text.split(/\s+/).slice(0, 7).join(" ");
+      const copy = recopy(book.transcripts, body.spans, spansOf(book));
+      if (!copy) return refuse(MOVED, 409);
+      const { title: heading, spans } = takeHeading(book.transcripts, copy);
+      const title = cleanTitle(body.title) || cleanTitle(heading) || spans[0].text.split(/\s+/).slice(0, 7).join(" ");
       failed = (await db.rpc("add_entry", { ...own, p_title: title, p_theme: cleanTheme(body.theme) || OTHER_THEME, p_spans: spans, p_target_words: targetWords(book) })).error;
+      break;
+    }
+    case "repeat": {
+      const { first, second, keep } = body;
+      if (keep !== "first" && keep !== "second" && keep !== "both") return refuse("Pick one, or keep both.");
+      if (typeof first !== "string" || typeof second !== "string" || !ids.has(first) || !ids.has(second)) return refuse(MOVED, 409);
+      const { data, error } = await db.rpc("settle_repeat", { ...own, p_first: first, p_second: second, p_drop: keep === "both" ? null : keep === "first" ? second : first });
+      if (!error && !data) return refuse(MOVED, 409);
+      failed = error;
       break;
     }
     default:

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import PageShell from "@/components/ui/PageShell";
 import Spinner from "@/components/ui/Spinner";
-import { ENTRY, ENTRY_LIMITS, isEntryBook } from "@/lib/book-format";
+import { bookCount, ENTRY, ENTRY_LIMITS, entries as countOf, isEntryBook } from "@/lib/book-format";
 import { AUDIENCES, SCRIPTURE_AUDIENCES, TRANSLATIONS } from "@/lib/audience-profiles";
 
 function ChevronUp() {
@@ -61,6 +61,8 @@ export default function StructurePage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [entryBook, setEntryBook] = useState(false);
+  /** Prayers already in the book (0 for a chapters book). */
+  const [have, setHave] = useState(0);
   const [numChapters, setNumChapters] = useState(8);
   const [wordsPerChapter, setWordsPerChapter] = useState(2500);
   const [audience, setAudience] = useState("General");
@@ -84,6 +86,7 @@ export default function StructurePage() {
       .then((r) => r.json())
       .then((p) => {
         setEntryBook(isEntryBook(p));
+        if (isEntryBook(p) && Array.isArray(p.chapters)) setHave(p.chapters.filter((c: { chapter_number: number }) => c.chapter_number > 0).length);
         if (p.num_chapters) setNumChapters(p.num_chapters);
         if (p.target_words_per_chapter) setWordsPerChapter(p.target_words_per_chapter);
         if (p.audience) setAudience(p.audience);
@@ -176,7 +179,7 @@ export default function StructurePage() {
 
   const unit = entryBook ? { one: ENTRY.one, One: ENTRY.One, Many: ENTRY.Many } : { one: "chapter", One: "Chapter", Many: "Chapters" };
   const limits = entryBook ? ENTRY_LIMITS : { minCount: 1, maxCount: 30, minWords: 500, maxWords: 10000, wordStep: 250 };
-  const totalWords = numChapters * wordsPerChapter;
+  const totalWords = bookCount(numChapters, have) * wordsPerChapter;
   const bookSize =
     totalWords < 20000 ? "pamphlet" :
     totalWords < 50000 ? "short book" :
@@ -281,6 +284,11 @@ export default function StructurePage() {
                 color: "var(--text-primary)",
                 margin: 0,
               }}>Target {unit.Many}</h2>
+              {have > numChapters && (
+                <p data-testid="have-more" style={{ fontSize: 13, lineHeight: 1.5, color: "var(--text-secondary)", marginTop: 6, maxWidth: 300 }}>
+                  You already have {countOf(have)}. Your book keeps them all.
+                </p>
+              )}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
               {entryBook ? (

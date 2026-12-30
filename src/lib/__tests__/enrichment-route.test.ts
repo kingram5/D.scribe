@@ -41,9 +41,10 @@ import { GET, POST, PATCH } from "../../app/api/enrich/route";
 const safe = { quote_text: "A carefully sourced observation for this chapter.", source_author: "A named researcher", source_title: "A research article", source_type: "article", relevance_note: "Relevant", id: "safe", chapter_id: "chapter", included: true };
 const unsafe = { ...safe, id: "unsafe", source_author: "Adolf Hitler", source_title: "Mein Kampf" };
 const source = (item = safe) => ({ text: item.quote_text, attribution: item.source_author, source_title: item.source_title, source_url: "https://example.org/research" });
+const pick = (n: unknown, extra: Record<string, unknown> = {}) => ({ source: n, source_type: "article", relevance_note: "Relevant", ...extra });
 const request = (method: string, body: unknown) => new NextRequest("https://local.test/api/enrich", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 beforeEach(() => {
-  mocks.sources = [source(), source(unsafe)]; mocks.candidates = [safe, unsafe]; mocks.existing = []; mocks.inserts = []; mocks.updates = []; mocks.sourceError = false; mocks.owner = "user"; mocks.filters = [];
+  mocks.sources = [source(), source(unsafe)]; mocks.candidates = [pick(1), pick(2)]; mocks.existing = []; mocks.inserts = []; mocks.updates = []; mocks.sourceError = false; mocks.owner = "user"; mocks.filters = [];
   mocks.model.mockReset().mockImplementation(async () => ({ text: JSON.stringify(mocks.candidates), usage: { input_tokens: 0, output_tokens: 0 } })); mocks.bill.mockReset().mockResolvedValue(undefined);
 });
 describe("enrichment server boundaries (mocked services)", () => {
@@ -68,9 +69,34 @@ describe("enrichment server boundaries (mocked services)", () => {
     expect(mocks.model).not.toHaveBeenCalled(); expect(mocks.bill).not.toHaveBeenCalled(); expect(mocks.inserts).toEqual([]);
   });
   it("returns a smaller or empty verified list without requesting replacement quotes", async () => {
-    mocks.candidates = [unsafe, { ...safe, quote_text: "An invented ungrounded substitute." }];
+    mocks.candidates = [pick(7), pick("Hitler"), { ...safe, quote_text: "An invented ungrounded substitute." }];
     const response = await POST(request("POST", { chapter_id: "chapter" }));
     expect(response.status).toBe(200); expect(await response.json()).toEqual([]); expect(mocks.model).toHaveBeenCalledTimes(1); expect(mocks.inserts).toEqual([]);
+  });
+  it("saves the source's own words even when the model retypes them wrong", async () => {
+    // 12/29: every real answer was thrown away because the model had to retype
+    // the quote, name and title exactly. Now only its number counts.
+    mocks.candidates = [pick(1, { quote_text: "A carefully-sourced observation!", source_author: "Someone else", source_title: "Wrong", source_type: "made up" })];
+    await POST(request("POST", { chapter_id: "chapter" }));
+    expect(mocks.inserts).toHaveLength(1);
+    expect(mocks.inserts[0]).toMatchObject({ quote_text: safe.quote_text, source_author: safe.source_author, source_title: safe.source_title, source_type: "article" });
+    mocks.existing = [{ ...mocks.inserts[0], id: "new" }];
+    const back = await GET(new NextRequest("https://local.test/api/enrich?project_id=project"));
+    expect((await back.json()).chapter).toHaveLength(1);
+  });
+  it("uses a repeated number once and never offers a quote already shown in this book", async () => {
+    mocks.candidates = [pick(1), pick(1)];
+    await POST(request("POST", { chapter_id: "chapter" })); expect(mocks.inserts).toHaveLength(1);
+    mocks.inserts = []; mocks.model.mockClear(); mocks.existing = [{ ...safe, included: false }];
+    const again = await POST(request("POST", { chapter_id: "chapter" }));
+    expect(await again.json()).toHaveLength(1);
+    expect(mocks.model).not.toHaveBeenCalled(); expect(mocks.inserts).toEqual([]);
+  });
+  it("asks for numbers from the verified list and nothing from memory", async () => {
+    await POST(request("POST", { chapter_id: "chapter" }));
+    const prompt = mocks.model.mock.calls[0][1] as string;
+    expect(prompt).toContain(`1. "${safe.quote_text}"`);
+    expect(prompt).not.toMatch(/notable figures|Scripture references|ALWAYS include/);
   });
   it("rejects unsafe inclusion even if the client bypasses the UI; still allows removing it", async () => {
     mocks.existing = [unsafe];

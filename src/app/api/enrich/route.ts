@@ -5,7 +5,7 @@ import { logger } from "@/lib/logger";
 import { ENRICH_SYSTEM, enrichPrompt } from "@/lib/prompts/enrich";
 import { requireAuth } from "@/lib/auth";
 import { checkInk, recordInkUsage } from "@/lib/ink";
-import { isVerifiedEnrichment, verifiedEnrichments } from "@/lib/enrichment-policy";
+import { isVerifiedEnrichment, pickedEnrichments, verifiedEnrichments } from "@/lib/enrichment-policy";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 // GET /api/enrich?project_id=xxx — read existing enrichments for all chapters in a project
@@ -126,9 +126,10 @@ export async function POST(req: NextRequest) {
     .select("text, attribution, source_title, source_url").eq("project_id", chapter.projects.id).eq("user_id", user.id).eq("status", "active");
   if (sourceError) return NextResponse.json({ error: "Could not verify quote sources." }, { status: 503 });
   const sources = (researched ?? []).filter((r) => isVerifiedEnrichment({ quote_text: r.text, source_author: r.attribution, source_title: r.source_title, source_type: "research" }, researched ?? []));
-  const kept = verifiedEnrichments(existingEnrichments ?? [], sources).filter((e) => e.included);
-  // No source evidence means no memory-only alternatives and no billable model call.
-  if (!sources.some((r) => !!r.attribution)) return NextResponse.json(kept);
+  // What the writer already sees for this chapter. When a search turns up nothing
+  // new this goes back unchanged, so the quotes on screen never vanish.
+  const shown = verifiedEnrichments(existingEnrichments ?? [], sources);
+  const kept = shown.filter((e) => e.included);
 
   // Exclude every quote already shown ANYWHERE in this project (this chapter's
   // favorites + all other chapters' quotes) so quotes aren't recycled chapter-to-
@@ -143,6 +144,12 @@ export async function POST(req: NextRequest) {
     excludeTexts = Array.from(new Set([...excludeTexts, ...(allEnr || []).map((e) => e.quote_text).filter(Boolean)])) as string[];
   }
 
+  // Only sources not already shown somewhere in this book. None left means no
+  // memory-only alternatives and no billable model call.
+  const seen = new Set(excludeTexts);
+  const offered = sources.filter((s) => !seen.has(s.text)).slice(0, 20);
+  if (!offered.length) return NextResponse.json(shown);
+
   // #12 — offer the FULL candidate set, but pre-select a sensible number scaled to
   // chapter length (~1 per 750 words, capped 1-6) as a soft default. Every other
   // candidate is still shown and toggleable — this just nudges the writer toward
@@ -156,9 +163,7 @@ export async function POST(req: NextRequest) {
     chapter.summary,
     (keyPoints || []).map((kp) => kp.title),
     chapter.projects.audience,
-    chapter.projects.scripture_translation,
-    excludeTexts,
-    sources.slice(0, 20),
+    offered,
   );
 
   // Responses sometimes include unescaped quotes inside string values, which break
@@ -180,7 +185,7 @@ export async function POST(req: NextRequest) {
     if (!items) {
       const retry = await askClaudeWithUsage(
         ENRICH_SYSTEM,
-        promptText + `\n\nYour previous response was not valid JSON. Return ONLY a valid JSON array, nothing else — escape every double quote inside a string value as \\", or use curly quotes “ ” for quotation marks inside quote_text.`,
+        promptText + `\n\nYour previous response was not valid JSON. Return ONLY a valid JSON array, nothing else — escape every double quote inside a string value as \\".`,
         { temperature: 0.2 }
       );
       recordInkUsage(user.id, chapter.projects.id, "enrich", "quality", retry.usage).catch((err) => logger.error("recordInkUsage failed", { route: "/api/enrich", userId: user.id, error: err }));
@@ -191,9 +196,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Couldn't read the quote results — please try again." }, { status: 500 });
     }
 
-    items = verifiedEnrichments(items, sources);
+    const picked = pickedEnrichments(items, offered);
     // A smaller or empty verified list is preferable to an invented substitute.
-    if (!items.length) return NextResponse.json(kept);
+    if (!picked.length) return NextResponse.json(shown);
 
     // Replace ONLY the un-selected quotes — the user's toggled-on favorites stay put.
     await supabase.from("enrichments").delete().eq("chapter_id", chapter_id).eq("included", false);
@@ -205,13 +210,9 @@ export async function POST(req: NextRequest) {
     const { data: inserted, error } = await supabase
       .from("enrichments")
       .insert(
-        items.map((item: Record<string, unknown>, idx: number) => ({
+        picked.map((item, idx) => ({
           chapter_id,
-          quote_text: item.quote_text,
-          source_author: item.source_author,
-          source_title: item.source_title,
-          source_type: item.source_type,
-          relevance_note: item.relevance_note || "",
+          ...item,
           included: (kept.length + idx) < recommendedQuotes,
         }))
       )

@@ -68,6 +68,16 @@ describe("which edge is the top", () => {
     }
     expect(await straighten("bm90IGEgcGljdHVyZQ==")).toMatchObject({ picture: "bm90IGEgcGljdHVyZQ==", turned: 0 });
   });
+
+  it("a server without the picture library still reads the page", async () => {
+    vi.resetModules();
+    vi.doMock("sharp", () => { throw new Error("could not load the sharp module"); });
+    const alone = await import("@/lib/documents/straighten");
+    expect(await alone.straighten("AAAA")).toMatchObject({ picture: "AAAA", turned: 0, problem: expect.any(String) });
+    expect(await alone.straighten("AAAA", 90)).toMatchObject({ picture: "AAAA", turned: 0 });
+    vi.doUnmock("sharp");
+    vi.resetModules();
+  });
 });
 
 describe("asking about a picture", () => {

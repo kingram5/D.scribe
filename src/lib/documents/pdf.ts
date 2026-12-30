@@ -91,7 +91,7 @@ const quantile = (v: number[], q: number) => [...v].sort((a, b) => a - b)[Math.f
 function joinWrapped(above: string, below: string, spaced: boolean, wholeWords: Set<string>): string {
   // Soft hyphen: only ever shown where a word is split.
   if (above.endsWith("\u00AD")) return above.slice(0, -1) + below;
-  const split = /([\p{L}\p{N}]+)[-\u2010\u2011]$/u.exec(above);
+  const split = /([\p{L}\p{N}]+)[-\u2010\u2011]$/u.exec(above.slice(-400));
   if (split) {
     // "bap-" + "tism": one word if the book also prints it whole. Otherwise the hyphen stays.
     const rest = /^\p{Ll}+/u.exec(below)?.[0];
@@ -101,7 +101,7 @@ function joinWrapped(above: string, below: string, spaced: boolean, wholeWords: 
   }
   if (spaced) return `${above} ${below}`;
   // "him\u2014not" closes up; "him \u2014 not" keeps its space.
-  if (/\S[\u2014\u2013]$/.test(above) || /^[\u2014\u2013]\S/.test(below)) return above + below;
+  if (/\S[\u2014\u2013]$/.test(above.slice(-2)) || /^[\u2014\u2013]\S/.test(below)) return above + below;
   // Chinese and Japanese put no spaces between words.
   const cjk = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\u3000-\u303F\uFF00-\uFFEF]/u;
   if (cjk.test(above.slice(-1)) && cjk.test(below[0])) return above + below;
@@ -133,6 +133,9 @@ function pagesToText(pages: PdfPage[], book = pages): string {
 
   const joined = new Set(all.flatMap((l) => l.text.toLowerCase().match(/\p{L}+/gu) ?? []));
 
+  // Joining a line only looks at the last few letters before it, so finished text is set
+  // aside. Searching or copying the whole book for every line froze the page for a minute.
+  const done: string[] = [];
   let out = "";
   let wrapped = false; // the current paragraph already runs over more than one line
   let prev: PdfLine | null = null;
@@ -167,11 +170,12 @@ function pagesToText(pages: PdfPage[], book = pages): string {
         wrapped = true;
         out = joinWrapped(out, line.text, !!prev.spaced, joined);
       }
+      if (out.length > 5000) { done.push(out.slice(0, -500)); out = out.slice(-500); }
       prev = line;
       prevPage = page;
     });
   }
-  return out;
+  return done.join("") + out;
 }
 
 type PdfJs = typeof import("pdfjs-dist");

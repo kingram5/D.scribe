@@ -180,6 +180,14 @@ describe("PDF files", () => {
     const col = (n: string, x: number) => Array.from({ length: 6 }, (_, i) => ({ text: `${n}${i} some words here`, x, right: x + 200, y: 700 - i * 14, size: 10 }));
     expect(linesToText([{ width: 612, lines: [...col("a", 72), ...col("b", 330)] }])).toBe([..."012345"].map((i) => `a${i} some words here`).concat([..."012345"].map((i) => `b${i} some words here`)).join(" "));
   });
+
+  it("a 600-page book is put together in seconds, not minutes", () => {
+    const lines = Array.from({ length: 40 }, (_, i) => at("the bread and the river and the long road home that we walked in the dark of that wint", i));
+    const start = performance.now();
+    const text = linesToText(Array.from({ length: 600 }, () => ({ width: 612, lines })));
+    expect(text).toBe(Array(600 * 40).fill(lines[0].text).join(" ")); // nothing lost or doubled where text is set aside
+    expect(performance.now() - start).toBeLessThan(15_000); // was several minutes
+  }, 60_000);
 });
 
 describe("text files", () => {

@@ -1,4 +1,3 @@
-import sharp from "sharp";
 import { askAboutPicture, type PictureAnswer } from "@/lib/claude-next";
 
 /**
@@ -32,6 +31,8 @@ export function turnFor(answer: string): Turn | null {
 export async function straighten(jpegBase64: string, own?: Turn): Promise<{ picture: string; turned: Turn; check?: PictureAnswer["usage"]; problem?: string }> {
   let check: PictureAnswer["usage"] | undefined;
   try {
+    // Loaded here, not at the top: if the picture library can't start on a server, pages are still read.
+    const { default: sharp } = await import("sharp");
     const bytes = Buffer.from(jpegBase64, "base64");
     let turn = own;
     if (turn === undefined) {

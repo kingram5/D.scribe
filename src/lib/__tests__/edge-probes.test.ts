@@ -525,7 +525,8 @@ describe("architecture: service-role routes must self-enforce ownership", () => 
   const ADMIN_ROUTES = new Set(["admin/partners", "admin/partners/payouts", "admin/attribution", "admin/growth"]);
   const ADMIN_GUARD = /requirePartnerAdmin\(|requireGrowthViewer\(/;
   // Ownership resolved through the caller's own partner record counts as scoped.
-  const OWNER_SCOPED = /\.eq\(\s*["']user_id["']|findPartnerForUser\(\s*user\.id/;
+  // So does a book of prayers loaded for the caller (loadBook filters projects by user_id).
+  const OWNER_SCOPED = /\.eq\(\s*["']user_id["']|findPartnerForUser\(\s*user\.id|loadBook\(createServerClient\(\),\s*user\.id/;
 
   function apiRoutes(): { route: string; src: string }[] {
     const root = path.resolve(__dirname, "../../app/api");

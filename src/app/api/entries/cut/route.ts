@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth";
 import { askClaudeWithUsage } from "@/lib/claude-lite";
 import { CUT_SYSTEM, cutTranscript } from "@/lib/entries/cut";
 import { freshView, logUsage, openBook, targetWords, uncut } from "@/lib/entries/server";
@@ -11,7 +12,9 @@ export const maxDuration = 300;
 // The model only answers with sentence numbers. Nothing is saved unless the whole
 // recording was cut.
 export async function POST(req: NextRequest) {
-  const opened = await openBook(req, { key: "analyze", max: 30, model: true });
+  const { user, error: authError } = await requireAuth();
+  if (authError) return authError;
+  const opened = await openBook(req, user.id, { key: "analyze", max: 30, model: true });
   if (opened instanceof NextResponse) return opened;
   const { book } = opened;
   const t = uncut(book)[0];

@@ -1,6 +1,5 @@
 /** Loading a book of entries for its owner, and what the Analysis page gets to see. Server only. */
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
 import { ENTRY_DEFAULTS, ENTRY_NOT_YET, entryBooksOn, isEntryBook } from "@/lib/book-format";
 import type { ClaudeUsage } from "@/lib/claude-lite";
 import { leftovers, spansText, type SourceSpan, type SourceTranscript } from "@/lib/entries/spans";
@@ -36,17 +35,15 @@ export async function loadBook(db: Db, userId: string, projectId: unknown): Prom
   return { db, userId, project, transcripts: t.data as BookTranscript[], entries: c.data as EntryRow[], ideas: i.data as EntryIdea[] };
 }
 
-/** Sign-in, rate limit, body and book for a POST/PATCH. `model` = it reaches a paid model, so the switch must be on. */
-export async function openBook(req: Request, limit: { key: string; max: number; model?: boolean }): Promise<{ book: Book; body: Record<string, unknown> } | NextResponse> {
-  const { user, error } = await requireAuth();
-  if (error) return error;
+/** Rate limit, body and book for a signed-in POST/PATCH; the route itself checks who is asking. `model` = it reaches a paid model, so the switch must be on. */
+export async function openBook(req: Request, userId: string, limit: { key: string; max: number; model?: boolean }): Promise<{ book: Book; body: Record<string, unknown> } | NextResponse> {
   if (limit.model && !entryBooksOn()) return NextResponse.json({ error: ENTRY_NOT_YET }, { status: 503 });
-  const { allowed, retryAfterMs } = await checkRateLimit(user.id, limit.key, limit.max);
+  const { allowed, retryAfterMs } = await checkRateLimit(userId, limit.key, limit.max);
   if (!allowed) {
     return NextResponse.json({ error: "Too many requests. Please wait before trying again." }, { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } });
   }
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const book = await loadBook(createServerClient(), user.id, body?.project_id);
+  const book = await loadBook(createServerClient(), userId, body?.project_id);
   return book instanceof NextResponse ? book : { book, body };
 }
 

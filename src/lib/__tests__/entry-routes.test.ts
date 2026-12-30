@@ -103,7 +103,7 @@ describe("the chapter steps", () => {
     expect((await POST(req("/api/entries/cut", { project_id: "p1" }))).status).toBe(409);
   });
   it("someone else's book is not found", async () => {
-    use(null);
+    use(null, { projects: (q) => { expect(q.filters).toContainEqual(["eq", "user_id", "u1"]); return null; } });
     const { PATCH } = await import("@/app/api/entries/route");
     expect((await PATCH(req("/api/entries", { project_id: "p1", action: "skip" }, "PATCH"))).status).toBe(404);
   });

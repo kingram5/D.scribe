@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth";
 import { askClaudeWithUsage } from "@/lib/claude-lite";
 import { IDEAS_SYSTEM, ideasNeeded, ideasPrompt, readIdeas } from "@/lib/entries/ideas";
 import { freshView, loadBook, logUsage, openBook } from "@/lib/entries/server";
@@ -10,7 +11,9 @@ export const maxDuration = 120;
 // POST /api/entries/ideas { project_id }: put prayers without a theme under one, and
 // suggest ideas for the ones still missing. Ideas are only titles; nothing is written.
 export async function POST(req: NextRequest) {
-  const opened = await openBook(req, { key: "analyze", max: 30, model: true });
+  const { user, error: authError } = await requireAuth();
+  if (authError) return authError;
+  const opened = await openBook(req, user.id, { key: "analyze", max: 30, model: true });
   if (opened instanceof NextResponse) return opened;
   const { book } = opened;
   const target = book.project.num_chapters;
@@ -34,7 +37,8 @@ export async function POST(req: NextRequest) {
     if (now.entries.some((e) => !e.theme)) {
       const { data: ok, error } = await book.db.rpc("arrange_entries", {
         p_project_id: book.project.id, p_user_id: book.userId,
-        p_order: now.entries.map((e) => ({ id: e.id, theme: e.theme ?? themeOf.get(e.id) ?? null })),
+        // New ones go behind what is there: a theme never moves because a prayer joined it.
+        p_order: [...now.entries.filter((e) => e.theme), ...now.entries.filter((e) => !e.theme)].map((e) => ({ id: e.id, theme: e.theme ?? themeOf.get(e.id) ?? null })),
       });
       if (error) throw error;
       if (!ok) return NextResponse.json({ error: "Your book changed while we were sorting. Try again." }, { status: 409 });

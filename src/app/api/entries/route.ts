@@ -27,7 +27,9 @@ export async function GET(req: NextRequest) {
 //   remove  { ids, theme? }       their words go back to the leftovers; with a theme, its open ideas go too
 //   keep    { spans, theme }      leftover words become a prayer
 export async function PATCH(req: NextRequest) {
-  const opened = await openBook(req, { key: "entries", max: 120 });
+  const { user, error: authError } = await requireAuth();
+  if (authError) return authError;
+  const opened = await openBook(req, user.id, { key: "entries", max: 120 });
   if (opened instanceof NextResponse) return opened;
   const { book, body } = opened;
   const { db, project, userId } = book;

@@ -98,7 +98,7 @@ function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
       // The same words again after a gap is the next translation, not more of the verse.
       if (stops.at(-1) === text && overlap(line, text) >= 0.35) break;
       if (STOP.test(line) || translationsIn(line).length || refsIn(line).length) break;
-      const number = line.match(/^(\d{1,3})\b/);
+      const number = line.match(/^(\d{1,3})(?!\d)/);
       if (number && (Number(number[1]) < ref.from || Number(number[1]) > ref.to)) break;
       text = `${text} ${line}`.trim();
     }
@@ -125,7 +125,7 @@ function readings(page: FetchedPage, ref: VerseRef, code: string): string[] {
       if (refOk && onlyNames(head, code) && words(head).length <= 14 && !translationsIn(rest).length) gather(rest, i + 1).forEach(add);
     }
     // A page for this one verse in our translation, where the verse opens with its number.
-    if (pageIsOurs && new RegExp(`^${ref.from}\\b`).test(line)) gather(line, i + 1).forEach(add);
+    if (pageIsOurs && new RegExp(`^${ref.from}(?!\\d)`).test(line)) gather(line, i + 1).forEach(add);
   });
   return found;
 }
@@ -186,6 +186,6 @@ export async function searchVerse(reference: string, ref: VerseRef, code: Search
     new Promise<FetchedPage[]>((done) => signal.addEventListener("abort", () => done([]), { once: true })),
   ]);
   const wording = settleWording(pages, ref, code, stored);
-  logger.info("Verse search", { route: "/lib/verse-search", meta: { reference, code, settled: !!wording, read: pages.map((p) => `${hostOf(p.url)}:${readings(p, ref, code).length}`), titles: pages.map((p) => p.title.slice(0, 60)) } });
+  logger.info("Verse search", { route: "/lib/verse-search", meta: { reference, code, settled: !!wording, read: pages.map((p) => `${hostOf(p.url)}:${readings(p, ref, code).length}`), titles: pages.map((p) => p.title.slice(0, 60)), debug: wording ? "" : pages.filter((p) => BIBLE_SITES.has(hostOf(p.url))).map((p) => p.content.slice(Math.max(0, p.content.indexOf(String(ref.from), p.content.search(/New (?:Living|International)/)) - 150)).slice(0, 700)).join(" ##### ") } });
   return wording;
 }

@@ -10,6 +10,7 @@ import IntakeGrid from "@/components/upload/IntakeGrid";
 import ResearchCorpusList from "@/components/upload/ResearchCorpusList";
 import { useUploadEngine } from "./useUploadEngine";
 import { pagePrice } from "@/lib/documents/read-pages";
+import { INK_PER_PAGE } from "@/lib/documents/scan";
 import { setUnsavedEdits } from "@/lib/generation-guard";
 import {
   formatRelativeTouched,
@@ -103,7 +104,8 @@ export default function UploadPage() {
         : undefined
       }
       // The big next button sends waiting audio instead of walking away from it.
-      nextLabel={sendsAudio ? (price ? `Transcribe · ${price}` : "Transcribe") : undefined}
+      // Kept short: a phone's bottom bar cuts off anything longer, and the price must be readable.
+      nextLabel={sendsAudio ? (price ? `Transcribe · ${engine.pagesToRead * INK_PER_PAGE} Ink` : "Transcribe") : undefined}
       nextKeepsWork={sendsAudio}
       disableNextStep={!chatting && (engine.uploading || !!engine.readingFile)}
       leaveTitle="What you added isn't in the book yet"

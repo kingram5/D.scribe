@@ -120,7 +120,6 @@ export default function TranscriptPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const router = useRouter();
   const [transcripts, setTranscripts] = useState<Transcript[]>([]);
-  const [photoIds, setPhotoIds] = useState<string[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -138,6 +137,7 @@ export default function TranscriptPage() {
      read-through. A view choice only — editing still writes back into segments. */
   const [view, setView] = useState<"segments" | "full">("segments");
   const [insightsOpen, setInsightsOpen] = useState(true);
+  const [photoIds, setPhotoIds] = useState<string[]>([]);
 
   const active = transcripts[activeIdx] ?? null;
   const fromDocument = isDocument(active);

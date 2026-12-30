@@ -67,6 +67,8 @@ function TitleInput({ value, label, onCommit, big }: { value: string; label: str
 
 // No theme can have this name: names are trimmed.
 const NEW_THEME = " new";
+// On a phone the form opens behind the bottom bar otherwise.
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
 
 /** Everything one prayer can do, opened from its "..." */
 function EntryPanel({ entry, first, last, themeNames, a }: { entry: BoardEntry; first: boolean; last: boolean; themeNames: string[]; a: BoardActions }) {
@@ -91,7 +93,7 @@ function EntryPanel({ entry, first, last, themeNames, a }: { entry: BoardEntry; 
         <button type="button" style={{ ...iconBtn, color: RED }} disabled={a.busy} onClick={() => a.onDeleteEntry(entry)}>Delete</button>
       </div>
       {naming !== null && (
-        <form data-testid="new-theme" style={{ display: "flex", flexWrap: "wrap", gap: 6 }} onSubmit={(e) => { e.preventDefault(); if (!naming.trim() || a.busy) return; a.onMoveEntry(entry.id, { theme: naming.trim() }); setNaming(null); }}>
+        <form ref={intoView} data-testid="new-theme" style={{ scrollMarginBottom: 100, display: "flex", flexWrap: "wrap", gap: 6 }} onSubmit={(e) => { e.preventDefault(); if (!naming.trim() || a.busy) return; a.onMoveEntry(entry.id, { theme: naming.trim() }); setNaming(null); }}>
           <input autoFocus aria-label="Name of the new theme" placeholder="Name the theme" maxLength={80} value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setNaming(null); }}
             style={{ flex: "1 1 100%", minWidth: 0, minHeight: 44, boxSizing: "border-box", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(44,36,25,0.3)", background: "#fff", color: INK, fontSize: 16, fontFamily: sans }} />
           <button type="submit" style={{ ...iconBtn, flex: "1 1 auto", background: INK, borderColor: INK, color: "#fff" }} disabled={!naming.trim() || a.busy}>Move it there</button>

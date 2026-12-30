@@ -171,6 +171,14 @@ const joined = (text: string): string => ` ${words(text).join(" ")} `;
 const BIBLE_SITES = new Set(["biblegateway.com", "bible.com", "biblehub.com", "biblestudytools.com", "blueletterbible.org", "biblia.com", "dailyverses.net", "tyndale.com", "biblica.com"]);
 const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^(?:www|m|mobile|classic|my)\./, ""); } catch { return ""; } };
 
+/**
+ * BibleGateway showing several translations side by side ("Matthew 11:28 NLT;AMP").
+ * Its title doesn't name ours alone, so a reading there can only have come from
+ * under a heading that does.
+ */
+const sideBySide = (page: FetchedPage, code: SearchedTranslation): boolean =>
+  hostOf(page.url) === "biblegateway.com" && translationsIn(page.title).length > 1 && translationsIn(page.title).includes(code);
+
 /** The settled wording, or null. `stored` is the same passage in the BSB. */
 export function settleWording(pages: FetchedPage[], ref: VerseRef, code: SearchedTranslation, stored: string): string | null {
   const size = words(stored).length;
@@ -180,7 +188,7 @@ export function settleWording(pages: FetchedPage[], ref: VerseRef, code: Searche
     const [best] = [...new Set(readings(page, ref, code))]
       .filter((r) => words(r).length <= size * 2 + 8 && words(r).length >= size * 0.5 && reachesEnd(r, stored) && overlap(r, stored) >= LOOSE_MATCH)
       .sort((a, b) => fit(b) - fit(a) || b.length - a.length);
-    return best ? [{ text: best, host: hostOf(page.url), own: BIBLE_SITES.has(hostOf(page.url)) && names(page.title, ref) && onlyNames(page.title, code) }] : [];
+    return best ? [{ text: best, host: hostOf(page.url), own: BIBLE_SITES.has(hostOf(page.url)) && names(page.title, ref) && (onlyNames(page.title, code) || sideBySide(page, code)) }] : [];
   });
   const agree = (a: string, b: string) => joined(a) === joined(b);
 

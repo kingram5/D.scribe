@@ -72,6 +72,14 @@ describe("reading a verse off search results", () => {
     const first = parseVerseRef("Isaiah 43:1")!;
     expect(settleWording([page("Isaiah 43:1 NLT - A New Thing", `# Isaiah 43:1 New Living Translation\n\n### A New Thing Is Coming\n\n43 ${WORDS}\n\n#### Footnotes`)], first, "NLT", STORED)).toBe(WORDS);
   });
+  it("reads our column when BibleGateway shows translations side by side, and only there", () => {
+    const both = (url: string) => page("Isaiah 43:19 NLT;NIV - Behold", `# Isaiah 43:19 New International Version\n\n19 ${OTHER}\n\n[Read full chapter](x)\n\n# Isaiah 43:19 New Living Translation\n\n19 ${WORDS}\n\n[Read full chapter](x)`, url);
+    expect(settle(both("https://www.biblegateway.com/passage/"))).toBe(WORDS);
+    expect(settleWording([both("https://www.biblegateway.com/passage/")], ref, "NIV", STORED)).toBe(OTHER);
+    expect(settle(both("https://blog.example/"))).toBeNull();
+    const unlabelled = page("Isaiah 43:19 NLT;NIV", `19 ${OTHER}`, "https://www.biblegateway.com/passage/");
+    expect(settle(unlabelled)).toBeNull();
+  });
   it("puts back a lost space and drops a stray opening mark", () => {
     expect(settle(page("Isaiah 43:19 NLT", `19 " \u2018${WORDS.replace("know it? I", "know it?I")}`))).toBe(WORDS);
   });

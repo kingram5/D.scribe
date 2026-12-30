@@ -20,7 +20,7 @@ const VERSE_MS = 6_000;
 /** Stable per project, so it sits in the cached part of the prompt. */
 export function verseRule(translation: string | null | undefined, faith: boolean): string {
   const { name } = verseSource(translation);
-  return `\n\nQUOTING SCRIPTURE. Never write out the words of a Bible verse yourself, not even one you know well. Put this tag where the verse should be heard, as a sentence of its own: <verse ref="Isaiah 43:19"/>. The studio replaces it with the words of the ${name} and the reference, and the author never sees the tag. One passage per tag, 1 to ${MAX_VERSES} verses, starting at the beginning of a sentence. What you say around it must still make sense if only the reference is heard.${faith
+  return `\n\nQUOTING SCRIPTURE. Never write out the words of a Bible verse yourself, not even one you know well. Put this tag where the verse should be heard, as a sentence of its own: <verse ref="Isaiah 43:19"/>. The studio replaces it with the words of the ${name} and the reference, and the author never sees the tag. One passage per tag, 1 to ${MAX_VERSES} verses, starting at the beginning of a sentence. What you say around it must still make sense if only the reference is heard. ${faith
     ? "You may offer one verse without being asked when a passage plainly speaks to what the author just told you. Most turns should have none. Offer it, then ask your one question."
     : "Bring scripture only when the author asks for it."}`;
 }

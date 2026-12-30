@@ -324,7 +324,7 @@ export async function POST(req: NextRequest) {
         // chunks (generate/page.tsx discards them and refetches the saved
         // chapter after "done"), so the repaired text is what the author sees.
         const guarded = interviewer
-          ?await guardInterviewMentions(sanitized, {
+          ? await guardInterviewMentions(sanitized, {
               ...mentionOptionsFor(transcripts),
               log: { route: "/api/generate", userId: user.id, projectId: chapter.project_id, chapterId: chapter_id, step: "generate" },
             })

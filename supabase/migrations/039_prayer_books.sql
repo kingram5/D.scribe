@@ -11,6 +11,10 @@
 --                             head = the heading typed above it, which gave the title.
 -- chapters.kept_beside        entries that look like this one and that the author
 --                             chose to keep as well, so they are not asked again.
+-- projects.entry_mode         'keep' = the author's words go in untouched, 'improve' = T.H.E.O. tightens them.
+-- chapters.entry_mode         the same for one entry; null = as the book.
+-- projects.entry_feel         what the author asked for on the first ones written:
+--                             {tones, notes, agreed}. Null = nothing asked yet.
 -- transcripts.entries_cut_at  this recording has been cut into entries.
 -- entry_ideas                 T.H.E.O.'s suggestions and the author's pick.
 --
@@ -25,10 +29,19 @@ alter table public.projects drop constraint if exists projects_book_format_check
 alter table public.projects add constraint projects_book_format_check
   check (book_format in ('chapters', 'devotional', 'collection', 'story', 'workbook'));
 
+alter table public.projects
+  add column if not exists entry_mode text not null default 'keep',
+  add column if not exists entry_feel jsonb;
+alter table public.projects drop constraint if exists projects_entry_mode_check;
+alter table public.projects add constraint projects_entry_mode_check check (entry_mode in ('keep', 'improve'));
+
 alter table public.chapters
+  add column if not exists entry_mode text,
   add column if not exists theme text,
   add column if not exists source_spans jsonb,
   add column if not exists kept_beside uuid[] not null default '{}';
+alter table public.chapters drop constraint if exists chapters_entry_mode_check;
+alter table public.chapters add constraint chapters_entry_mode_check check (entry_mode in ('keep', 'improve'));
 alter table public.chapters drop constraint if exists chapters_source_spans_check;
 alter table public.chapters add constraint chapters_source_spans_check
   check (source_spans is null or jsonb_typeof(source_spans) = 'array');
@@ -280,6 +293,88 @@ begin
 end;
 $$ language plpgsql security definer set search_path = public, pg_temp;
 
+-- Keep or improve. p_id null = the whole book, which sets all of them. For one entry it
+-- is a request to redo it, so a text the author edited by hand stops being final
+-- (it stays in the version history). False when there is nothing to choose for.
+create or replace function public.set_entry_mode(p_project_id uuid, p_user_id uuid, p_id uuid, p_mode text)
+returns boolean as $$
+declare v_book text;
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  if p_id is null then
+    update projects set entry_mode = p_mode where id = p_project_id;
+    update chapters set entry_mode = null where project_id = p_project_id and entry_mode is not null;
+    return true;
+  end if;
+  select entry_mode into v_book from projects where id = p_project_id;
+  update chapters
+     set status = case when status = 'edited' and coalesce(entry_mode, v_book) <> p_mode then 'outlined' else status end,
+         entry_mode = p_mode
+   where id = p_id and project_id = p_project_id and chapter_number > 0 and source_spans is not null;
+  return found;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+-- Save the text of one or more entries as a new version each, and take the Ink for them
+-- in the same step. p_texts: [{id, how, spans, version, content, words, params}]. One is
+-- skipped when it is no longer what it was written from: a newer version was saved
+-- (another tab, an edit by hand), its words changed, or the author switched keep/improve.
+-- p_charge as in settle_entry_ink, plus asked = how many the model call was for: only the
+-- share that was saved is charged, and nothing at all when none was. Returns how many.
+create or replace function public.save_entry_texts(p_project_id uuid, p_user_id uuid, p_texts jsonb, p_charge jsonb default null)
+returns integer as $$
+declare
+  v_item jsonb;
+  v_entry chapters%rowtype;
+  v_book text;
+  v_saved integer := 0;
+  v_share numeric;
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  select entry_mode into v_book from projects where id = p_project_id;
+  for v_item in select * from jsonb_array_elements(p_texts) loop
+    select * into v_entry from chapters
+     where id = (v_item->>'id')::uuid and project_id = p_project_id and chapter_number > 0 for update;
+    continue when not found
+      or btrim(coalesce(v_item->>'content', '')) = ''
+      or v_entry.source_spans is distinct from nullif(v_item->'spans', 'null'::jsonb)
+      or v_item->>'how' is distinct from (case when v_entry.source_spans is null then 'written'
+           when coalesce(v_entry.entry_mode, v_book) = 'keep' then 'as_is' else 'improved' end)
+      or (v_item->>'version')::integer is distinct from
+         (select coalesce(max(version), 0) from chapter_contents where chapter_id = v_entry.id);
+    insert into chapter_contents (chapter_id, content, word_count, generation_params, version)
+    values (v_entry.id, v_item->>'content', (v_item->>'words')::integer, coalesce(v_item->'params', '{}'::jsonb), (v_item->>'version')::integer + 1);
+    update chapters set status = 'generated' where id = v_entry.id;
+    v_saved := v_saved + 1;
+  end loop;
+  if v_saved > 0 and p_charge is not null then
+    v_share := least(1, v_saved::numeric / greatest(coalesce((p_charge->>'asked')::integer, v_saved), 1));
+    perform settle_entry_ink(p_project_id, p_user_id, p_charge || jsonb_build_object(
+      'input_tokens', round((p_charge->>'input_tokens')::numeric * v_share)::integer,
+      'output_tokens', round((p_charge->>'output_tokens')::numeric * v_share)::integer));
+  end if;
+  return v_saved;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+-- Take a sentence off an entry: its spans before and after. False when they changed meanwhile.
+create or replace function public.trim_entry(p_project_id uuid, p_user_id uuid, p_id uuid, p_from jsonb, p_to jsonb)
+returns boolean as $$
+begin
+  perform lock_entry_book(p_project_id, p_user_id);
+  if jsonb_array_length(p_to) = 0 then return false; end if;
+  update chapters set source_spans = p_to
+   where id = p_id and project_id = p_project_id and chapter_number > 0 and source_spans = p_from;
+  return found;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+revoke execute on function public.set_entry_mode(uuid, uuid, uuid, text) from public, anon, authenticated;
+revoke execute on function public.save_entry_texts(uuid, uuid, jsonb, jsonb) from public, anon, authenticated;
+revoke execute on function public.trim_entry(uuid, uuid, uuid, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.set_entry_mode(uuid, uuid, uuid, text) to service_role;
+grant execute on function public.save_entry_texts(uuid, uuid, jsonb, jsonb) to service_role;
+grant execute on function public.trim_entry(uuid, uuid, uuid, jsonb, jsonb) to service_role;
 revoke execute on function public.lock_entry_book(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.regroup_entries(uuid) from public, anon, authenticated;
 revoke execute on function public.settle_entry_ink(uuid, uuid, jsonb) from public, anon, authenticated;

@@ -16,6 +16,10 @@ create table chapters (
   target_word_count int not null default 4000,
   status text not null default 'outlined' check (status in ('outlined','generating','generated','edited')),
   sort_order int not null default 0, unique (project_id, chapter_number));
+create table chapter_contents (
+  id uuid primary key default gen_random_uuid(), chapter_id uuid not null references chapters(id) on delete cascade,
+  content text not null default '', word_count integer not null default 0, generation_params jsonb not null default '{}',
+  version integer not null default 1, unique (chapter_id, version));
 `;
 const sql = (p: string) => readFileSync(path.resolve(__dirname, "../../../supabase", p), "utf8");
 const MIGRATION = sql("migrations/039_prayer_books.sql");
@@ -173,13 +177,75 @@ describe("migration 039 in a real Postgres", () => {
     });
   });
 
+  describe("the text of a prayer", () => {
+    const entry = async (id: string) => one<{ status: string; entry_mode: string | null; source_spans: unknown }>(`select status, entry_mode, source_spans from chapters where id=$1`, [id]);
+    const versions = async (id: string) => (await db.query<{ content: string }>(`select content from chapter_contents where chapter_id=$1 order by version`, [id])).rows.map((r) => r.content);
+    const text = (id: string, content: string, extra: object = {}) => ({ id, how: "as_is", spans: [span(content)], version: 0, content, words: 1, params: { entry: { how: "as_is" } }, ...extra });
+    const save = async (texts: object[], user = DANA) => (await one<{ n: number }>(`select save_entry_texts($1,$2,$3) n`, [book, user, JSON.stringify(texts)])).n;
+    const mode = async (id: string | null, m: string, user = DANA) => (await one<{ ok: boolean }>(`select set_entry_mode($1,$2,$3,$4) ok`, [book, user, id, m])).ok;
+
+    it("is saved once, however many tabs send it, and an edit by hand is never written over", async () => {
+      await cut(["a", "b"].map((title) => ({ title })));
+      const [a, b] = await list();
+      expect(await save([text(a.id, "a"), text(b.id, "b")])).toBe(2);
+      expect(await save([text(a.id, "a"), text(b.id, "b")])).toBe(0);
+      await db.query(`insert into chapter_contents (chapter_id, content, version) values ($1,'mine',2)`, [a.id]);
+      expect(await save([text(a.id, "a", { version: 1 }), text(b.id, "b", { version: 1 })])).toBe(1);
+      expect(await versions(a.id)).toEqual(["a", "mine"]);
+      expect((await entry(a.id)).status).toBe("generated");
+    });
+
+    it("is not saved when the words or the choice changed while it was written", async () => {
+      await cut(["a", "b", "c"].map((title) => ({ title })));
+      const [a, b, c] = await list();
+      await mode(b.id, "improve");
+      expect(await save([text(a.id, "a", { spans: [span("other")] }), text(b.id, "b"), text(c.id, "c", { how: "improved" }), text(c.id, " ")])).toBe(0);
+      expect(await save([text(b.id, "b, better", { how: "improved", spans: [span("b")] })])).toBe(1);
+      const blank = (await one<{ id: string }>(`insert into chapters (project_id, chapter_number, title) values ($1,9,'x') returning id`, [book])).id;
+      expect(await save([text(blank, "x", { spans: null })])).toBe(0);
+      expect(await save([text(blank, "x", { spans: null, how: "written" })])).toBe(1);
+      await expect(save([text(a.id, "a")], EVE)).rejects.toThrow("not_an_entry_book");
+    });
+
+    it("follows the book, one prayer can differ, and setting the book sets all of them", async () => {
+      await cut(["a", "b"].map((title) => ({ title })));
+      const [a, b] = await list();
+      const blank = (await one<{ id: string }>(`insert into chapters (project_id, chapter_number, title) values ($1,9,'x') returning id`, [book])).id;
+      expect(await one(`select entry_mode, entry_feel from projects where id=$1`, [book])).toEqual({ entry_mode: "keep", entry_feel: null });
+      expect(await mode(a.id, "improve")).toBe(true);
+      expect(await mode(blank, "improve")).toBe(false);
+      expect([(await entry(a.id)).entry_mode, (await entry(b.id)).entry_mode]).toEqual(["improve", null]);
+      await expect(mode(a.id, "rewrite")).rejects.toThrow();
+      expect(await mode(null, "improve")).toBe(true);
+      expect((await entry(a.id)).entry_mode).toBeNull();
+      await expect(mode(null, "keep", EVE)).rejects.toThrow("not_an_entry_book");
+      // An edit by hand is final until the choice for that one prayer really changes.
+      await db.query(`update chapters set status='edited' where id=$1`, [b.id]);
+      await mode(b.id, "improve");
+      expect((await entry(b.id)).status).toBe("edited");
+      await mode(b.id, "keep");
+      expect((await entry(b.id)).status).toBe("outlined");
+    });
+
+    it("loses a sentence only when it still reads the way the author saw it", async () => {
+      await cut([{ title: "a" }]);
+      const [a] = await list();
+      const trim = async (from: object[], to: object[], user = DANA) => (await one<{ ok: boolean }>(`select trim_entry($1,$2,$3,$4,$5) ok`, [book, user, a.id, JSON.stringify(from), JSON.stringify(to)])).ok;
+      expect(await trim([span("other")], [span("x")])).toBe(false);
+      expect(await trim([span("a")], [])).toBe(false);
+      expect(await trim([span("a")], [span("x")])).toBe(true);
+      expect((await entry(a.id)).source_spans).toEqual([span("x")]);
+      await expect(trim([span("x")], [span("y")], EVE)).rejects.toThrow("not_an_entry_book");
+    });
+  });
+
   it("keeps browsers away from the functions, and the ideas behind row security", async () => {
     const r = await db.query<{ proname: string; a: boolean; s: boolean }>(
       `select proname, has_function_privilege('authenticated', oid, 'execute') a, has_function_privilege('service_role', oid, 'execute') s
-         from pg_proc where proname in ('save_entry_cut','arrange_entries','add_picked_ideas','add_entry','remove_entries','regroup_entries','lock_entry_book','settle_repeat','save_entry_ideas','settle_entry_ink')`);
-    expect(r.rows).toHaveLength(10);
+         from pg_proc where proname in ('save_entry_cut','arrange_entries','add_picked_ideas','add_entry','remove_entries','regroup_entries','lock_entry_book','settle_repeat','save_entry_ideas','settle_entry_ink','set_entry_mode','save_entry_texts','trim_entry')`);
+    expect(r.rows).toHaveLength(13);
     expect(r.rows.every((f) => !f.a)).toBe(true);
-    expect(r.rows.filter((f) => f.s).map((f) => f.proname).sort()).toEqual(["add_entry", "add_picked_ideas", "arrange_entries", "remove_entries", "save_entry_cut", "save_entry_ideas", "settle_repeat"]);
+    expect(r.rows.filter((f) => f.s).map((f) => f.proname).sort()).toEqual(["add_entry", "add_picked_ideas", "arrange_entries", "remove_entries", "save_entry_cut", "save_entry_ideas", "save_entry_texts", "set_entry_mode", "settle_repeat", "trim_entry"]);
     expect((await one<{ relrowsecurity: boolean }>(`select relrowsecurity from pg_class where relname='entry_ideas'`)).relrowsecurity).toBe(true);
   });
 
@@ -187,7 +253,7 @@ describe("migration 039 in a real Postgres", () => {
     await cut([{ title: "a" }]);
     await db.exec(sql("rollbacks/039_prayer_books_rollback.sql"));
     const cols = (await db.query<{ c: string }>(`select column_name c from information_schema.columns where table_schema='public'`)).rows.map((r) => r.c);
-    for (const c of ["book_format", "theme", "source_spans", "kept_beside", "entries_cut_at"]) expect(cols).not.toContain(c);
+    for (const c of ["book_format", "theme", "source_spans", "kept_beside", "entries_cut_at", "entry_mode", "entry_feel"]) expect(cols).not.toContain(c);
     expect((await one<{ n: number }>(`select count(*)::int n from chapters`)).n).toBe(1);
     await db.exec(MIGRATION);
   });

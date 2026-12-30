@@ -54,6 +54,37 @@ beforeEach(async () => {
   tape = (await one<{ id: string }>(`insert into transcripts (project_id, audio_upload_id, full_text) values ($1,$2,'a b') returning id`, [book, up])).id;
 });
 
+describe("charging for a batch of prayers", () => {
+  const texts = async (version = 0) => (await rows()).map((r) => ({ id: r.id, how: "improved", spans: [], version, content: r.title + "!", words: 1, params: {} }));
+  const save = async (t: object[], c: object | null) => (await one<{ n: number }>(`select save_entry_texts($1,$2,$3,$4) n`, [book, DANA, JSON.stringify(t), c && JSON.stringify(c)])).n;
+  beforeEach(async () => { await cut(null); await db.query(`update projects set entry_mode='improve' where id=$1`, [book]); });
+
+  it("takes it once: the second tab saves nothing and pays nothing", async () => {
+    const [a, b] = [await hold(), await hold()];
+    const t = await texts();
+    expect(await save(t, charge(a, { asked: 2 }))).toBe(2);
+    expect(await save(t, charge(b, { asked: 2 }))).toBe(0);
+    expect((await wallet()).charges).toEqual([COST]);
+    expect(await status(b)).toBe("active");
+  });
+
+  it("charges only for the ones that were kept", async () => {
+    const t = await texts();
+    expect(await save(t.slice(0, 1), charge(await hold(), { asked: 2 }))).toBe(1);
+    expect((await wallet()).charges).toEqual([COST / 2]);
+  });
+
+  it("not enough Ink: nothing saved, nothing taken. The author's own words are always free", async () => {
+    await db.query(`update ink_balances set ink_balance = 3.5 where user_id=$1`, [DANA]);
+    const t = await texts();
+    await expect(save(t, charge(await hold(), { asked: 2 }))).rejects.toThrow("Insufficient Ink");
+    expect((await one<{ n: number }>(`select count(*)::int n from chapter_contents`)).n).toBe(0);
+    await db.query(`update projects set entry_mode='keep' where id=$1`, [book]);
+    expect(await save(t.map((x) => ({ ...x, how: "as_is" })), null)).toBe(2);
+    expect(await wallet()).toEqual({ left: 3.5, charges: [] });
+  });
+});
+
 describe("charging for a cut", () => {
   it("takes what the call used, with the prayers", async () => {
     const id = await hold();

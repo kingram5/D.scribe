@@ -6,7 +6,7 @@ import { isWritten, leftovers, spansText, type SourceSpan, type SourceTranscript
 import { ideasOnShow, type EntryIdea } from "@/lib/entries/ideas";
 import { findRepeats } from "@/lib/entries/repeats";
 import type { EntrySource } from "@/lib/entries/sources";
-import { inkCharge, releaseInkReservation, reserveInk } from "@/lib/ink";
+import { inkCharge, releaseInkReservation, reserveInk, type InkOperation } from "@/lib/ink";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { createServerClient } from "@/lib/supabase";
@@ -14,8 +14,8 @@ import type { VoiceProfile } from "@/types";
 
 type Db = ReturnType<typeof createServerClient>;
 export type BookTranscript = SourceTranscript & { entries_cut_at: string | null; word_count: number | null; file_name: string | null };
-export interface EntryRow { id: string; title: string; theme: string | null; chapter_number: number; source_spans: SourceSpan[] | null; kept_beside: string[] | null }
-interface BookProject { id: string; title: string; audience: string; num_chapters: number; target_words_per_chapter: number; voice_profile: VoiceProfile | null; book_format: string }
+export interface EntryRow { id: string; title: string; theme: string | null; chapter_number: number; status: string; entry_mode: string | null; source_spans: SourceSpan[] | null; kept_beside: string[] | null }
+interface BookProject { id: string; title: string; audience: string; num_chapters: number; target_words_per_chapter: number; voice_profile: VoiceProfile | null; book_format: string; entry_mode: string; entry_feel: unknown; creative_freedom?: number | null; scripture_translation?: string | null }
 export interface Book { db: Db; userId: string; project: BookProject; transcripts: BookTranscript[]; entries: EntryRow[]; ideas: EntryIdea[] }
 
 export const targetWords = (b: Book) => b.project.target_words_per_chapter || ENTRY_DEFAULTS.words;
@@ -28,7 +28,7 @@ export async function loadBook(db: Db, userId: string, projectId: unknown): Prom
   if (!isEntryBook(project)) return fail("This book is written in chapters.", 409);
   const [t, c, i, f] = await Promise.all([
     db.from("transcripts").select("id, audio_upload_id, full_text, segments, speaker_map, word_count, entries_cut_at").eq("project_id", projectId).order("created_at"),
-    db.from("chapters").select("id, title, theme, chapter_number, source_spans, kept_beside").eq("project_id", projectId).gt("chapter_number", 0).order("chapter_number"),
+    db.from("chapters").select("id, title, theme, chapter_number, status, entry_mode, source_spans, kept_beside").eq("project_id", projectId).gt("chapter_number", 0).order("chapter_number"),
     db.from("entry_ideas").select("*").eq("project_id", projectId).order("sort_order"),
     db.from("audio_uploads").select("id, file_name").eq("project_id", projectId),
   ]);
@@ -118,13 +118,20 @@ export type Ask = (system: string, prompt: string, options: { temperature: numbe
  * nothing unsaved is ever charged, and whoever saves second is not charged at all.
  */
 export async function withInk(b: Book, step: "cut" | "ideas", failed: string, work: (ask: Ask, charge: () => object | null) => Promise<void>): Promise<NextResponse> {
+  const refused = await spendInk(b, { step, op: "analyze", failed, short: `${b.entries.length ? "What's already sorted is saved, and this" : "This"} part wasn't charged.` }, work);
+  // Out here: it is saved and paid for by now, so a view that won't load must not say it isn't.
+  return refused ?? freshView(b);
+}
+
+/** The hold, the calls and the charge, for any step. Null when it went well, else what to answer. */
+export async function spendInk(b: Book, { step, op, failed, short }: { step: string; op: InkOperation; failed: string; short: string }, work: (ask: Ask, charge: () => object | null) => Promise<void>): Promise<NextResponse | null> {
   let hold: string | undefined;
   const used = { input_tokens: 0, output_tokens: 0 };
   const where = { route: `/api/entries/${step}`, userId: b.userId };
   try {
     await work(async (system, prompt, options) => {
       if (!hold) {
-        const ink = await reserveInk(b.userId, "analyze");
+        const ink = await reserveInk(b.userId, op);
         if (!ink.allowed || !ink.reservationId) throw new OutOfInk(ink.reason);
         hold = ink.reservationId;
       }
@@ -132,13 +139,13 @@ export async function withInk(b: Book, step: "cut" | "ideas", failed: string, wo
       used.input_tokens += usage.input_tokens;
       used.output_tokens += usage.output_tokens;
       return text;
-    }, () => (hold ? inkCharge(hold, "analyze", "quality", used) : null));
+    }, () => (hold ? inkCharge(hold, op, "quality", used) : null));
     logger.info(`entry ${step}: ${used.input_tokens} in, ${used.output_tokens} out`, { ...where, meta: { project_id: b.project.id, ...used } });
   } catch (error) {
     const message = error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? error);
     if (error instanceof OutOfInk || message.includes("Insufficient Ink")) {
       const why = error instanceof OutOfInk ? message : "This part needs more Ink than you have left. Top up to continue.";
-      return NextResponse.json({ error: "out_of_ink", message: `${why} ${b.entries.length ? "What's already sorted is saved, and this" : "This"} part wasn't charged.` }, { status: 402 });
+      return NextResponse.json({ error: "out_of_ink", message: `${why} ${short}` }, { status: 402 });
     }
     logger.error(`entry ${step} failed`, { ...where, meta: { project_id: b.project.id }, error });
     return NextResponse.json({ error: failed }, { status: 502 });
@@ -146,6 +153,5 @@ export async function withInk(b: Book, step: "cut" | "ideas", failed: string, wo
     // Settled already: this does nothing. Anything else: the hold goes back.
     await releaseInkReservation(hold).catch((error) => logger.error("entry hold not released", { ...where, error }));
   }
-  // Out here: it is saved and paid for by now, so a view that won't load must not say it isn't.
-  return freshView(b);
+  return null;
 }

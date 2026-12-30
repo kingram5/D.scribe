@@ -6,6 +6,7 @@ import {
 } from "@/lib/book-design";
 import { scriptureCredits } from "@/lib/quote-notes";
 import { Chapter, ChapterContent } from "@/types";
+import { keptParagraphs, printOrder } from "./entries";
 import { parseBlocks, runsToPlainText } from "./format-markers";
 
 interface ExportOptions {
@@ -22,9 +23,12 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
   const style = isPageStyle(options.design?.page_style)
     ? PAGE_STYLES[options.design.page_style]
     : null;
-  const opening = isChapterOpening(options.design?.chapter_opening)
+  const { entryBook, contents, pages } = printOrder(options.design, options.chapters);
+  const picked = isChapterOpening(options.design?.chapter_opening)
     ? options.design.chapter_opening
     : null;
+  // Prayers aren't numbered, and a big first letter would break up a short one.
+  const opening = entryBook && picked !== "divider" ? "minimal" : picked;
   const font = style?.pdf ?? "helvetica";
   const {
     title,
@@ -57,8 +61,41 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
     doc.text(doc.splitTextToSize(credits.join("\n\n"), textWidth) as string[], margin, margin + 9);
   }
 
-  // Chapters
-  for (const chapter of chapters) {
+  // Contents, by theme. Chapters books have none, as before.
+  if (contents.length) {
+    let at = Infinity;
+    const put = (text: string, x: number, size: number, look: "bold" | "normal") => {
+      doc.setFont(font, look);
+      doc.setFontSize(size);
+      for (const line of doc.splitTextToSize(text, textWidth - (x - margin)) as string[]) {
+        if (at > doc.internal.pageSize.getHeight() - margin) {
+          doc.addPage();
+          at = margin;
+        }
+        doc.text(line, x, at);
+        at += size * 1.5;
+      }
+    };
+    put("Contents", margin, 20, "bold");
+    for (const { theme, titles } of contents) {
+      at += 10;
+      if (theme) put(theme, margin, 13, "bold");
+      for (const name of titles) put(name, theme ? margin + 18 : margin, 11, "normal");
+    }
+  }
+
+  // Chapters, or prayers under their themes
+  for (const { chapter, themePage, asIs } of pages) {
+    if (themePage) {
+      doc.addPage();
+      doc.setFont(font, "bold");
+      doc.setFontSize(26);
+      let at = 300;
+      for (const line of doc.splitTextToSize(themePage, textWidth) as string[]) {
+        doc.text(line, pageWidth / 2, at, { align: "center" });
+        at += 34;
+      }
+    }
     doc.addPage();
     let y: number = margin;
 
@@ -122,6 +159,13 @@ export async function generatePDF(options: ExportOptions): Promise<Buffer> {
         y += lineSpacing;
       }
     };
+    if (asIs) {
+      for (const lines of keptParagraphs(chapter.content.content)) {
+        for (const line of lines) writeLines(line, margin, textWidth);
+        y += style?.gap ?? lineSpacing * 0.5;
+      }
+      continue;
+    }
     const blocks = parseBlocks(chapter.content.content);
     let firstParagraph = true;
     for (const block of blocks) {

@@ -6,6 +6,7 @@ import {
 } from "@/lib/book-design";
 import { scriptureCredits } from "@/lib/quote-notes";
 import { Chapter, ChapterContent } from "@/types";
+import { keptParagraphs, printOrder } from "./entries";
 import { parseBlocks } from "./format-markers";
 
 interface ExportOptions {
@@ -32,9 +33,12 @@ export async function generateDOCX(options: ExportOptions): Promise<Buffer> {
       : null;
   const font = style?.font ?? "Georgia";
   const bodySize = (style?.size ?? 12) * 2;
-  const opening = isChapterOpening(options.design?.chapter_opening)
+  const { entryBook, contents, pages } = printOrder(options.design, options.chapters);
+  const picked = isChapterOpening(options.design?.chapter_opening)
     ? options.design.chapter_opening
     : null;
+  // Prayers aren't numbered, and a big first letter would break up a short one.
+  const opening = entryBook && picked !== "divider" ? "minimal" : picked;
 
   const children: InstanceType<typeof Paragraph>[] = [];
 
@@ -68,8 +72,29 @@ export async function generateDOCX(options: ExportOptions): Promise<Buffer> {
     );
   }
 
-  // Chapters
-  for (const chapter of chapters) {
+  // Contents, by theme. Chapters books have none, as before.
+  if (contents.length)
+    children.push(
+      new Paragraph({ children: [new PageBreak()] }),
+      new Paragraph({ spacing: { after: 240 }, children: [new TextRun({ text: "Contents", bold: true, size: 36, font })] }),
+      ...contents.flatMap(({ theme, titles }) => [
+        ...(theme ? [new Paragraph({ spacing: { before: 200, after: 60 }, children: [new TextRun({ text: theme, bold: true, size: 26, font })] })] : []),
+        ...titles.map((name) => new Paragraph({ indent: { left: theme ? 360 : 0 }, children: [new TextRun({ text: name, size: 22, font })] })),
+      ]),
+    );
+
+  // Chapters, or prayers under their themes
+  for (const { chapter, theme, themePage, asIs } of pages) {
+    if (themePage)
+      children.push(
+        new Paragraph({ children: [new PageBreak()] }),
+        new Paragraph({ children: [new TextRun({ text: "", break: 8 })] }),
+        new Paragraph({
+          heading: HeadingLevel.HEADING_1,
+          alignment: AlignmentType.CENTER,
+          children: [new TextRun({ text: themePage, bold: true, size: 48, font, color: "000000" })],
+        }),
+      );
     children.push(
       new Paragraph({
         children: [new PageBreak()],
@@ -88,7 +113,8 @@ export async function generateDOCX(options: ExportOptions): Promise<Buffer> {
           ]
         : []),
       new Paragraph({
-        heading: HeadingLevel.HEADING_1,
+        // Under a theme a prayer is one level down in Word's outline.
+        heading: theme ? HeadingLevel.HEADING_2 : HeadingLevel.HEADING_1,
         children: [
           new TextRun({
             text: opening
@@ -97,6 +123,8 @@ export async function generateDOCX(options: ExportOptions): Promise<Buffer> {
             bold: true,
             size: options.design?.page_style === "bold" ? 48 : 36,
             font,
+            // Word colors headings blue by itself. A book of prayers prints in black.
+            ...(entryBook ? { color: "000000" } : {}),
           }),
         ],
       }),
@@ -114,6 +142,19 @@ export async function generateDOCX(options: ExportOptions): Promise<Buffer> {
           children: [new TextRun({ text: "— ◆ —", font })],
         }),
       );
+    if (asIs) {
+      for (const lines of keptParagraphs(chapter.content.content))
+        children.push(
+          new Paragraph({
+            spacing: {
+              after: (style?.gap ?? 10) * 20,
+              ...(style ? { line: Math.round(style.lineHeight * 240) } : {}),
+            },
+            children: lines.map((text, i) => new TextRun({ text, break: i ? 1 : 0, size: bodySize, font })),
+          }),
+        );
+      continue;
+    }
     const blocks = parseBlocks(chapter.content.content);
     let firstParagraph = true;
     for (const block of blocks) {

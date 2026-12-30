@@ -202,7 +202,8 @@ export function citedLines(pages: Iterable<WikiPage>, about: string, perPerson =
 export const personName = (page: WikiPage): string => page.title.replace(/\s*\(.*?\)$/, "");
 
 function shorten(source: string): string {
-  const s = source.replace(/\s+/g, " ").replace(/[\s.;,]+$/, "");
+  // Editors add remarks after the citation: "...; part of this has sometimes been misquoted as".
+  const s = source.replace(/\s+/g, " ").replace(/;\s*(?:part of )?this (?:has|is|was)\b.*$/i, "").replace(/[\s.;,]+$/, "");
   if (s.length <= 140) return s;
   return s.slice(0, 140).replace(/\s+\S*$/, "").replace(/[\s.;,(]+$/, "");
 }

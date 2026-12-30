@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseVerseRef, verseSource } from "../quote-lookup/bible";
+import { placeVerses } from "../quote-lookup/chapter-verses";
 import { settleWording } from "../quote-lookup/verse-search";
 import { verseFilter, verseIsTooSoon, verseRule } from "../quote-lookup/verse-tags";
 import { needsWordingNote, scriptureCredits } from "../quote-notes";
@@ -117,6 +118,27 @@ describe("scripture in the interview", () => {
     const quoted = { role: "assistant" as const, content: `\u201c${WORDS}\u201d (Isaiah 43:19, NLT). Where were you?` };
     expect(verseIsTooSoon([quoted, plain, plain, plain])).toBe(true);
     expect(verseIsTooSoon([quoted, plain, plain, plain, plain])).toBe(false);
+  });
+});
+
+describe("a chosen verse in the finished chapter", () => {
+  const verse = { id: "1", chapter_id: "c", quote_text: WORDS, source_author: "New Living Translation", source_title: "Isaiah 43:19 (NLT)", source_type: "scripture" as const, relevance_note: "", included: true, created_at: "" };
+  const placed = `"${WORDS}" (Isaiah 43:19, NLT)`;
+  it("puts the exact words where the marker is, once labelled", () => {
+    expect(placeVerses("He meets you there. [[VERSE 1]] That includes the desk.", [verse])).toBe(`He meets you there. ${placed} That includes the desk.`);
+    expect(placeVerses('I read it: "[[VERSE 1]]" (Isaiah 43:19, NLT).', [verse])).toBe(`I read it: ${placed}.`);
+  });
+  it("replaces words the model remembered under our label", () => {
+    // 12/29, real run: the writer swapped in another translation and kept the label.
+    expect(placeVerses(`He says \u201c${OTHER}\u201d (Isaiah 43:19, NLT). Go.`, [verse])).toBe(`He says ${placed}. Go.`);
+  });
+  it("leaves a true piece of the verse alone", () => {
+    const short = 'He says "I will do a new thing" (Isaiah 43:19, NLT).';
+    expect(placeVerses(short, [verse])).toBe(short);
+  });
+  it("never leaves a marker on the page, and ignores verses the writer did not pick", () => {
+    expect(placeVerses("One. [[VERSE 4]] Two.", [verse])).toBe("One. Two.");
+    expect(placeVerses("One. [[VERSE 1]] Two.", [{ ...verse, included: false }])).toBe("One. Two.");
   });
 });
 

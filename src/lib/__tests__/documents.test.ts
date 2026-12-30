@@ -81,7 +81,7 @@ describe("Word files", () => {
 describe("PDF files", () => {
   for (const name of ["book-spaced", "book-indented", "poems"]) {
     it(`${name}: a PDF printed by a browser keeps every word and every paragraph`, async () => {
-      const want = fixture(`${name}.txt`).toString("utf8");
+      const want = fixture(`${name}.txt`).toString("utf8").replace(/\r\n/g, "\n");
       const { text, skippedPages } = await readDocument(file(new Uint8Array(fixture(`${name}.pdf`)), "b.pdf"), "pdf");
       expect(skippedPages).toEqual([]);
       expect(words(text)).toEqual(words(want));

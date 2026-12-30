@@ -100,7 +100,7 @@ export default function UploadPage() {
       // The big next button sends waiting audio instead of walking away from it.
       nextLabel={sendsAudio ? "Transcribe" : undefined}
       nextKeepsWork={sendsAudio}
-      disableNextStep={!chatting && engine.uploading}
+      disableNextStep={!chatting && (engine.uploading || !!engine.readingFile)}
       leaveTitle="What you added isn't in the book yet"
       leaveAdvice={engine.leaveAdvice}
     >

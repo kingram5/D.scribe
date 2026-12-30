@@ -18,7 +18,7 @@ export interface PipelineStep {
 }
 
 export const PIPELINE: PipelineStep[] = [
-  { key: "upload", label: "Audio Upload", desc: "Upload your sermon, lecture, or recording", path: "upload" },
+  { key: "upload", label: "Upload", desc: "Upload your sermon, lecture, recording, or writing", path: "upload" },
   { key: "transcribe", label: "Transcription", desc: "Your words, captured and ready to shape", path: "transcript" },
   { key: "structure", label: "Structure Setup", desc: "Set chapters and word targets for your manuscript", path: "structure" },
   { key: "analyze", label: "Content Analysis", desc: "AI is identifying key themes, voice patterns, and building the structural foundation for your book.", path: "analysis" },
@@ -78,7 +78,7 @@ export interface PipelineStepV2 extends PipelineStep {
 }
 
 export const PIPELINE_V2: PipelineStepV2[] = [
-  { key: "upload", label: "Audio Upload", desc: "Upload your sermon, lecture, or recording", path: "upload" },
+  { key: "upload", label: "Upload", desc: "Upload your sermon, lecture, recording, or writing", path: "upload" },
   { key: "transcribe", label: "Transcription", desc: "Your words, captured and ready to shape", path: "transcript" },
   { key: "structure", label: "Structure Setup", desc: "Set chapters and word targets for your manuscript", path: "structure" },
   { key: "analyze", label: "Content Analysis", desc: "AI is identifying key themes, voice patterns, and building the structural foundation for your book.", path: "analysis" },

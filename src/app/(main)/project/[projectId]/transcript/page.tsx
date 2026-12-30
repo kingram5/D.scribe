@@ -8,7 +8,8 @@ import Spinner from "@/components/ui/Spinner";
 import EmptyState from "@/components/ui/EmptyState";
 import { SPEAKER_COLORS } from "@/lib/constants";
 import SpeakerLabelPanel from "@/components/transcript/SpeakerLabelPanel";
-import { ASSISTANT_SPEAKER } from "@/lib/speakers";
+import { ASSISTANT_SPEAKER, isDocument } from "@/lib/speakers";
+import { documentSegments, joinSegments } from "@/lib/documents/text";
 
 /* ── palette tokens ─────────────────────────────────────────────── */
 const P = {
@@ -44,6 +45,8 @@ interface MergedParagraph {
  *  Break on: speaker change, ">>" markers, or every ~30 seconds to keep timestamps visible. */
 function mergeSegments(segments: TranscriptSegment[]): MergedParagraph[] {
   if (!segments?.length) return [];
+  // A document has no clock: its paragraphs are the author's own, shown as written.
+  if (isDocument({ segments })) return segments.map((s, i) => ({ ...s, fromIdx: i, toIdx: i }));
   const BREAK_INTERVAL = 30; // seconds — create a new paragraph every ~30s
   const merged: MergedParagraph[] = [];
   let current: MergedParagraph = {
@@ -88,6 +91,7 @@ function mergeSegments(segments: TranscriptSegment[]): MergedParagraph[] {
 
 /** Rebuild full_text from segments so the two copies can never disagree. */
 function fullTextFromSegments(segments: TranscriptSegment[]): string {
+  if (isDocument({ segments })) return joinSegments(segments);
   return segments.map((s) => s.text.trim()).filter(Boolean).join(" ");
 }
 
@@ -133,6 +137,7 @@ export default function TranscriptPage() {
   const [insightsOpen, setInsightsOpen] = useState(true);
 
   const active = transcripts[activeIdx] ?? null;
+  const fromDocument = isDocument(active);
   // Plain computation, not useMemo: an optional-chained dependency defeats the
   // React Compiler ("existing memoization could not be preserved") and it
   // auto-memoizes this anyway.
@@ -259,7 +264,7 @@ export default function TranscriptPage() {
 
     setSaving(true);
     const segments = active.segments || [];
-    const trimmed = paraDraft.trim();
+    const trimmed = fromDocument ? paraDraft.trimEnd() : paraDraft.trim(); // a poem may start indented
     const group = segments.slice(para.fromIdx, para.toIdx + 1);
 
     const replacement: TranscriptSegment[] = trimmed
@@ -306,7 +311,7 @@ export default function TranscriptPage() {
       ? trimmed.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
       : [];
     const last = segments[segments.length - 1];
-    const nextSegments: TranscriptSegment[] = paras.map((text, i) => {
+    const nextSegments: TranscriptSegment[] = fromDocument ? documentSegments(fullEditText) : paras.map((text, i) => {
       const src = segments[i] ?? last;
       return {
         start: src?.start ?? i,
@@ -318,7 +323,7 @@ export default function TranscriptPage() {
     await persistSegments(nextSegments);
     // A full edit re-spreads speakers by paragraph index, so labeled speakers
     // need a second look before the next analysis.
-    if (active.speaker_map && Object.keys(active.speaker_map).length) {
+    if (!fromDocument && active.speaker_map && Object.keys(active.speaker_map).length) {
       await fetch("/api/transcript-speakers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -471,7 +476,7 @@ export default function TranscriptPage() {
         ) : (
           <EmptyState
             message="No words yet. Record, upload, or talk it through."
-            actionLabel="Upload Audio"
+            actionLabel="Upload"
             onAction={() => router.push(`/project/${projectId}/upload`)}
           />
         )}
@@ -573,7 +578,7 @@ export default function TranscriptPage() {
 
             {/* Speaker controls are always available for diarized recordings,
                 independently of the analysis feature flag and Insights fold. */}
-            {active && (active.segments?.length ?? 0) > 0 && (
+            {active && !fromDocument && (active.segments?.length ?? 0) > 0 && (
               <details open className="ds-tx-speakers" style={{ paddingTop: 16 }}>
                 <summary style={{ cursor: "pointer", minHeight: 44, fontWeight: 600 }}>Speaker labels</summary>
                 <SpeakerLabelPanel key={`${active.id}:${active.speakers_confirmed_at ?? ""}`} transcript={active} onSaved={refreshTranscripts} />
@@ -910,7 +915,7 @@ export default function TranscriptPage() {
           {/* scrollable transcript area */}
           {fullEditMode ? (
             <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "32px 48px", overflow: "auto" }}>
-              {merged.length > 1 && (
+              {merged.length > 1 && !fromDocument && (
                 <p style={{
                   margin: "0 0 12px",
                   padding: "10px 14px",
@@ -1085,7 +1090,7 @@ export default function TranscriptPage() {
                           paddingRight: 20,
                           position: "relative",
                         }}>
-                          <span style={{
+                          {!fromDocument && <span style={{
                             fontSize: 11,
                             fontFamily: P.mono,
                             color: P.light,
@@ -1093,7 +1098,7 @@ export default function TranscriptPage() {
                             marginBottom: 2,
                           }}>
                             {formatTime(para.start)}
-                          </span>
+                          </span>}
                           {speakerStats.length > 1 ? (
                             // Fix a paragraph the speaker detection got wrong.
                             <select
@@ -1286,7 +1291,7 @@ export default function TranscriptPage() {
             minHeight: 96,
             background: P.card,
             borderTop: `1px solid ${P.border}`,
-            display: "flex",
+            display: fromDocument ? "none" : "flex", // nothing to play
             alignItems: "center",
             padding: "0 24px",
             gap: 20,

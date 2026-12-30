@@ -101,7 +101,7 @@ export default function UploadPage() {
       nextLabel={sendsAudio ? "Transcribe" : undefined}
       nextKeepsWork={sendsAudio}
       disableNextStep={!chatting && engine.uploading}
-      leaveTitle="Your audio isn't in the book yet"
+      leaveTitle="What you added isn't in the book yet"
       leaveAdvice={engine.leaveAdvice}
     >
       {!showBrainstorm && (
@@ -157,6 +157,8 @@ export default function UploadPage() {
             uploadPercent={engine.uploadPercent}
             uploadError={engine.uploadError}
             progressEntries={engine.progressEntries}
+            readingFile={engine.readingFile}
+            fileNotes={engine.fileNotes}
             dragging={engine.dragging}
             setDragging={engine.setDragging}
             handleDrop={engine.handleDrop}

@@ -60,7 +60,7 @@ export const TUTORIALS: Record<string, StepTutorial> = {
       },
       {
         title: "Already have material? Bring it in.",
-        body: "Record yourself live on the cassette, drag and drop audio files you already have (MP3, WAV, M4A, MP4), or paste a YouTube link to import a public conversation's transcript.",
+        body: "Record yourself live on the cassette, drop in files you already have (recordings, Word documents, PDFs or text files), or paste a YouTube link to import a public conversation's transcript.",
         art: <IlUploadFour />,
       },
       {
@@ -82,8 +82,8 @@ export const TUTORIALS: Record<string, StepTutorial> = {
       },
       {
         target: "upload-files",
-        title: "03 · Audio files",
-        body: "Drop recordings you already have anywhere on this card, or click Choose audio. Combine as many files as the book needs — up to 500 MB each.",
+        title: "03 · Your files",
+        body: "Drop recordings or writing you already have anywhere on this card, or click Choose files. Combine as many as the book needs. Recordings can be up to 500 MB each.",
       },
       {
         target: "upload-youtube",

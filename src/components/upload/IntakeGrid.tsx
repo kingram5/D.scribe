@@ -2,7 +2,7 @@
 
 // The upload step's four-source intake (2026-08-09, Kyle's ruling on the Resonant inspo):
 // numbered plate cards in a print-shop grid — 01 record (the cassette graphic, kept),
-// 02 audio files with live per-file transcription rows, 03 YouTube, 04 brainstorm studio.
+// 02 your files (recordings and writing) with live per-file rows, 03 YouTube, 04 brainstorm studio.
 // Replaces the old 45/55 LeftPanel/RightPanel split. All engine logic arrives via props.
 
 import TheoOrb from "@/components/ui/TheoOrb";
@@ -26,6 +26,8 @@ interface IntakeGridProps {
   uploadPercent?: Record<string, number>;
   uploadError?: Record<string, string>;
   progressEntries: [string, string][];
+  readingFile: string | null;
+  fileNotes: string[];
   dragging: boolean;
   setDragging: (v: boolean) => void;
   handleDrop: (e: React.DragEvent) => void;
@@ -100,7 +102,9 @@ const serifH3: React.CSSProperties = {
 export default function IntakeGrid(p: IntakeGridProps) {
   const transcribing = p.progressEntries.filter(([, s]) => s === "transcribing").length;
   const failed = p.progressEntries.filter(([, s]) => s === "failed").length;
-  const sourceState = p.allDone
+  const sourceState = p.readingFile
+    ? "READING"
+    : p.allDone
     ? "✓ SOURCES READY"
     : failed > 0
       ? `${failed} FAILED`
@@ -385,7 +389,7 @@ export default function IntakeGrid(p: IntakeGridProps) {
         </div>
       </article>
 
-      {/* ── 02 · AUDIO FILES + the live source ledger ────────────────────── */}
+      {/* ── 02 · YOUR FILES + the live source ledger ────────────────────── */}
       <article
         data-tut="upload-files"
         style={{
@@ -396,15 +400,15 @@ export default function IntakeGrid(p: IntakeGridProps) {
         onDragOver={(e) => { e.preventDefault(); p.setDragging(true); }}
         onDragLeave={() => p.setDragging(false)}
       >
-        <CardTop l="03 / AUDIO FILES" r={sourceState} hot={p.allDone || transcribing > 0 || failed > 0} />
-        <h3 style={serifH3}>Drop the recordings you already have.</h3>
+        <CardTop l="03 / YOUR FILES" r={sourceState} hot={p.allDone || transcribing > 0 || failed > 0} />
+        <h3 style={serifH3}>Drop in what you already have.</h3>
         <p style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-          {p.dragging ? "Drop to add them to this book." : "MP3, WAV, M4A, MP4 — up to 500 MB each. Combine as many as the book needs."}
+          {p.dragging ? "Drop to add them to this book." : "Recordings (MP3, WAV, M4A, MP4, up to 500 MB each) and your own writing (Word, PDF or text files). Combine as many as the book needs."}
         </p>
         <div style={{ marginTop: 14 }}>
           <button type="button" className="transcribe-btn" style={{ padding: "10px 18px" }}
             onClick={() => document.getElementById("file-input-new")?.click()}>
-            Choose audio
+            Choose files
           </button>
           {p.files.length > 0 && (
             <span style={{ marginLeft: 12, fontSize: 12, fontWeight: 600, color: "var(--ds-accent-500, #A05526)" }}>
@@ -415,11 +419,22 @@ export default function IntakeGrid(p: IntakeGridProps) {
         <input
           id="file-input-new"
           type="file"
-          accept="audio/*,video/webm,video/mp4,.mp3,.wav,.m4a,.mp4,.webm,.ogg"
+          accept="audio/*,video/webm,video/mp4,.mp3,.wav,.m4a,.mp4,.webm,.ogg,.docx,.pdf,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown"
           multiple
           onChange={p.handleFileInput}
           style={{ display: "none" }}
         />
+
+        {p.readingFile && (
+          <p role="status" style={{ marginTop: 12, fontSize: 12.5, color: "var(--text-secondary)", overflowWrap: "anywhere" }}>
+            Reading {p.readingFile}…
+          </p>
+        )}
+        {p.fileNotes.map((note, i) => (
+          <p key={i} role="alert" style={{ marginTop: 12, fontSize: 12.5, lineHeight: 1.5, color: "#b3462e", overflowWrap: "anywhere" }}>
+            {note}
+          </p>
+        ))}
 
         {/* Source ledger: every staged file / import with its live state */}
         {(p.progressEntries.length > 0 || p.files.length > 0) && (

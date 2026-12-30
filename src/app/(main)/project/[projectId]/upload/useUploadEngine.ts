@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
+import { DocumentError, problemMessage, skippedMessage } from "@/lib/documents/errors";
+import { fileKind, readDocument } from "@/lib/documents/read";
 import { dropTake, keepTake, loadTakes, takeState, type UploadRow } from "@/lib/recording-vault";
 
 type InputMode = "file" | "youtube";
@@ -74,6 +76,11 @@ export function useUploadEngine(projectId: string) {
   // ("File too large…", "Unsupported file type…", "out_of_ink") and they used
   // to die in a console that doesn't exist on a phone.
   const [uploadError, setUploadError] = useState<Record<string, string>>({});
+  // Documents are opened here, in the browser, as soon as they are picked, so a
+  // file that can't be read is explained on the card and never staged.
+  const documents = useRef(new Map<File, { id: string; text: string }>());
+  const [readingFile, setReadingFile] = useState<string | null>(null);
+  const [fileNotes, setFileNotes] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const [inputMode, setInputMode] = useState<InputMode>("file");
   const [youtubeUrl, setYoutubeUrl] = useState("");
@@ -264,22 +271,43 @@ export function useUploadEngine(projectId: string) {
     });
   }, [stopRecording]);
 
+  const addFiles = useCallback(async (picked: File[]) => {
+    if (picked.length === 0) return;
+    setFileNotes([]);
+    for (const file of picked) {
+      const kind = fileKind(file);
+      if ("audio" in kind) {
+        setFiles((prev) => [...prev, file]);
+        continue;
+      }
+      try {
+        if ("problem" in kind) throw new DocumentError(kind.problem);
+        setReadingFile(file.name);
+        const { text, skippedPages } = await readDocument(file, kind.document);
+        documents.current.set(file, { id: crypto.randomUUID(), text });
+        setFiles((prev) => [...prev, file]);
+        if (skippedPages.length) setFileNotes((prev) => [...prev, skippedMessage(skippedPages, file.name)]);
+      } catch (err) {
+        if (!(err instanceof DocumentError)) console.error("Reading a document failed:", err);
+        setFileNotes((prev) => [...prev, problemMessage(err instanceof DocumentError ? err.problem : "damaged", file.name)]);
+      }
+    }
+    setReadingFile(null);
+  }, []);
+
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    const dropped = Array.from(e.dataTransfer.files).filter((f) =>
-      f.type.startsWith("audio/") || f.type === "video/webm" || f.type === "video/mp4"
-    );
-    setFiles((prev) => [...prev, ...dropped]);
-  }, []);
+    void addFiles(Array.from(e.dataTransfer.files));
+  }, [addFiles]);
 
   const handleFileInput = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (e.target.files) {
-        setFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
-      }
+      const picked = Array.from(e.target.files ?? []);
+      e.target.value = ""; // so a fixed copy with the same name can be picked again
+      void addFiles(picked);
     },
-    []
+    [addFiles]
   );
 
   // `extra` carries a take finished in this same click (finishRecording):
@@ -299,6 +327,21 @@ export function useUploadEngine(projectId: string) {
           delete next[file.name];
           return next;
         });
+
+        const written = documents.current.get(file);
+        if (written) {
+          setProgress((p) => ({ ...p, [file.name]: "uploading" }));
+          const res = await fetch("/api/document", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ project_id: projectId, document_id: written.id, file_name: file.name, text: written.text }),
+          });
+          const message = res.ok ? "" : await readServerError(res, "We couldn't save this file. Try again.");
+          if (message) setUploadError((p) => ({ ...p, [file.name]: message }));
+          else setSent((prev) => [...prev, file]);
+          setProgress((p) => ({ ...p, [file.name]: message ? "failed" : "done" }));
+          continue;
+        }
 
         const declaredType = file.type || "application/octet-stream";
         const urlRes = await fetch("/api/audio/upload-url", {
@@ -436,9 +479,9 @@ export function useUploadEngine(projectId: string) {
   const leaveMessage = isRecording
     ? "You're still recording"
     : uploading
-      ? "Your audio is still being sent"
+      ? "What you added is still being sent"
       : unsent.length > 0 || (isPaused && seconds > 0)
-        ? "Your audio hasn't been transcribed yet"
+        ? "What you added hasn't been transcribed yet"
         : null;
   const leaveAdvice = isRecording
     ? "Press Stop, then Transcribe, and it becomes part of your book."
@@ -456,6 +499,8 @@ export function useUploadEngine(projectId: string) {
     progress,
     uploadPercent,
     uploadError,
+    readingFile,
+    fileNotes,
     dragging,
     setDragging,
     inputMode,

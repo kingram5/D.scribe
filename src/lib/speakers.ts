@@ -65,6 +65,22 @@ export const ASSISTANT_SPEAKER_MAP: SpeakerMap = {
   [ASSISTANT_SPEAKER]: { role: "author" },
 };
 
+/**
+ * A file the author wrote themselves (Word, PDF, text), 2026-12. Their own
+ * words and voice, so role "author" everywhere. The raw label only marks that
+ * there is no audio or clock behind it, and it survives edits.
+ */
+export const DOCUMENT_SPEAKER = "Your document";
+
+export const DOCUMENT_SPEAKER_MAP: SpeakerMap = {
+  [DOCUMENT_SPEAKER]: { role: "author" },
+};
+
+/** True when a transcript came from a document, not a recording. */
+export function isDocument(t: { segments: Pick<TranscriptSegment, "speaker">[] | null } | null | undefined): boolean {
+  return !!t?.segments?.length && t.segments.every((s) => s?.speaker === DOCUMENT_SPEAKER);
+}
+
 /** True when any segment was written by the author's AI assistant. */
 export function hasAssistantText(t: Pick<LabeledTranscript, "segments">): boolean {
   return (t.segments ?? []).some((s) => s?.speaker === ASSISTANT_SPEAKER);

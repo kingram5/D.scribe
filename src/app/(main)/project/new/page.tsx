@@ -191,7 +191,7 @@ export default function NewProject() {
               className="nodum-btn"
               style={{ width: "100%", justifyContent: "center", opacity: submitting || !audience ? 0.5 : 1 }}
             >
-              {submitting ? "Creating..." : audience ? "Create & Upload Audio →" : "Pick your reader to continue"}
+              {submitting ? "Creating..." : audience ? "Create & Upload →" : "Pick your reader to continue"}
             </button>
           </form>
         </GlassCard>

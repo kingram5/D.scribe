@@ -85,7 +85,10 @@ export default function VoicePicker({ projectId, active = true, onClose }: { pro
   };
 
   if (state === "hidden") return null;
-  if (state === "loading" || state === "waiting") {
+  const pair = pairs[idx];
+  // The last pick moves idx past the list one render before the effect above
+  // leaves "asking"; reading the missing pair there took the whole page down.
+  if (state === "loading" || state === "waiting" || (state === "asking" && !pair)) {
     return <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>Pulling a few more lines from your chapters…</div>;
   }
   if (state === "done") {
@@ -99,7 +102,6 @@ export default function VoicePicker({ projectId, active = true, onClose }: { pro
     );
   }
 
-  const pair = pairs[idx];
   const option = (text: string, choice: "a" | "b") => (
     <button
       type="button"

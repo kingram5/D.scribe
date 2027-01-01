@@ -1,5 +1,6 @@
 import type { createServerClient } from "@/lib/supabase";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { logger } from "@/lib/logger";
 import { StepError } from "./pipeline";
 
 /**
@@ -53,7 +54,7 @@ export async function claimStep(k: StepKey): Promise<boolean> {
 export async function releaseStep(db: Db, k: StepKey): Promise<void> {
   const { error } = await db.from("rate_limit_counters").delete().eq("key", claimKey(k));
   // Left behind, the claim lapses by itself; the finished work must still be reported.
-  if (error) console.error("[publisher-ready] claim not released:", error.message);
+  if (error) logger.error(`Step claim not released: ${error.message}`, { route: "/api/publisher-ready/step" });
 }
 
 /** Wait for the pass someone else is running, then hand back its saved result. */

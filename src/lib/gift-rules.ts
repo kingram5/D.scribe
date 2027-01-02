@@ -5,16 +5,16 @@
 import { PLAN_99 } from "@/lib/tiers";
 
 /**
- * What a giver pays, in cents. One price, one gift. $49 since 2026-12-16
- * (Kyle tg 16965: "make the gift also be $49", the Founding price; it was $99).
+ * What a giver pays, in cents. One price, one gift. $99 since 2027-01-02
+ * (Kyle tg 17551: "99 on 1/2"); it was $49 from 2026-12-16 through 2027-01-01.
  * While the Founding offer runs, the recipient's month also carries the
  * Founding price, so a card added by day 30 keeps it at $49 a month
  * (src/lib/gift-redeem.ts, giveGiftTrialFoundingPrice).
  */
-export const GIFT_PRICE_CENTS = 4900;
+export const GIFT_PRICE_CENTS = 9900;
 
 /**
- * The gift's regular price. $49 is a holiday promotion (Kyle tg 17077,
+ * The gift's regular price. $49 was a holiday promotion (Kyle tg 17077,
  * 2026-12-18: "In the future, gifts will also be $99 so I just want it to be
  * clear that this $49 price is promotional"). While GIFT_PRICE_CENTS is below
  * this, every price display shows the promo label and the regular price struck
